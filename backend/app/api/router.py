@@ -35,13 +35,20 @@ def health():
 
 @router.post("/upload", response_model=UploadResult)
 async def upload_excel(file: UploadFile = File(...)):
-    """Upload a forecasting Excel file. Overwrites any previously uploaded data."""
+    """Upload a forecasting file (.xlsx or .csv). Overwrites any previously uploaded data."""
+    # Determine extension from the uploaded filename.
+    fname = (file.filename or "data.xlsx").lower()
+    if fname.endswith(".csv"):
+        save_path = EXCEL_PATH.with_suffix(".csv")
+    else:
+        save_path = EXCEL_PATH.with_suffix(".xlsx")
+
     # Save to disk.
-    with open(EXCEL_PATH, "wb") as f:
+    with open(save_path, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
     # Parse and load into memory.
-    rows = data_store.load_from_disk(EXCEL_PATH)
+    rows = data_store.load_from_disk(save_path)
     ports = data_store.get_ports()
     dr = data_store.get_date_range()
     segments = list({p.segment for p in ports})

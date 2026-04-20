@@ -1,20 +1,17 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { RasedHeader } from "@/features/rased/components/RasedHeader";
 import { NationwideKpiBar } from "@/features/rased/components/NationwideKpiBar";
 import { RasedMap } from "@/features/rased/components/RasedMap";
 import { OperationalPanel } from "@/features/rased/components/OperationalPanel";
 import { TimeframeStrip } from "@/features/rased/components/TimeframeStrip";
-import {
-  usePorts,
-  useAllPortSnapshots,
-  usePortOperationalState,
-} from "@/features/rased/api/useRased";
+import { useRealData } from "@/features/rased/api/useRealData";
 import type {
   CongestionFilter,
   DateRange,
   PanelSegment,
+  PortOperationalState,
   Timeframe,
 } from "@/features/rased/types";
 
@@ -23,8 +20,7 @@ function todayKey(): string {
 }
 
 export default function RasedPage() {
-  const ports = usePorts();
-  const { snapshots, lastTick } = useAllPortSnapshots();
+  const { ports, snapshots, buildState, backendReady } = useRealData();
 
   const [selectedPortCd, setSelectedPortCd] = useState<string | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("week");
@@ -32,14 +28,21 @@ export default function RasedPage() {
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [congestionFilter, setCongestionFilter] = useState<CongestionFilter>("all");
   const [panelSegment, setPanelSegment] = useState<PanelSegment>("general");
-  // Bumps whenever the user triggers "reset view" so the map can fly home.
   const [resetToken, setResetToken] = useState(0);
 
-  const operationalState = usePortOperationalState(
-    selectedPortCd,
-    timeframe,
-    selectedDate
-  );
+  // Operational state — async because it may fetch from the API.
+  const [operationalState, setOperationalState] = useState<PortOperationalState | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedPortCd) {
+      setOperationalState(null);
+      return;
+    }
+    buildState(selectedPortCd, timeframe, selectedDate).then((s) => {
+      if (!cancelled) setOperationalState(s);
+    });
+    return () => { cancelled = true; };
+  }, [selectedPortCd, timeframe, selectedDate, buildState]);
 
   const selectedPort = useMemo(
     () => (selectedPortCd ? ports.find((p) => p.portCd === selectedPortCd) : null),
@@ -56,12 +59,17 @@ export default function RasedPage() {
 
   const lastUpdatedAt = useMemo(
     () => (snapshots[0]?.lastUpdatedAt ?? null),
-    [snapshots, lastTick]   // eslint-disable-line react-hooks/exhaustive-deps
+    [snapshots]
   );
 
   return (
     <div className="rased-shell">
       <RasedHeader />
+      {backendReady && (
+        <div className="rased-data-badge">
+          LIVE DATA
+        </div>
+      )}
       <NationwideKpiBar
         snapshots={snapshots}
         timeframe={timeframe}
@@ -82,7 +90,6 @@ export default function RasedPage() {
           resetToken={resetToken}
         />
 
-        {/* Left sliding panel — inside the same page, never a modal */}
         <div className={`rased-panel-slot ${selectedPort ? "is-open" : ""}`}>
           {selectedPort && operationalState && (
             <OperationalPanel

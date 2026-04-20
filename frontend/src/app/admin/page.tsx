@@ -38,8 +38,8 @@ export default function AdminPage() {
   }, []);
 
   const handleFile = useCallback(async (file: File) => {
-    if (!file.name.match(/\.xlsx?$/i)) {
-      setError("Please upload an .xlsx or .xls file.");
+    if (!file.name.match(/\.(xlsx?|csv)$/i)) {
+      setError("Please upload an .xlsx, .xls, or .csv file.");
       return;
     }
     setStatus("uploading");
@@ -136,7 +136,7 @@ export default function AdminPage() {
             <input
               ref={fileRef}
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.csv"
               onChange={onFileChange}
               className="rased-admin-file-input"
               aria-label="Upload Excel file"
@@ -154,7 +154,7 @@ export default function AdminPage() {
                 <span className="rased-admin-drop-label">
                   Drag & drop Excel file here — or click to browse
                 </span>
-                <span className="rased-admin-drop-hint">.xlsx format</span>
+                <span className="rased-admin-drop-hint">.xlsx / .csv</span>
               </>
             )}
           </div>

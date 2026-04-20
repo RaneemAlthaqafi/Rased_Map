@@ -52,6 +52,22 @@
 }
 .rased-lang-btn.is-active { background: #4fbbbd; color: #04252a; box-shadow: 0 2px 6px rgba(79, 187, 189, 0.35); }
 
+/* Live data badge — shows when backend has real uploaded data */
+.rased-data-badge {
+  position: fixed; top: 12px; inset-inline-end: 80px; z-index: 100;
+  background: rgba(79, 187, 189, 0.2);
+  border: 1px solid rgba(79, 187, 189, 0.55);
+  color: #4fbbbd; font-size: 10px; font-weight: 800;
+  padding: 3px 10px; border-radius: 999px;
+  letter-spacing: 1px;
+  animation: rased-badge-glow 2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes rased-badge-glow {
+  0%, 100% { box-shadow: 0 0 6px rgba(79, 187, 189, 0.4); }
+  50% { box-shadow: 0 0 14px rgba(79, 187, 189, 0.7); }
+}
+
 /* Nationwide KPI bar — frosted glass */
 .rased-kpi-bar {
   display: flex; align-items: center; gap: 0; padding: 10px 24px;

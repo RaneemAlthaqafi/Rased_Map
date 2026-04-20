@@ -14,4 +14,6 @@ EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"
 
 # CORS origins allowed by the API. In production, narrow this to the frontend
 # domain only.
-CORS_ORIGINS: list[str] = os.getenv("RASED_CORS_ORIGINS", "http://localhost:3000,http://localhost:3123").split(",")
+# Allow all origins so any device on the local network can access the API.
+# In production, narrow this to specific domains.
+CORS_ORIGINS: list[str] = ["*"]

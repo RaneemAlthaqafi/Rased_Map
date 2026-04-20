@@ -1,32 +1,48 @@
-version: "3.9"
-
 services:
-  # ─── Frontend (Next.js) ───────────────────────────────────
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    ports:
-      - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://127.0.0.1:8080
-    depends_on:
-      - backend
-    restart: unless-stopped
-
-  # ─── Backend (FastAPI) ────────────────────────────────────
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: raneemalan/rased-backend:latest
+    container_name: rased-backend
     ports:
       - "8080:8000"
     environment:
+      - PYTHONUNBUFFERED=1
       - RASED_DATA_DIR=/app/data
-      - RASED_CORS_ORIGINS=http://127.0.0.1:3000,http://frontend:3000
+      - RASED_CORS_ORIGINS=http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080
     volumes:
       - rased-data:/app/data
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=10)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    networks:
+      - rased-network
+    restart: always
+
+  frontend:
+    image: raneemalan/rased-frontend:latest
+    container_name: rased-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - rased-network
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: always
+
+networks:
+  rased-network:
+    driver: bridge
 
 volumes:
   rased-data:
