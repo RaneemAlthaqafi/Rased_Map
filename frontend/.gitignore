@@ -1,0 +1,14 @@
+# deps
+node_modules
+# next
+.next
+out
+# env
+.env*.local
+# ts
+*.tsbuildinfo
+next-env.d.ts
+# system
+.DS_Store
+Thumbs.db
+desktop.ini

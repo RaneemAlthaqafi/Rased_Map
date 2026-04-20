@@ -1,0 +1,33 @@
+version: "3.9"
+
+services:
+  # ─── Frontend (Next.js) ───────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://backend:8000
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # ─── Backend (FastAPI) ────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - RASED_DATA_DIR=/app/data
+      - RASED_CORS_ORIGINS=http://localhost:3000,http://frontend:3000
+    volumes:
+      - rased-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  rased-data:
+    driver: local

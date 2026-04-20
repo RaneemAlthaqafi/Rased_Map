@@ -1,0 +1,33 @@
+# --- Frontend ---
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/*.tsbuildinfo
+
+# --- Backend ---
+backend/__pycache__
+backend/app/__pycache__
+backend/app/**/__pycache__
+backend/data/
+backend/*.pyc
+backend/.venv
+backend/venv
+
+# --- System ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+
+# --- IDE ---
+.idea/
+.vscode/
+*.code-workspace
+
+# --- Docker ---
+*.log
+
+# --- Temp scripts ---
+build_tasks_xlsx.py
+Rased_Tasks.xlsx
