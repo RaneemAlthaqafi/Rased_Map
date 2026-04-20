@@ -1,0 +1,281 @@
+/* =========================================================================
+   Rased Admin Portal
+   ========================================================================= */
+
+.rased-admin {
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 700px at 60% -10%, rgba(0, 124, 138, 0.18), transparent 60%),
+    #04252a;
+  color: #e7edf7;
+  font-family: var(--font-plex, var(--font-somar, "Segoe UI", sans-serif));
+}
+
+.rased-admin-header {
+  background: linear-gradient(180deg, rgba(0, 124, 138, 0.22) 0%, rgba(0, 124, 138, 0.08) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.rased-admin-header-inner {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.rased-admin-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: #f4f7fd;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rased-admin-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #4fbbbd;
+  background: rgba(79, 187, 189, 0.14);
+  border: 1px solid rgba(79, 187, 189, 0.3);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.rased-admin-link {
+  color: #4fbbbd;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(79, 187, 189, 0.3);
+  transition: all 0.15s ease;
+}
+.rased-admin-link:hover {
+  background: rgba(79, 187, 189, 0.15);
+  color: #f4f7fd;
+}
+
+.rased-admin-main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.rased-admin-section h2 {
+  font-size: 18px;
+  font-weight: 700;
+  color: #f4f7fd;
+  margin: 0 0 8px;
+}
+.rased-admin-desc {
+  font-size: 13px;
+  color: #bfdfe3;
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+
+/* Alerts */
+.rased-admin-alert {
+  padding: 14px 18px;
+  border-radius: 12px;
+  border: 1px solid;
+  margin-top: 12px;
+}
+.rased-admin-alert strong { display: block; margin-bottom: 4px; font-size: 14px; }
+.rased-admin-alert p { margin: 4px 0 0; font-size: 13px; color: #bfdfe3; }
+
+.rased-admin-alert.is-success { background: rgba(79, 187, 189, 0.1); border-color: rgba(79, 187, 189, 0.35); color: #4fbbbd; }
+.rased-admin-alert.is-error { background: rgba(232, 74, 65, 0.1); border-color: rgba(232, 74, 65, 0.35); color: #e84a41; }
+.rased-admin-alert.is-warn { background: rgba(250, 187, 51, 0.1); border-color: rgba(250, 187, 51, 0.35); color: #fabb33; }
+.rased-admin-alert.is-loading { background: rgba(255, 255, 255, 0.03); border-color: rgba(255, 255, 255, 0.08); color: #bfdfe3; }
+
+.rased-admin-hint {
+  font-size: 12px;
+  color: #a0b2d0;
+  margin-top: 8px;
+}
+.rased-admin-hint code {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  font-size: 12px;
+  color: #d0dae8;
+}
+
+/* Upload dropzone */
+.rased-admin-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px 24px;
+  border: 2px dashed rgba(79, 187, 189, 0.3);
+  border-radius: 16px;
+  background: rgba(0, 124, 138, 0.06);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: #bfdfe3;
+  text-align: center;
+}
+.rased-admin-dropzone:hover,
+.rased-admin-dropzone.is-dragover {
+  border-color: rgba(79, 187, 189, 0.7);
+  background: rgba(0, 124, 138, 0.12);
+  color: #f4f7fd;
+}
+.rased-admin-dropzone.is-loading {
+  pointer-events: none;
+  opacity: 0.6;
+}
+.rased-admin-drop-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.rased-admin-drop-hint {
+  font-size: 12px;
+  color: #a0b2d0;
+}
+.rased-admin-file-input {
+  display: none;
+}
+
+.rased-admin-spinner {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.1);
+  border-top-color: #4fbbbd;
+  animation: rased-spin 0.9s linear infinite;
+}
+@keyframes rased-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Upload result grid */
+.rased-admin-result-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+}
+.rased-admin-result-item {
+  background: rgba(79, 187, 189, 0.08);
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rased-admin-result-val {
+  font-size: 18px;
+  font-weight: 700;
+  color: #f4f7fd;
+  font-feature-settings: "tnum" 1;
+}
+.rased-admin-result-lbl {
+  font-size: 11px;
+  color: #bfdfe3;
+}
+
+/* Table */
+.rased-admin-table-wrap {
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.rased-admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.rased-admin-table th {
+  background: rgba(0, 124, 138, 0.15);
+  color: #bfdfe3;
+  font-weight: 600;
+  text-align: start;
+  padding: 10px 12px;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  letter-spacing: 0.2px;
+}
+.rased-admin-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: #d0dae8;
+}
+.rased-admin-table tbody tr:hover {
+  background: rgba(79, 187, 189, 0.06);
+}
+.rased-admin-td-name {
+  font-weight: 700;
+  color: #f4f7fd;
+}
+.rased-admin-td-num {
+  font-feature-settings: "tnum" 1;
+  text-align: end;
+  font-weight: 600;
+  color: #4fbbbd;
+}
+.rased-admin-td-range {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Coverage */
+.rased-admin-coverage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.rased-admin-cov-col {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.rased-admin-cov-col h3 {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0 0 10px;
+}
+.rased-admin-cov-col h3.is-connected { color: #4fbbbd; }
+.rased-admin-cov-col h3.is-simulated { color: #fabb33; }
+.rased-admin-cov-col ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rased-admin-cov-col li {
+  font-size: 13px;
+  color: #bfdfe3;
+  padding-inline-start: 16px;
+  position: relative;
+}
+.rased-admin-cov-col li::before {
+  content: "•";
+  position: absolute;
+  inset-inline-start: 0;
+  color: inherit;
+  opacity: 0.5;
+}
+
+@media (max-width: 640px) {
+  .rased-admin-coverage { grid-template-columns: 1fr; }
+  .rased-admin-result-grid { grid-template-columns: 1fr; }
+}
