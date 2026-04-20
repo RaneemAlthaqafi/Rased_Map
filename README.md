@@ -1,21 +1,13 @@
-# Rased Map — راصد
+# Rased Map
 
-Live Saudi border-port traffic intelligence. Map-first, Arabic-first, aviation-tracker inspired. Targets the 11 Saudi land ports with:
+Live Saudi border-port traffic intelligence. Map-first, aviation-tracker inspired. Targets the 11 Saudi land ports with:
 
-- Dark operational basemap (CARTO dark_nolabels) + custom Arabic country labels (فلسطين, not إسرائيل).
-- Weighted heatmap driven by per-port live snapshots.
-- Animated moving-vehicle markers (cars + trucks), capped per port.
-- Left-side sliding operational panel opened on port click (never a modal).
-- 7 stacked daily cards, Day/Week/Month timeframe switching, 30-day forecast mini chart, selected-day drilldown with lanes, resources, QMO-style shift summaries.
-- Deterministic rule-based simulation — busy corridors (البطحاء، جسر الملك فهد، الحديثة، الخفجي) feel dominant; الربع الخالي stays quiet.
-- Hourly refresh cadence.
 
 ## Stack
 
 - Next.js 14 (app router) · React 18 · TypeScript
 - Tailwind CSS
 - Leaflet + leaflet.heat
-- No backend required — runs on a deterministic frontend simulation.
 
 ## Run
 
