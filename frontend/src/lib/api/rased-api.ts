@@ -9,8 +9,8 @@
  */
 const API_BASE =
   typeof window !== "undefined"
-    ? (process.env.NEXT_PUBLIC_API_URL || `${window.location.protocol}//${window.location.hostname}:8080`)
-    : "http://127.0.0.1:8080";
+    ? (process.env.NEXT_PUBLIC_API_URL || `${window.location.protocol}//${window.location.hostname}:3000`)
+    : "http://127.0.0.1:3000";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -69,6 +69,17 @@ export interface HealthStatus {
   status: string;
   data_loaded: boolean;
   rows: number;
+  has_forecast?: boolean;
+}
+
+export interface ForecastPoint {
+  port_cd: number;
+  date: string;
+  group: number;           // 1/2/3/4
+  direction: "in" | "out";
+  segment: "passengers" | "cargo";
+  predicted: number | null;
+  actual: number | null;
 }
 
 export interface HeatmapPoint {
@@ -133,4 +144,19 @@ export async function fetchDailyTraffic(params?: {
 
 export async function fetchHeatmap(): Promise<HeatmapPoint[]> {
   return fetchJson<HeatmapPoint[]>(`${API_BASE}/api/heatmap`);
+}
+
+export async function fetchForecast(params?: {
+  port_cd?: number;
+  group?: number;
+  date_from?: string;
+  date_to?: string;
+}): Promise<ForecastPoint[]> {
+  const sp = new URLSearchParams();
+  if (params?.port_cd != null) sp.set("port_cd", String(params.port_cd));
+  if (params?.group != null) sp.set("group", String(params.group));
+  if (params?.date_from) sp.set("date_from", params.date_from);
+  if (params?.date_to) sp.set("date_to", params.date_to);
+  const qs = sp.toString();
+  return fetchJson<ForecastPoint[]>(`${API_BASE}/api/forecast${qs ? `?${qs}` : ""}`);
 }

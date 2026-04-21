@@ -86,12 +86,12 @@ export function NationwideKpiBar({
         <div className="rased-kpi-bar-sep" />
         <div className="rased-kpi-bar-item">
           <div className="rased-kpi-bar-val">{formatCompact(roll.passengers, lang)}</div>
-          <div className="rased-kpi-bar-lbl">{isAr ? "مسافرون متحركون" : "Travelers in motion"}</div>
+          <div className="rased-kpi-bar-lbl">{isAr ? "مسافرون متحركون" : "Passengers in motion"}</div>
         </div>
         <div className="rased-kpi-bar-sep" />
         <div className="rased-kpi-bar-item">
           <div className="rased-kpi-bar-val">{formatCompact(roll.trucks, lang)}</div>
-          <div className="rased-kpi-bar-lbl">{isAr ? "شاحنات نشطة" : "Active trucks"}</div>
+          <div className="rased-kpi-bar-lbl">{isAr ? "شاحنات نشطة" : "Active cargo"}</div>
         </div>
         <div className="rased-kpi-bar-sep" />
         <div className="rased-kpi-bar-item">

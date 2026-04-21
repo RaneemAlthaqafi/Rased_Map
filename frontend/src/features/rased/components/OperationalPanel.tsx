@@ -19,9 +19,11 @@ import {
 } from "../lib/format";
 import { DailyCardItem } from "./DailyCard";
 import { ForecastMiniChart } from "./ForecastMiniChart";
+import { ForecastDualChart } from "./ForecastDualChart";
 import { SegmentCard } from "./SegmentCard";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
+import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
 
 interface Props {
   port: PortSeed;
@@ -75,8 +77,8 @@ function kpisForSegment(
     default:
       return [
         { key: "veh", val: inbound + outbound, lblAr: "مركبة/الساعة", lblEn: "Vehicles / hr" },
-        { key: "trv", val: snap.passengers, lblAr: "مسافرون", lblEn: "Travelers" },
-        { key: "trk", val: snap.trucks, lblAr: "شاحنات", lblEn: "Trucks" },
+        { key: "trv", val: snap.passengers, lblAr: "مسافرون", lblEn: "Passengers" },
+        { key: "trk", val: snap.trucks, lblAr: "شاحنات", lblEn: "Cargo" },
       ];
   }
 }
@@ -103,6 +105,17 @@ export function OperationalPanel({
   const [view, setView] = useState<View>("list");
   const [showShifts, setShowShifts] = useState(false);
   const [showLanes, setShowLanes] = useState(false);
+  // Forecast rows for this port from the backend (empty when offline or no data).
+  const [forecastRows, setForecastRows] = useState<ForecastPoint[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const portCdNum = parseInt(port.portCd, 10);
+    if (!Number.isFinite(portCdNum)) return;
+    fetchForecast({ port_cd: portCdNum })
+      .then((rows) => { if (!cancelled) setForecastRows(rows); })
+      .catch(() => { if (!cancelled) setForecastRows([]); });
+    return () => { cancelled = true; };
+  }, [port.portCd]);
 
   const visibleCards = useMemo(() => {
     let days = state.recentDays;
@@ -185,7 +198,7 @@ export function OperationalPanel({
       ),
     },
     {
-      key: "car_out", ar: "ذهاب · مسافرون", en: "Travelers out",
+      key: "car_out", ar: "ذهاب · مسافرون", en: "Passengers out",
       icon: (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
           <CarSilhouette />
@@ -193,7 +206,7 @@ export function OperationalPanel({
       ),
     },
     {
-      key: "car_in", ar: "عودة · مسافرون", en: "Travelers in",
+      key: "car_in", ar: "عودة · مسافرون", en: "Passengers in",
       icon: (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
           <g transform="translate(24 0) scale(-1 1)"><CarSilhouette /></g>
@@ -201,7 +214,7 @@ export function OperationalPanel({
       ),
     },
     {
-      key: "truck_out", ar: "ذهاب · شاحنات", en: "Trucks out",
+      key: "truck_out", ar: "ذهاب · شحن", en: "Cargo out",
       icon: (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
           <g transform="translate(24 0) scale(-1 1)"><TruckSilhouette /></g>
@@ -209,7 +222,7 @@ export function OperationalPanel({
       ),
     },
     {
-      key: "truck_in", ar: "عودة · شاحنات", en: "Trucks in",
+      key: "truck_in", ar: "عودة · شحن", en: "Cargo in",
       icon: (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
           <TruckSilhouette />
@@ -329,15 +342,27 @@ export function OperationalPanel({
 
         {view === "list" && segment === "general" && (
           <>
-            {/* Main forecast chart — sits at the top of General. */}
-            <section className="rased-sec">
-              <div className="rased-forecast-legend rased-forecast-legend-top">
-                <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
-                <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
-                <span><span className="rased-dot rased-dot-today" /> {isAr ? "اليوم" : "Today"}</span>
-              </div>
-              <ForecastMiniChart series={state.forecast30d} lang={lang} />
-            </section>
+            {/* Main forecast — backend data → two stacked charts per group;
+                falls back to the built-in mini chart when API has no forecast. */}
+            {forecastRows.length > 0 ? (
+              <section className="rased-sec">
+                <div className="rased-forecast-legend rased-forecast-legend-top">
+                  <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
+                  <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
+                  <span><span className="rased-dot rased-dot-today" /> {isAr ? "اليوم" : "Today"}</span>
+                </div>
+                <ForecastDualChart rows={forecastRows} lang={lang} />
+              </section>
+            ) : (
+              <section className="rased-sec">
+                <div className="rased-forecast-legend rased-forecast-legend-top">
+                  <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
+                  <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
+                  <span><span className="rased-dot rased-dot-today" /> {isAr ? "اليوم" : "Today"}</span>
+                </div>
+                <ForecastMiniChart series={state.forecast30d} lang={lang} />
+              </section>
+            )}
 
             {/* Live KPIs — moved here so the chart sits on top. */}
             <section className="rased-sec">
@@ -395,11 +420,11 @@ export function OperationalPanel({
                   <div className="rased-day-metric-val">{formatNum(selectedCard.predictedTotal, lang)}</div>
                 </div>
                 <div className="rased-day-metric">
-                  <div className="rased-day-metric-lbl">{isAr ? "مسافرون" : "Travelers"}</div>
+                  <div className="rased-day-metric-lbl">{isAr ? "مسافرون" : "Passengers"}</div>
                   <div className="rased-day-metric-val">{formatNum(selectedCard.passengerSummary, lang)}</div>
                 </div>
                 <div className="rased-day-metric">
-                  <div className="rased-day-metric-lbl">{isAr ? "شاحنات" : "Trucks"}</div>
+                  <div className="rased-day-metric-lbl">{isAr ? "شاحنات" : "Cargo"}</div>
                   <div className="rased-day-metric-val">{formatNum(selectedCard.trucksSummary, lang)}</div>
                 </div>
                 <div className="rased-day-metric">

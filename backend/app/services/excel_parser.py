@@ -21,6 +21,12 @@ _ALIASES: dict[str, list[str]] = {
     "DEPARTURE": ["DEPARTURE", "TO", "المغادرة"],
     "LATITUDE": ["LATITUDE", "LAT"],
     "LONGITUDE": ["LONGITUDE", "LNG", "LON", "LONG"],
+    # New forecast-file schema
+    "SERIES_ID": ["SERIES_ID", "SERIESID", "SERIES"],
+    "GROUP": ["GROUP", "GROUP_ID"],
+    "PREDICTED": ["BEST PREDICTIONS #", "BESTPREDICTIONS", "PREDICTED", "PREDICTION"],
+    "BEST_ALGO": ["BEST PREDICTIONS ALGO", "BEST_PREDICTIONS_ALGO"],
+    "ACTUAL": ["ACTUAL", "ACTUALS", "القيم الفعلية"],
 }
 
 
@@ -37,7 +43,7 @@ def _find_header_row(path: Path, sheet: str | int = 0, max_scan: int = 20) -> in
     """Scan the first *max_scan* rows of *sheet* looking for a row that
     contains 'DATE' (or an alias). Returns the 0-based row index."""
     raw = pd.read_excel(path, sheet_name=sheet, header=None, nrows=max_scan, engine="openpyxl")
-    target_words = {"DATE", "VOLUME", "PORT_CD", "PORT_NAME", "التاريخ", "الحجم"}
+    target_words = {"DATE", "VOLUME", "PORT_CD", "PORT_NAME", "PORT_CODE", "SERIES_ID", "التاريخ", "الحجم"}
     for i, row in raw.iterrows():
         cells = {str(c).strip().upper() for c in row.values if pd.notna(c)}
         if cells & target_words:
@@ -102,6 +108,8 @@ def parse_excel(path: Path) -> pd.DataFrame:
                 "RETURN_LAG1", "RETURN_LAG2", "RETURN_LAG3", "RETURN_LAG4",
                 "RETURN_LAG5", "RETURN_LAG6", "RETURN_LAG7",
                 "TAVG", "TMIN", "TMAX", "WSPD", "PRCP", "RAIN_FALL",
+                # New forecast-file numeric columns
+                "PREDICTED", "ACTUAL", "CFE_UPPER", "CFE_LOWER", "CFE_CONFIDENCE",
             ]
             for col in float_cols:
                 if col in df.columns:
@@ -119,6 +127,8 @@ def parse_excel(path: Path) -> pd.DataFrame:
             # PORT_CD as int, LAT/LNG as float — clean bad values like '.'
             if "PORT_CD" in df.columns:
                 df["PORT_CD"] = pd.to_numeric(df["PORT_CD"], errors="coerce")
+            if "GROUP" in df.columns:
+                df["GROUP"] = pd.to_numeric(df["GROUP"], errors="coerce").fillna(0).astype(int)
             for coord in ("LATITUDE", "LONGITUDE"):
                 if coord in df.columns:
                     df[coord] = df[coord].apply(_safe_float)
@@ -163,10 +173,14 @@ def _parse_csv(path: Path) -> pd.DataFrame:
         "RETURN_LAG1", "RETURN_LAG2", "RETURN_LAG3", "RETURN_LAG4",
         "RETURN_LAG5", "RETURN_LAG6", "RETURN_LAG7",
         "TAVG", "TMIN", "TMAX", "WSPD", "PRCP", "RAIN_FALL",
+        "PREDICTED", "ACTUAL", "CFE_UPPER", "CFE_LOWER", "CFE_CONFIDENCE",
     ]
     for col in float_cols:
         if col in df.columns:
             df[col] = df[col].apply(_safe_float)
+
+    if "GROUP" in df.columns:
+        df["GROUP"] = pd.to_numeric(df["GROUP"], errors="coerce").fillna(0).astype(int)
 
     flag_cols = ["RAMADAN", "EID_UL_FITR", "EID_UL_ADHA", "KSA_HOLIDAY", "SALARY_WEEK"]
     for col in flag_cols:

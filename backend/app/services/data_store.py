@@ -183,6 +183,70 @@ def get_heatmap() -> list[HeatmapPoint]:
     ]
 
 
+def has_forecast_schema() -> bool:
+    """True if the uploaded file contains the forecast schema (GROUP + PREDICTED)."""
+    with _lock:
+        if _df is None:
+            return False
+        return "GROUP" in _df.columns and ("PREDICTED" in _df.columns or "ACTUAL" in _df.columns)
+
+
+def get_forecast_rows(
+    port_cd: int | None = None,
+    group: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> list[dict]:
+    """Return forecast rows for the dashboard (Actual + Predicted lines).
+
+    Dev-only fields (CFE_UPPER/LOWER/CONFIDENCE, algo) are deliberately
+    excluded. Group mapping:
+        1 = passengers IN, 2 = passengers OUT, 3 = cargo IN, 4 = cargo OUT.
+    """
+    with _lock:
+        if _df is None:
+            return []
+        df = _df.copy()
+
+    if "GROUP" not in df.columns:
+        return []
+
+    if port_cd is not None:
+        df = df[df["PORT_CD"] == port_cd]
+    if group is not None:
+        df = df[df["GROUP"] == group]
+    if date_from:
+        df = df[df["DATE_STR"] >= date_from]
+    if date_to:
+        df = df[df["DATE_STR"] <= date_to]
+
+    df = df.sort_values(["PORT_CD", "GROUP", "DATE"])
+
+    def _direction(g: int) -> str:
+        return "in" if g in (1, 3) else "out"
+
+    def _segment(g: int) -> str:
+        return "passengers" if g in (1, 2) else "cargo"
+
+    out: list[dict] = []
+    for _, r in df.iterrows():
+        g = int(r.get("GROUP", 0) or 0)
+        if g not in (1, 2, 3, 4):
+            continue
+        pred = r.get("PREDICTED")
+        act = r.get("ACTUAL")
+        out.append({
+            "port_cd": int(r["PORT_CD"]) if pd.notna(r.get("PORT_CD")) else 0,
+            "date": str(r["DATE_STR"]),
+            "group": g,
+            "direction": _direction(g),
+            "segment": _segment(g),
+            "predicted": float(pred) if pd.notna(pred) else None,
+            "actual": float(act) if pd.notna(act) else None,
+        })
+    return out
+
+
 def get_date_range() -> tuple[str, str] | None:
     with _lock:
         if _df is None or "DATE_STR" not in _df.columns:

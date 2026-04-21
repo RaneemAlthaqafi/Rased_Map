@@ -11,7 +11,7 @@ const LANE_AR: Record<LaneType, string> = {
 };
 const LANE_EN: Record<LaneType, string> = {
   passenger_car: "Passenger cars",
-  truck: "Trucks",
+  truck: "Cargo",
   bus: "Buses",
   express: "Express",
   inspection: "Inspection",

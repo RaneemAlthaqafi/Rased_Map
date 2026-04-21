@@ -10,6 +10,7 @@ from fastapi import APIRouter, File, Query, UploadFile
 from ..config import EXCEL_PATH
 from ..models.schemas import (
     DailyTraffic,
+    ForecastPoint,
     HeatmapPoint,
     PortMeta,
     PortSummary,
@@ -28,6 +29,7 @@ def health():
         "status": "ok",
         "data_loaded": data_store.is_loaded(),
         "rows": data_store.get_row_count(),
+        "has_forecast": data_store.has_forecast_schema(),
     }
 
 
@@ -59,6 +61,7 @@ async def upload_excel(file: UploadFile = File(...)):
         ports_found=len(ports),
         date_range=f"{dr[0]} → {dr[1]}" if dr else "—",
         segments=segments,
+        has_forecast=data_store.has_forecast_schema(),
     )
 
 
@@ -102,3 +105,22 @@ def daily_traffic(
 def heatmap():
     """Heatmap points derived from the latest 7 days of volume data."""
     return data_store.get_heatmap()
+
+
+# ─── Forecast (new schema) ─────────────────────────────────────────────────────
+
+@router.get("/forecast", response_model=list[ForecastPoint])
+def forecast(
+    port_cd: int | None = Query(None, description="Filter by port code"),
+    group: int | None = Query(None, ge=1, le=4, description="1=passengers in, 2=passengers out, 3=cargo in, 4=cargo out"),
+    date_from: str | None = Query(None, description="YYYY-MM-DD"),
+    date_to: str | None = Query(None, description="YYYY-MM-DD"),
+):
+    """Actual + Predicted values per day, grouped by direction and segment.
+
+    Returns an empty list when the uploaded file does not contain the
+    forecast schema (no GROUP / PREDICTED columns).
+    """
+    return data_store.get_forecast_rows(
+        port_cd=port_cd, group=group, date_from=date_from, date_to=date_to
+    )

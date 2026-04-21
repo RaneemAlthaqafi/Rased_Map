@@ -73,3 +73,20 @@ class UploadResult(BaseModel):
     ports_found: int
     date_range: str
     segments: list[str]
+    has_forecast: bool = False
+
+
+class ForecastPoint(BaseModel):
+    """Per-day forecast + actual, grouped by direction & segment.
+
+    CFE_UPPER / CFE_LOWER / CFE_CONFIDENCE and the algorithm name are
+    intentionally excluded from the API response — those are internal
+    dev-only fields.
+    """
+    port_cd: int
+    date: str
+    group: int           # 1/2/3/4
+    direction: str       # "in" | "out"
+    segment: str         # "passengers" | "cargo"
+    predicted: float | None = None
+    actual: float | None = None
