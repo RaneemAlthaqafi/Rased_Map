@@ -6,11 +6,31 @@ import Link from "next/link";
 import {
   checkHealth,
   uploadExcel,
+  uploadActuals,
+  uploadAligned,
+  uploadEvents,
   fetchPortSummaries,
+  fetchDataQuality,
+  fetchDataDump,
+  type ActualsUploadResult,
+  type AlignedUploadResult,
+  type EventsUploadResult,
   type HealthStatus,
   type PortSummary,
   type UploadResult,
 } from "@/lib/api/rased-api";
+
+function downloadJson(filename: string, payload: unknown) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 type Status = "idle" | "uploading" | "success" | "error";
 
@@ -23,6 +43,27 @@ export default function AdminPage() {
   const [ports, setPorts] = useState<PortSummary[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // Actuals upload state (separate second channel)
+  const [actStatus, setActStatus] = useState<Status>("idle");
+  const [actResult, setActResult] = useState<ActualsUploadResult | null>(null);
+  const [actError, setActError] = useState<string | null>(null);
+  const [actDragOver, setActDragOver] = useState(false);
+  const actFileRef = useRef<HTMLInputElement>(null);
+
+  // Aligned canonical forecast upload state (third channel)
+  const [alStatus, setAlStatus] = useState<Status>("idle");
+  const [alResult, setAlResult] = useState<AlignedUploadResult | null>(null);
+  const [alError, setAlError] = useState<string | null>(null);
+  const [alDragOver, setAlDragOver] = useState(false);
+  const alFileRef = useRef<HTMLInputElement>(null);
+
+  // Events / holidays upload state (fourth channel)
+  const [evStatus, setEvStatus] = useState<Status>("idle");
+  const [evResult, setEvResult] = useState<EventsUploadResult | null>(null);
+  const [evError, setEvError] = useState<string | null>(null);
+  const [evDragOver, setEvDragOver] = useState(false);
+  const evFileRef = useRef<HTMLInputElement>(null);
 
   // Check backend health on mount.
   useEffect(() => {
@@ -78,6 +119,125 @@ export default function AdminPage() {
     [handleFile]
   );
 
+  // ── Actuals handlers (separate second channel) ─────────────────────────
+  const handleActualsFile = useCallback(async (file: File) => {
+    if (!file.name.match(/\.(xlsx?|csv)$/i)) {
+      setActError("Please upload an .xlsx, .xls, or .csv file.");
+      return;
+    }
+    setActStatus("uploading");
+    setActError(null);
+    setActResult(null);
+    try {
+      const res = await uploadActuals(file);
+      setActResult(res);
+      setActStatus("success");
+      const h = await checkHealth();
+      setHealth(h);
+    } catch (e: unknown) {
+      setActError(String(e));
+      setActStatus("error");
+    }
+  }, []);
+
+  const onActualsDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setActDragOver(false);
+      const file = e.dataTransfer.files?.[0];
+      if (file) handleActualsFile(file);
+    },
+    [handleActualsFile]
+  );
+
+  const onActualsFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) handleActualsFile(file);
+    },
+    [handleActualsFile]
+  );
+
+  // ── Aligned-forecast handlers (third channel) ──────────────────────────
+  const handleAlignedFile = useCallback(async (file: File) => {
+    if (!file.name.match(/\.(xlsx?|csv)$/i)) {
+      setAlError("Please upload an .xlsx, .xls, or .csv file.");
+      return;
+    }
+    setAlStatus("uploading");
+    setAlError(null);
+    setAlResult(null);
+    try {
+      const res = await uploadAligned(file);
+      setAlResult(res);
+      setAlStatus("success");
+      const h = await checkHealth();
+      setHealth(h);
+      const s = await fetchPortSummaries();
+      setPorts(s);
+    } catch (e: unknown) {
+      setAlError(String(e));
+      setAlStatus("error");
+    }
+  }, []);
+
+  const onAlignedDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setAlDragOver(false);
+      const file = e.dataTransfer.files?.[0];
+      if (file) handleAlignedFile(file);
+    },
+    [handleAlignedFile]
+  );
+
+  const onAlignedFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) handleAlignedFile(file);
+    },
+    [handleAlignedFile]
+  );
+
+  // ── Events handlers (fourth channel) ───────────────────────────────────
+  const handleEventsFile = useCallback(async (file: File) => {
+    if (!file.name.match(/\.(xlsx?|csv)$/i)) {
+      setEvError("Please upload an .xlsx, .xls, or .csv file.");
+      return;
+    }
+    setEvStatus("uploading");
+    setEvError(null);
+    setEvResult(null);
+    try {
+      const res = await uploadEvents(file);
+      setEvResult(res);
+      setEvStatus("success");
+      const h = await checkHealth();
+      setHealth(h);
+    } catch (e: unknown) {
+      setEvError(String(e));
+      setEvStatus("error");
+    }
+  }, []);
+
+  const onEventsDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setEvDragOver(false);
+      const file = e.dataTransfer.files?.[0];
+      if (file) handleEventsFile(file);
+    },
+    [handleEventsFile]
+  );
+
+  const onEventsFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) handleEventsFile(file);
+    },
+    [handleEventsFile]
+  );
+
   return (
     <div className="rased-admin">
       <header className="rased-admin-header">
@@ -86,9 +246,17 @@ export default function AdminPage() {
             Rased Admin
             <span className="rased-admin-badge">بوابة الإدارة</span>
           </h1>
-          <Link href="/rased" className="rased-admin-link">
-            ← {" "} الخريطة / Map
-          </Link>
+          <div className="rased-admin-header-right">
+            <span
+              className="rased-admin-build"
+              title={`Frontend build: ${process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev"}`}
+            >
+              build · {(process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev").slice(0, 19)}
+            </span>
+            <Link href="/rased" className="rased-admin-link">
+              ← {" "} الخريطة / Map
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -115,12 +283,103 @@ export default function AdminPage() {
           )}
         </section>
 
-        {/* Upload area */}
+        {/* Upload area — Aligned canonical daily forecast (PRIMARY) */}
         <section className="rased-admin-section">
-          <h2>Upload Traffic Data</h2>
+          <h2>1. Upload Aligned Daily Forecast</h2>
           <p className="rased-admin-desc">
-            Upload the forecasting Excel file (.xlsx) from the data team.
-            This replaces any previously uploaded data.
+            <strong>Canonical source for daily predictions.</strong> Expected columns:
+            <code>DATE, PORT_CODE, GROUP, SOURCE, CFE_UPPER, CFE_LOWER, PROD_BEST_FORECAST</code>.
+            Provides confidence-interval bands (CFE_UPPER/CFE_LOWER) used to render the uncertainty
+            shading on the chart. Preferred over the hourly file for daily values.
+          </p>
+
+          <div
+            className={`rased-admin-dropzone ${alDragOver ? "is-dragover" : ""} ${alStatus === "uploading" ? "is-loading" : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setAlDragOver(true); }}
+            onDragLeave={() => setAlDragOver(false)}
+            onDrop={onAlignedDrop}
+            onClick={() => alFileRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter") alFileRef.current?.click(); }}
+          >
+            <input
+              ref={alFileRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={onAlignedFileChange}
+              className="rased-admin-file-input"
+              aria-label="Upload Aligned Forecast file"
+            />
+
+            {alStatus === "uploading" ? (
+              <div className="rased-admin-spinner" />
+            ) : (
+              <>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span className="rased-admin-drop-label">
+                  Drag & drop Aligned Forecast file — or click to browse
+                </span>
+                <span className="rased-admin-drop-hint">.xlsx / .csv · final_hourly_forcast_ALIGNED.xlsx</span>
+              </>
+            )}
+          </div>
+
+          {alStatus === "success" && alResult && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ Aligned forecast uploaded</strong>
+              <div className="rased-admin-result-grid">
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{alResult.rows_parsed.toLocaleString()}</span>
+                  <span className="rased-admin-result-lbl">Rows parsed</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{alResult.ports_found}</span>
+                  <span className="rased-admin-result-lbl">Ports found</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{alResult.groups_found.join(", ")}</span>
+                  <span className="rased-admin-result-lbl">Groups</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{alResult.date_range}</span>
+                  <span className="rased-admin-result-lbl">Date range</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{alResult.has_ci ? "Yes" : "No"}</span>
+                  <span className="rased-admin-result-lbl">CI bands present</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {alStatus === "error" && alError && (
+            <div className="rased-admin-alert is-error">
+              <strong>✗ Aligned upload failed</strong>
+              <p>{alError}</p>
+            </div>
+          )}
+
+          {health?.aligned_loaded && alStatus !== "success" && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ Aligned forecast already loaded</strong>
+              <p>{health.aligned_rows?.toLocaleString() ?? 0} rows in memory</p>
+            </div>
+          )}
+        </section>
+
+        {/* Upload area — Hourly Predictions */}
+        <section className="rased-admin-section">
+          <h2>2. Upload Hourly Predictions</h2>
+          <p className="rased-admin-desc">
+            Hourly breakdown file (columns: <code>PORT_CD, DDATE, HHOUR, GGROUP, FF,
+            RATIO, total_PREDICT, PREDICT, TRAN_TYPE_NAME</code>…). Used for the 24-hour
+            distribution chart inside each segment. The daily total derived here is
+            superseded by the Aligned file when both are uploaded.
           </p>
 
           <div
@@ -190,6 +449,250 @@ export default function AdminPage() {
               <p>{error}</p>
             </div>
           )}
+        </section>
+
+        {/* Upload area — Daily Actuals (separate channel) */}
+        <section className="rased-admin-section">
+          <h2>3. Upload Daily Actuals</h2>
+          <p className="rased-admin-desc">
+            Upload the daily-actuals file. Two schemas are supported automatically:
+            <br />
+            <strong>v2 (recommended)</strong>: <code>SERIES, PORT_NAME, PORT_CD, GROUP, SEGMENT,
+            ARRIVAL, DEPARTURE, LATITUDE, LONGITUDE, DATE, VOLUME</code>
+            (e.g. <code>table_PORT_VOLUME_DAILY_V2_updated.csv</code>).
+            <br />
+            <strong>v1 (legacy)</strong>: <code>concat, SERIES_ID, DATE, PORT_CODE, GROUP, Actual</code>.
+            <br />
+            Blank values are treated as &quot;no actual yet&quot;. Joined to the predictions
+            by (port, group, date) to render the Actual line. Only the most recent
+            ~30 days are streamed to the chart even if the file spans years.
+          </p>
+
+          <div
+            className={`rased-admin-dropzone ${actDragOver ? "is-dragover" : ""} ${actStatus === "uploading" ? "is-loading" : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setActDragOver(true); }}
+            onDragLeave={() => setActDragOver(false)}
+            onDrop={onActualsDrop}
+            onClick={() => actFileRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter") actFileRef.current?.click(); }}
+          >
+            <input
+              ref={actFileRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={onActualsFileChange}
+              className="rased-admin-file-input"
+              aria-label="Upload Actuals file"
+            />
+
+            {actStatus === "uploading" ? (
+              <div className="rased-admin-spinner" />
+            ) : (
+              <>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span className="rased-admin-drop-label">
+                  Drag & drop Actuals file — or click to browse
+                </span>
+                <span className="rased-admin-drop-hint">.xlsx / .csv</span>
+              </>
+            )}
+          </div>
+
+          {actStatus === "success" && actResult && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ Actuals uploaded</strong>
+              <div className="rased-admin-result-grid">
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{actResult.rows_parsed.toLocaleString()}</span>
+                  <span className="rased-admin-result-lbl">Rows parsed</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{actResult.values_present.toLocaleString()}</span>
+                  <span className="rased-admin-result-lbl">Actual values present</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{actResult.ports_found}</span>
+                  <span className="rased-admin-result-lbl">Ports found</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{actResult.date_range}</span>
+                  <span className="rased-admin-result-lbl">Date range</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {actStatus === "error" && actError && (
+            <div className="rased-admin-alert is-error">
+              <strong>✗ Actuals upload failed</strong>
+              <p>{actError}</p>
+            </div>
+          )}
+
+          {health?.actuals_loaded && actStatus !== "success" && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ Actuals already loaded</strong>
+              <p>{health.actuals_rows?.toLocaleString() ?? 0} actual values in memory</p>
+            </div>
+          )}
+        </section>
+
+        {/* Upload area — Events / Holidays (drives "why" explanations) */}
+        <section className="rased-admin-section">
+          <h2>4. Upload Regional Events &amp; Holidays</h2>
+          <p className="rased-admin-desc">
+            Upload the regional events / holidays file. Expected columns:
+            <code>Date, Day, Country, Event_Type, Event_Behavior, Event_Name,
+            Day_Number, Event_Category_New</code>. Drives the &quot;why is there
+            congestion?&quot; explanations on the day-details panel — e.g. F1 Saudi GP,
+            Eid al-Adha, Dead Sea Marathon, etc.
+          </p>
+
+          <div
+            className={`rased-admin-dropzone ${evDragOver ? "is-dragover" : ""} ${evStatus === "uploading" ? "is-loading" : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setEvDragOver(true); }}
+            onDragLeave={() => setEvDragOver(false)}
+            onDrop={onEventsDrop}
+            onClick={() => evFileRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter") evFileRef.current?.click(); }}
+          >
+            <input
+              ref={evFileRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={onEventsFileChange}
+              className="rased-admin-file-input"
+              aria-label="Upload Events file"
+            />
+
+            {evStatus === "uploading" ? (
+              <div className="rased-admin-spinner" />
+            ) : (
+              <>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span className="rased-admin-drop-label">
+                  Drag &amp; drop Events file — or click to browse
+                </span>
+                <span className="rased-admin-drop-hint">.xlsx / .csv · port_volume_forecasting_holiday_dataset_*</span>
+              </>
+            )}
+          </div>
+
+          {evStatus === "success" && evResult && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ Events uploaded</strong>
+              <div className="rased-admin-result-grid">
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{evResult.rows_parsed.toLocaleString()}</span>
+                  <span className="rased-admin-result-lbl">Rows parsed</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{evResult.countries_found.length}</span>
+                  <span className="rased-admin-result-lbl">Countries</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{evResult.countries_found.join(", ")}</span>
+                  <span className="rased-admin-result-lbl">Coverage</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{evResult.date_range}</span>
+                  <span className="rased-admin-result-lbl">Date range</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {evStatus === "error" && evError && (
+            <div className="rased-admin-alert is-error">
+              <strong>✗ Events upload failed</strong>
+              <p>{evError}</p>
+            </div>
+          )}
+
+          {health?.events_loaded && evStatus !== "success" && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ Events already loaded</strong>
+              <p>{health.events_rows?.toLocaleString() ?? 0} events in memory</p>
+            </div>
+          )}
+        </section>
+
+        {/* Diagnostics — data audit + raw dump downloads */}
+        <section className="rased-admin-section">
+          <h2>5. Diagnostics</h2>
+          <p className="rased-admin-desc">
+            Verify how the three uploaded files line up: date ranges, port and group
+            coverage, and join gaps between predictions and actuals. Download these
+            JSON dumps and share them with the data team if anything looks off.
+          </p>
+          <div className="rased-admin-diag-row">
+            <button
+              type="button"
+              className="rased-admin-diag-btn"
+              onClick={async () => {
+                try {
+                  const data = await fetchDataQuality();
+                  downloadJson(`rased-data-quality-${Date.now()}.json`, data);
+                  console.log("[rased-admin] data-quality →", data);
+                } catch (e) {
+                  alert(`Audit failed: ${String(e)}`);
+                }
+              }}
+            >
+              ↓ Download data audit (data-quality.json)
+            </button>
+            <button
+              type="button"
+              className="rased-admin-diag-btn"
+              onClick={async () => {
+                try {
+                  const data = await fetchDataDump({ source: "all", limit: 5000 });
+                  downloadJson(`rased-data-dump-${Date.now()}.json`, data);
+                  console.log("[rased-admin] data-dump →", data);
+                } catch (e) {
+                  alert(`Dump failed: ${String(e)}`);
+                }
+              }}
+            >
+              ↓ Download raw data dump (all sources)
+            </button>
+            <button
+              type="button"
+              className="rased-admin-diag-link"
+              onClick={() => {
+                if (typeof window === "undefined") return;
+                const url = `${window.location.protocol}//${window.location.hostname}:3001/api/debug/data-quality`;
+                window.open(url, "_blank", "noopener,noreferrer");
+              }}
+            >
+              View audit JSON in new tab →
+            </button>
+          </div>
+          <p className="rased-admin-hint">
+            <strong>CLI shortcuts</strong> (Windows cmd: use double quotes; macOS/Linux: either works):
+            <br />
+            <code>curl &quot;http://localhost:3001/api/debug/data-quality&quot;</code>
+            <br />
+            <code>curl &quot;http://localhost:3001/api/debug/integration-trace?port_cd=31&amp;group=1&quot;</code>
+            <br />
+            <code>curl &quot;http://localhost:3001/api/debug/dump?source=actuals&amp;port_cd=31&quot;</code>
+            <br />
+            Pretty-print: pipe to <code>| jq</code> on Linux/macOS, or <code>| python -m json.tool</code> on any OS with Python.
+            <br />
+            Server logs: <code>docker logs -f rased-backend</code> — every request prints method · path · status · duration.
+          </p>
         </section>
 
         {/* Port summaries */}

@@ -12,6 +12,30 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 # Where the latest uploaded Excel is stored (overwritten on each upload).
 EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"
 
+# Separate file for daily-actuals (second upload channel).
+ACTUALS_PATH = DATA_DIR / "actuals.xlsx"
+
+# Daily-aligned canonical forecast file (PROD_BEST_FORECAST + CI bands).
+ALIGNED_PATH = DATA_DIR / "aligned_forecast.xlsx"
+
+# Holidays / regional events dataset (drives the "why is there congestion?" panel).
+EVENTS_PATH = DATA_DIR / "events.xlsx"
+
+# Map each port to the set of countries whose holidays/events plausibly drive
+# its traffic. KSA + the neighbour facing the crossing, plus the regional
+# bucket "ME" which covers cross-border-business events (LEAP, WPC etc.).
+PORT_COUNTRY_MAP: dict[int, list[str]] = {
+    31: ["UAE", "KSA", "ME"],       # Al-Bath'ah
+    35: ["Kuwait", "KSA", "ME"],    # Al-Raqei
+    41: ["Qatar", "KSA", "ME"],     # Salwa
+    44: ["Kuwait", "KSA", "ME"],    # Al-Khafji
+    51: ["Jordan", "KSA", "ME"],    # Hala'at Ammar
+    54: ["Jordan", "KSA", "ME"],    # Al-Durra
+    66: ["KSA", "ME"],              # Al-Wadiah (Yemen not represented)
+    83: ["Bahrain", "KSA", "ME"],   # King Fahd Causeway
+    95: ["Jordan", "KSA", "ME"],    # Al-Haditha
+}
+
 # CORS origins allowed by the API. In production, narrow this to the frontend
 # domain only.
 # Allow all origins so any device on the local network can access the API.

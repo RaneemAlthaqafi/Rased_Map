@@ -16,6 +16,9 @@ ENV NODE_ENV=production
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
+# Carry over the build-version JSON so the /api/build-version route can
+# return the same string that was inlined into the client bundle.
+COPY --from=builder /app/build-version.json ./build-version.json
 
 EXPOSE 3000
 

@@ -1,5 +1,6 @@
 # --- Frontend ---
 frontend/node_modules
+docs/build/node_modules
 frontend/.next
 frontend/out
 frontend/*.tsbuildinfo
@@ -31,3 +32,16 @@ desktop.ini
 # --- Temp scripts ---
 build_tasks_xlsx.py
 Rased_Tasks.xlsx
+
+# --- Build artifacts (Docker image exports) ---
+*.tar.gz
+
+# --- Local agent / tooling config ---
+.claude/
+
+# --- Datasets (raw inputs, kept out of git) ---
+/data/
+/Actuals_Combined.csv
+/Last_year_Actuals.xlsx
+/port_volume_forecasting_holiday_dataset_updated.xlsx
+/table_PORT_VOLUME_DAILY_V2_FULL*.csv

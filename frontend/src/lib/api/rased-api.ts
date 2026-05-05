@@ -4,13 +4,17 @@
  */
 
 /**
- * Resolve the backend URL at runtime from the browser's current hostname.
- * This way it works whether the user opens localhost or 127.0.0.1.
+ * API base URL.
+ *
+ * In production all browser-facing traffic goes through the frontend's port
+ * (8080). Next.js rewrites `/api/*` to the backend container over the internal
+ * Docker network, so we don't expose port 3001 publicly and every device on
+ * the LAN can reach the API without extra firewall rules.
+ *
+ * Override via NEXT_PUBLIC_API_URL if you really do want to call a different
+ * backend (e.g. local dev against a remote box).
  */
-const API_BASE =
-  typeof window !== "undefined"
-    ? (process.env.NEXT_PUBLIC_API_URL || `${window.location.protocol}//${window.location.hostname}:3000`)
-    : "http://127.0.0.1:3000";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -46,6 +50,13 @@ export interface PortSummary {
   days_count: number;
   date_min: string;
   date_max: string;
+  passenger_avg_daily?: number | null;
+  cargo_avg_daily?: number | null;
+  today_predicted_passenger?: number | null;
+  today_predicted_cargo?: number | null;
+  today_actual_passenger?: number | null;
+  today_actual_cargo?: number | null;
+  today_date?: string | null;
 }
 
 export interface DailyTraffic {
@@ -70,6 +81,53 @@ export interface HealthStatus {
   data_loaded: boolean;
   rows: number;
   has_forecast?: boolean;
+  actuals_loaded?: boolean;
+  actuals_rows?: number;
+  aligned_loaded?: boolean;
+  aligned_rows?: number;
+  events_loaded?: boolean;
+  events_rows?: number;
+}
+
+export interface ActualsUploadResult {
+  status: string;
+  rows_parsed: number;
+  values_present: number;
+  ports_found: number;
+  date_range: string;
+}
+
+export interface AlignedUploadResult {
+  status: string;
+  rows_parsed: number;
+  ports_found: number;
+  groups_found: number[];
+  date_range: string;
+  has_ci: boolean;
+}
+
+export interface EventInfo {
+  date: string;
+  country: string;
+  name: string;
+  type?: string | null;       // Major / Event / Minor
+  behavior?: string | null;   // Recurring / One-time / Seasonal
+  category?: string | null;   // Religious / Sports / Cultural / ...
+}
+
+export interface EventsUploadResult {
+  status: string;
+  rows_parsed: number;
+  countries_found: string[];
+  date_range: string;
+}
+
+export interface HourlyForecastPoint {
+  port_cd: number;
+  group: number;
+  date: string;
+  hour: number;
+  predicted: number | null;
 }
 
 export interface ForecastPoint {
@@ -79,6 +137,8 @@ export interface ForecastPoint {
   direction: "in" | "out";
   segment: "passengers" | "cargo";
   predicted: number | null;
+  predicted_lower?: number | null;
+  predicted_upper?: number | null;
   actual: number | null;
 }
 
@@ -159,4 +219,114 @@ export async function fetchForecast(params?: {
   if (params?.date_to) sp.set("date_to", params.date_to);
   const qs = sp.toString();
   return fetchJson<ForecastPoint[]>(`${API_BASE}/api/forecast${qs ? `?${qs}` : ""}`);
+}
+
+// Tiny in-flight cache for hourly forecasts. Multiple components (the segment
+// tab, the day-details panel, sparklines inside it) often fetch the same
+// (port, group, date) within milliseconds of each other; this dedupes them
+// into a single network round-trip.
+const _hourlyCache = new Map<string, { ts: number; promise: Promise<HourlyForecastPoint[]> }>();
+const HOURLY_TTL_MS = 30_000;
+
+export async function fetchHourlyForecast(params: {
+  port_cd: number;
+  group: number;
+  date: string;
+}): Promise<HourlyForecastPoint[]> {
+  const key = `${params.port_cd}|${params.group}|${params.date}`;
+  const now = Date.now();
+  const hit = _hourlyCache.get(key);
+  if (hit && now - hit.ts < HOURLY_TTL_MS) return hit.promise;
+  const sp = new URLSearchParams({
+    port_cd: String(params.port_cd),
+    group: String(params.group),
+    date: params.date,
+  });
+  const promise = fetchJson<HourlyForecastPoint[]>(
+    `${API_BASE}/api/forecast/hourly?${sp.toString()}`,
+  ).catch((e) => {
+    _hourlyCache.delete(key);
+    throw e;
+  });
+  _hourlyCache.set(key, { ts: now, promise });
+  return promise;
+}
+
+export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/upload/actuals`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => res.statusText);
+    throw new Error(`Actuals upload failed (${res.status}): ${body}`);
+  }
+  return res.json();
+}
+
+export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/upload/aligned`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => res.statusText);
+    throw new Error(`Aligned upload failed (${res.status}): ${body}`);
+  }
+  return res.json();
+}
+
+export async function uploadEvents(file: File): Promise<EventsUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/upload/events`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => res.statusText);
+    throw new Error(`Events upload failed (${res.status}): ${body}`);
+  }
+  return res.json();
+}
+
+export async function fetchEvents(params: {
+  port_cd: number;
+  date?: string;
+  date_from?: string;
+  date_to?: string;
+}): Promise<EventInfo[]> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
+  if (params.date) sp.set("date", params.date);
+  if (params.date_from) sp.set("date_from", params.date_from);
+  if (params.date_to) sp.set("date_to", params.date_to);
+  return fetchJson<EventInfo[]>(`${API_BASE}/api/events?${sp.toString()}`);
+}
+
+// Diagnostic — returns the integration audit (sources, coverage, gaps).
+export async function fetchDataQuality(): Promise<unknown> {
+  return fetchJson(`${API_BASE}/api/debug/data-quality`);
+}
+
+// Diagnostic — full data dump (predictions/aligned/actuals).
+export async function fetchDataDump(params?: {
+  source?: "all" | "predictions" | "aligned" | "actuals";
+  port_cd?: number;
+  limit?: number;
+}): Promise<unknown> {
+  const sp = new URLSearchParams();
+  if (params?.source) sp.set("source", params.source);
+  if (params?.port_cd != null) sp.set("port_cd", String(params.port_cd));
+  if (params?.limit != null) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return fetchJson(`${API_BASE}/api/debug/dump${qs ? `?${qs}` : ""}`);
+}
+
+// Diagnostic — full join trace for one (port, group).
+export async function fetchIntegrationTrace(port_cd: number, group: number): Promise<unknown> {
+  return fetchJson(`${API_BASE}/api/debug/integration-trace?port_cd=${port_cd}&group=${group}`);
 }

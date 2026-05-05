@@ -59,6 +59,15 @@ class PortSummary(BaseModel):
     days_count: int
     date_min: str
     date_max: str
+    # Forecast-schema breakdowns (populated when data has GROUP column).
+    # passenger = sum of groups 1+2; cargo = sum of groups 3+4.
+    passenger_avg_daily: float | None = None
+    cargo_avg_daily: float | None = None
+    today_predicted_passenger: float | None = None
+    today_predicted_cargo: float | None = None
+    today_actual_passenger: float | None = None
+    today_actual_cargo: float | None = None
+    today_date: str | None = None  # date used for "today_*" fields (YYYY-MM-DD)
 
 
 class HeatmapPoint(BaseModel):
@@ -79,9 +88,9 @@ class UploadResult(BaseModel):
 class ForecastPoint(BaseModel):
     """Per-day forecast + actual, grouped by direction & segment.
 
-    CFE_UPPER / CFE_LOWER / CFE_CONFIDENCE and the algorithm name are
-    intentionally excluded from the API response — those are internal
-    dev-only fields.
+    `predicted_lower` / `predicted_upper` are the model's confidence-interval
+    bounds (CFE_LOWER / CFE_UPPER) when available, used to render a shaded
+    uncertainty band around the predicted line on the chart.
     """
     port_cd: int
     date: str
@@ -89,4 +98,54 @@ class ForecastPoint(BaseModel):
     direction: str       # "in" | "out"
     segment: str         # "passengers" | "cargo"
     predicted: float | None = None
+    predicted_lower: float | None = None
+    predicted_upper: float | None = None
     actual: float | None = None
+
+
+class HourlyForecastPoint(BaseModel):
+    """Hourly prediction for a single (port, group, date).
+
+    Per product spec: hourly actuals are NOT tracked; only hourly predictions
+    are returned (derived from daily FF × RATIO upstream).
+    """
+    port_cd: int
+    group: int
+    date: str
+    hour: int  # 0..23
+    predicted: float | None = None
+
+
+class ActualsUploadResult(BaseModel):
+    status: str
+    rows_parsed: int
+    values_present: int  # how many rows have non-null ACTUAL
+    ports_found: int
+    date_range: str
+
+
+class AlignedUploadResult(BaseModel):
+    status: str
+    rows_parsed: int
+    ports_found: int
+    groups_found: list[int]
+    date_range: str
+    has_ci: bool
+
+
+class EventInfo(BaseModel):
+    """A regional event/holiday relevant to a port (drives 'why is there
+    congestion?' explanations)."""
+    date: str
+    country: str
+    name: str
+    type: str | None = None       # Major / Event / Minor
+    behavior: str | None = None   # Recurring / One-time / Seasonal
+    category: str | None = None   # Religious / Sports / Cultural ...
+
+
+class EventsUploadResult(BaseModel):
+    status: str
+    rows_parsed: int
+    countries_found: list[str]
+    date_range: str

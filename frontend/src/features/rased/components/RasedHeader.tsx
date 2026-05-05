@@ -3,7 +3,11 @@
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 
-const ZATCA_LOGO = "/logos/zatca-logo.png";
+// Two ZATCA marks: a light-background one for the dashboard's light theme,
+// and the dark-background variant for the dark theme. Both are rendered into
+// the DOM and CSS hides the wrong one based on the shell theme class.
+const ZATCA_LOGO_LIGHT = "/logos/zatca-logo.png";
+const ZATCA_LOGO_DARK  = "/logos/zatca-logo-dark.png";
 
 export function RasedHeader() {
   const { lang, setLang } = useI18n();
@@ -16,10 +20,17 @@ export function RasedHeader() {
           {!zatcaErr && (
             <div className="rased-header-logo-wrap">
               <img
-                src={ZATCA_LOGO}
+                src={ZATCA_LOGO_DARK}
                 alt="ZATCA"
-                className="rased-header-logo"
+                className="rased-header-logo rased-header-logo-dark"
                 onError={() => setZatcaErr(true)}
+                draggable={false}
+              />
+              <img
+                src={ZATCA_LOGO_LIGHT}
+                alt=""
+                aria-hidden
+                className="rased-header-logo rased-header-logo-light"
                 draggable={false}
               />
             </div>

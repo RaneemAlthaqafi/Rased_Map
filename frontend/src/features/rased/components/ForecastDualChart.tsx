@@ -65,8 +65,8 @@ function groupLabel(g: number, isAr: boolean): string {
 }
 
 function groupAccent(g: number): string {
-  // Passengers blue, cargo amber.
-  return g === 1 || g === 2 ? "#7ec8f5" : "#FABB33";
+  // Passengers orange (distinct from actual teal), cargo amber.
+  return g === 1 || g === 2 ? "#F08C3A" : "#FABB33";
 }
 
 function GroupCard({

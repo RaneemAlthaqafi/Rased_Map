@@ -5,13 +5,20 @@ from __future__ import annotations
 
 import shutil
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
-from ..config import EXCEL_PATH
+from ..services.excel_parser import detect_schema
+
+from ..config import ACTUALS_PATH, ALIGNED_PATH, EVENTS_PATH, EXCEL_PATH
 from ..models.schemas import (
+    ActualsUploadResult,
+    AlignedUploadResult,
     DailyTraffic,
+    EventInfo,
+    EventsUploadResult,
     ForecastPoint,
     HeatmapPoint,
+    HourlyForecastPoint,
     PortMeta,
     PortSummary,
     UploadResult,
@@ -19,6 +26,26 @@ from ..models.schemas import (
 from ..services import data_store
 
 router = APIRouter(prefix="/api", tags=["rased"])
+
+
+def _reject_if_wrong_schema(save_path, expected: str):
+    """Run schema-detection on a freshly-saved upload and raise HTTPException
+    when the file's schema doesn't match the channel it was uploaded to.
+
+    This protects users from silently inflating/breaking the dashboard by
+    dropping (e.g.) an actuals file into the hourly-predictions slot.
+    """
+    detected = detect_schema(save_path)
+    if detected == expected or detected == "unknown":
+        return
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            f"Schema mismatch: this file looks like a '{detected}' file, "
+            f"but the endpoint expects '{expected}'. "
+            f"Please upload it to the right slot in the admin portal."
+        ),
+    )
 
 
 # ─── Health ────────────────────────────────────────────────────────────────────
@@ -30,6 +57,12 @@ def health():
         "data_loaded": data_store.is_loaded(),
         "rows": data_store.get_row_count(),
         "has_forecast": data_store.has_forecast_schema(),
+        "actuals_loaded": data_store.has_actuals(),
+        "actuals_rows": data_store.get_actuals_row_count(),
+        "aligned_loaded": data_store.has_aligned(),
+        "aligned_rows": data_store.get_aligned_row_count(),
+        "events_loaded": data_store.has_events(),
+        "events_rows": data_store.get_events_row_count(),
     }
 
 
@@ -49,16 +82,19 @@ async def upload_excel(file: UploadFile = File(...)):
     with open(save_path, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
+    _reject_if_wrong_schema(save_path, expected="hourly")
+
     # Parse and load into memory.
     rows = data_store.load_from_disk(save_path)
     ports = data_store.get_ports()
     dr = data_store.get_date_range()
     segments = list({p.segment for p in ports})
+    ports_count = len(ports) if ports else data_store.count_unique_ports()
 
     return UploadResult(
         status="ok",
         rows_parsed=rows,
-        ports_found=len(ports),
+        ports_found=ports_count,
         date_range=f"{dr[0]} → {dr[1]}" if dr else "—",
         segments=segments,
         has_forecast=data_store.has_forecast_schema(),
@@ -107,7 +143,7 @@ def heatmap():
     return data_store.get_heatmap()
 
 
-# ─── Forecast (new schema) ─────────────────────────────────────────────────────
+# ─── Forecast ──────────────────────────────────────────────────────────────────
 
 @router.get("/forecast", response_model=list[ForecastPoint])
 def forecast(
@@ -116,11 +152,387 @@ def forecast(
     date_from: str | None = Query(None, description="YYYY-MM-DD"),
     date_to: str | None = Query(None, description="YYYY-MM-DD"),
 ):
-    """Actual + Predicted values per day, grouped by direction and segment.
+    """Daily actual + predicted per port & group.
 
-    Returns an empty list when the uploaded file does not contain the
-    forecast schema (no GROUP / PREDICTED columns).
+    Predicted comes from the hourly-predictions file (daily-aggregated via FF).
+    Actual comes from the separately uploaded daily-actuals file.
     """
     return data_store.get_forecast_rows(
         port_cd=port_cd, group=group, date_from=date_from, date_to=date_to
     )
+
+
+@router.get("/forecast/hourly", response_model=list[HourlyForecastPoint])
+def forecast_hourly(
+    port_cd: int = Query(..., description="Port code"),
+    group: int = Query(..., ge=1, le=4, description="Group 1..4"),
+    date: str = Query(..., description="YYYY-MM-DD"),
+):
+    """24-hour prediction breakdown for a specific (port, group, day).
+
+    Per product spec, only hourly *predictions* are available — hourly
+    actuals are intentionally not tracked.
+    """
+    return data_store.get_hourly_forecast(port_cd=port_cd, group=group, date=date)
+
+
+# ─── Actuals upload (separate channel) ─────────────────────────────────────────
+
+@router.post("/upload/actuals", response_model=ActualsUploadResult)
+async def upload_actuals(file: UploadFile = File(...)):
+    """Upload the daily-actuals file (columns: PORT_CODE, DATE, GROUP, Actual).
+
+    This file is kept separate from the hourly-predictions file. The dashboard
+    joins them by (port, group, date) when rendering the Actual line.
+    """
+    fname = (file.filename or "actuals.xlsx").lower()
+    if fname.endswith(".csv"):
+        save_path = ACTUALS_PATH.with_suffix(".csv")
+    else:
+        save_path = ACTUALS_PATH.with_suffix(".xlsx")
+
+    with open(save_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    _reject_if_wrong_schema(save_path, expected="actuals")
+
+    values_present = data_store.load_actuals_from_disk(save_path)
+    # Build summary
+    from ..services.data_store import _actuals_df, _lock
+    with _lock:
+        df = _actuals_df.copy() if _actuals_df is not None else None
+    if df is None or df.empty:
+        return ActualsUploadResult(
+            status="ok", rows_parsed=0, values_present=0,
+            ports_found=0, date_range="—",
+        )
+    return ActualsUploadResult(
+        status="ok",
+        rows_parsed=len(df),
+        values_present=values_present,
+        ports_found=int(df["PORT_CD"].nunique()),
+        date_range=f"{df['DATE_STR'].min()} → {df['DATE_STR'].max()}",
+    )
+
+
+# ─── Aligned daily-forecast upload (canonical PROD_BEST_FORECAST + CI bands) ───
+
+@router.post("/upload/aligned", response_model=AlignedUploadResult)
+async def upload_aligned(file: UploadFile = File(...)):
+    """Upload the canonical daily-aligned forecast file.
+
+    Expected columns: DATE, PORT_CODE, GROUP, SOURCE, CFE_UPPER, CFE_LOWER,
+    PROD_BEST_FORECAST. This is the **preferred** source for daily predictions
+    on the chart (the hourly file is used only for the 24-hour breakdown).
+    """
+    fname = (file.filename or "aligned.xlsx").lower()
+    if fname.endswith(".csv"):
+        save_path = ALIGNED_PATH.with_suffix(".csv")
+    else:
+        save_path = ALIGNED_PATH.with_suffix(".xlsx")
+
+    with open(save_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    _reject_if_wrong_schema(save_path, expected="aligned")
+
+    rows = data_store.load_aligned_from_disk(save_path)
+    from ..services.data_store import _aligned_df, _lock
+    with _lock:
+        df = _aligned_df.copy() if _aligned_df is not None else None
+    if df is None or df.empty:
+        return AlignedUploadResult(
+            status="ok", rows_parsed=0, ports_found=0,
+            groups_found=[], date_range="—", has_ci=False,
+        )
+    return AlignedUploadResult(
+        status="ok",
+        rows_parsed=rows,
+        ports_found=int(df["PORT_CD"].nunique()),
+        groups_found=sorted(df["GROUP"].unique().astype(int).tolist()),
+        date_range=f"{df['DATE_STR'].min()} → {df['DATE_STR'].max()}",
+        has_ci=bool({"CI_LOWER", "CI_UPPER"}.issubset(df.columns)),
+    )
+
+
+# ─── Events upload (regional holidays / cultural / sports / business) ─────────
+
+@router.post("/upload/events", response_model=EventsUploadResult)
+async def upload_events(file: UploadFile = File(...)):
+    """Upload the regional events / holidays file.
+
+    Expected columns: Date, Day, Country, Event_Type, Event_Behavior, Event_Name,
+    Day_Number, Event_Category_New. Used to explain *why* a particular day
+    spikes — e.g., "F1 Saudi GP" for a Bahrain Causeway peak on Apr 17.
+    """
+    fname = (file.filename or "events.xlsx").lower()
+    if fname.endswith(".csv"):
+        save_path = EVENTS_PATH.with_suffix(".csv")
+    else:
+        save_path = EVENTS_PATH.with_suffix(".xlsx")
+
+    with open(save_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    _reject_if_wrong_schema(save_path, expected="events")
+
+    rows = data_store.load_events_from_disk(save_path)
+    from ..services.data_store import _events_df, _lock
+    with _lock:
+        df = _events_df.copy() if _events_df is not None else None
+    if df is None or df.empty:
+        return EventsUploadResult(
+            status="ok", rows_parsed=0, countries_found=[], date_range="—",
+        )
+    return EventsUploadResult(
+        status="ok",
+        rows_parsed=rows,
+        countries_found=sorted(df["COUNTRY"].dropna().unique().tolist()),
+        date_range=f"{df['DATE_STR'].min()} → {df['DATE_STR'].max()}",
+    )
+
+
+# ─── Events query — what's happening for a port on a date / range ─────────────
+
+@router.get("/events", response_model=list[EventInfo])
+def events(
+    port_cd: int = Query(..., description="Port code — events are filtered by relevant countries"),
+    date: str | None = Query(None, description="Single day — YYYY-MM-DD"),
+    date_from: str | None = Query(None, description="YYYY-MM-DD"),
+    date_to: str | None = Query(None, description="YYYY-MM-DD"),
+):
+    """Events relevant to *port_cd*, filtered by date or range.
+
+    The port is mapped to a set of countries (KSA + the neighbour + ME) and
+    only events from those countries are returned.
+    """
+    return data_store.get_events_for_port(
+        port_cd=port_cd, date=date, date_from=date_from, date_to=date_to
+    )
+
+
+# ─── Debug / diagnostic endpoints ─────────────────────────────────────────────
+
+@router.get("/debug/data-quality")
+def data_quality():
+    """Comprehensive integration audit.
+
+    Surfaces what's loaded, the date ranges per source, port coverage, and any
+    join gaps. Use this to verify that predictions, actuals, and the aligned
+    canonical file line up the way you expect before sharing the dashboard.
+
+    Suggested CLI:
+        curl http://localhost:3001/api/debug/data-quality | jq
+    """
+    from ..services.data_store import _df, _aligned_df, _actuals_df, _events_df, _lock
+    import pandas as pd
+
+    def _summarize(df, label, has_ci=False):
+        if df is None or len(df) == 0:
+            return {"loaded": False, "label": label}
+        out = {
+            "loaded": True,
+            "label": label,
+            "rows": int(len(df)),
+            "ports": sorted(df["PORT_CD"].dropna().astype(int).unique().tolist()) if "PORT_CD" in df.columns else [],
+            "groups": sorted(df["GROUP"].dropna().astype(int).unique().tolist()) if "GROUP" in df.columns else [],
+            "date_min": str(df["DATE_STR"].min()) if "DATE_STR" in df.columns else None,
+            "date_max": str(df["DATE_STR"].max()) if "DATE_STR" in df.columns else None,
+            "unique_dates": int(df["DATE_STR"].nunique()) if "DATE_STR" in df.columns else 0,
+        }
+        if has_ci:
+            out["has_ci"] = bool({"CI_LOWER", "CI_UPPER"}.issubset(df.columns))
+        return out
+
+    with _lock:
+        pred_df = _df.copy() if _df is not None else None
+        align_df = _aligned_df.copy() if _aligned_df is not None else None
+        act_df = _actuals_df.copy() if _actuals_df is not None else None
+        ev_df = _events_df.copy() if _events_df is not None else None
+
+    pred_summary = _summarize(pred_df, "predictions (hourly)")
+    align_summary = _summarize(align_df, "aligned (canonical daily)", has_ci=True)
+    act_summary = _summarize(act_df, "actuals (daily)")
+    events_summary = {"loaded": False, "label": "events / holidays"}
+    if ev_df is not None and len(ev_df) > 0:
+        events_summary = {
+            "loaded": True,
+            "label": "events / holidays",
+            "rows": int(len(ev_df)),
+            "countries": sorted(ev_df["COUNTRY"].dropna().unique().tolist()),
+            "date_min": str(ev_df["DATE_STR"].min()),
+            "date_max": str(ev_df["DATE_STR"].max()),
+            "by_type": ev_df["EVENT_TYPE"].value_counts().to_dict() if "EVENT_TYPE" in ev_df.columns else {},
+        }
+
+    if pred_summary.get("loaded") and pred_df is not None and "HOUR" in pred_df.columns:
+        pred_summary["schema"] = "hourly"
+        pred_summary["hours_per_day"] = int(pred_df["HOUR"].nunique())
+    else:
+        pred_summary["schema"] = "daily"
+
+    if act_summary.get("loaded") and act_df is not None:
+        act_summary["values_present"] = int(act_df["ACTUAL"].notna().sum())
+        act_summary["values_missing"] = int(act_df["ACTUAL"].isna().sum())
+
+    # Cross-source coverage
+    pred_ports = set(pred_summary.get("ports", []))
+    align_ports = set(align_summary.get("ports", []))
+    act_ports = set(act_summary.get("ports", []))
+    all_ports = pred_ports | align_ports | act_ports
+
+    pred_dates = set(pred_df["DATE_STR"].dropna().unique().tolist()) if pred_df is not None and "DATE_STR" in pred_df.columns else set()
+    align_dates = set(align_df["DATE_STR"].dropna().unique().tolist()) if align_df is not None and "DATE_STR" in align_df.columns else set()
+    act_dates = set(act_df["DATE_STR"].dropna().unique().tolist()) if act_df is not None and "DATE_STR" in act_df.columns else set()
+
+    # Compute join gaps:
+    # 1. Aligned dates not in actuals (future predictions, expected)
+    # 2. Actuals dates not in aligned (history, expected — but flag if pred file is supposed to cover them)
+    # 3. Ports in aligned but not in actuals (or vice versa)
+    coverage = {
+        "all_ports": sorted(all_ports),
+        "ports_in_predictions_only": sorted(pred_ports - align_ports - act_ports),
+        "ports_in_aligned_only": sorted(align_ports - pred_ports - act_ports),
+        "ports_in_actuals_only": sorted(act_ports - pred_ports - align_ports),
+        "ports_in_all_three": sorted(pred_ports & align_ports & act_ports),
+        "aligned_only_dates": sorted(align_dates - act_dates),
+        "actuals_only_dates": sorted(act_dates - align_dates),
+        "overlap_dates": sorted(align_dates & act_dates),
+    }
+
+    # Per-port × per-group value counts (helps spot a missing series).
+    by_port_group: list[dict] = []
+    if act_df is not None and not act_df.empty:
+        grouped = act_df.groupby(["PORT_CD", "GROUP"])
+        for (pc, g), grp in grouped:
+            present = int(grp["ACTUAL"].notna().sum())
+            total = int(len(grp))
+            by_port_group.append({
+                "port_cd": int(pc),
+                "group": int(g),
+                "actual_values_present": present,
+                "actual_total_rows": total,
+                "actual_coverage_pct": round(present / max(1, total) * 100, 1),
+                "first_actual_date": str(grp.dropna(subset=["ACTUAL"])["DATE_STR"].min()) if present > 0 else None,
+                "last_actual_date": str(grp.dropna(subset=["ACTUAL"])["DATE_STR"].max()) if present > 0 else None,
+            })
+
+    # Cross-file consistency: aligned PROD_BEST_FORECAST should equal hourly FF
+    # for the same (port, group, date). The hourly schema's FF is the daily
+    # total, so the two MUST agree if both files came from the same model run.
+    consistency: dict = {"checked": 0, "matched": 0, "mismatches": []}
+    if pred_df is not None and align_df is not None and "HOUR" in pred_df.columns and {"PORT_CD", "GROUP", "PREDICTED", "DATE_STR"}.issubset(pred_df.columns) and {"PORT_CD", "GROUP", "PREDICTED", "DATE_STR"}.issubset(align_df.columns):
+        # Daily FF from hourly file (constant per day per port per group)
+        ff = pred_df.drop_duplicates(subset=["PORT_CD", "GROUP", "DATE_STR"], keep="first")[["PORT_CD", "GROUP", "DATE_STR", "PREDICTED"]].rename(columns={"PREDICTED": "FF"})
+        pb = align_df[["PORT_CD", "GROUP", "DATE_STR", "PREDICTED"]].rename(columns={"PREDICTED": "PROD_BEST_FORECAST"})
+        merged = ff.merge(pb, on=["PORT_CD", "GROUP", "DATE_STR"], how="inner")
+        consistency["checked"] = int(len(merged))
+        # Allow ±1 unit slack (FF is INT, PROD_BEST_FORECAST is INT — both rounded)
+        diff = (merged["FF"].astype(float) - merged["PROD_BEST_FORECAST"].astype(float)).abs()
+        consistency["matched"] = int((diff <= 1).sum())
+        bad = merged[diff > 1].head(20)
+        consistency["mismatches"] = [
+            {
+                "port_cd": int(r["PORT_CD"]),
+                "group": int(r["GROUP"]),
+                "date": str(r["DATE_STR"]),
+                "ff": float(r["FF"]),
+                "prod_best_forecast": float(r["PROD_BEST_FORECAST"]),
+                "delta": float(r["FF"] - r["PROD_BEST_FORECAST"]),
+            }
+            for _, r in bad.iterrows()
+        ]
+
+    return {
+        "sources": {
+            "predictions": pred_summary,
+            "aligned": align_summary,
+            "actuals": act_summary,
+            "events": events_summary,
+        },
+        "coverage": coverage,
+        "actuals_per_port_group": by_port_group,
+        "consistency_check": consistency,
+        "diagnostics": {
+            "missing_aligned_for_actual_dates": sorted(act_dates - align_dates - pred_dates),
+            "future_predictions_without_actuals": sorted(align_dates - act_dates),
+        },
+    }
+
+
+@router.get("/debug/dump")
+def debug_dump(
+    source: str = Query("all", description="One of: all, predictions, aligned, actuals"),
+    port_cd: int | None = Query(None, description="Filter by port"),
+    limit: int = Query(500, ge=1, le=10000),
+):
+    """Raw data dump for offline inspection.
+
+    Returns up to *limit* rows per source as JSON. Useful for verifying that
+    the parser produced the columns and types you expect.
+
+    Suggested CLI (Windows cmd uses double quotes):
+        curl "http://localhost:3001/api/debug/dump?source=actuals&port_cd=31"
+    """
+    import json as _json
+    from ..services.data_store import _df, _aligned_df, _actuals_df, _lock
+    with _lock:
+        pred_df = _df.copy() if _df is not None else None
+        align_df = _aligned_df.copy() if _aligned_df is not None else None
+        act_df = _actuals_df.copy() if _actuals_df is not None else None
+
+    def _slice(df, name):
+        if df is None: return {"loaded": False, "name": name, "rows": []}
+        if port_cd is not None and "PORT_CD" in df.columns:
+            df = df[df["PORT_CD"] == port_cd]
+        # Roundtrip via pandas' JSON serializer to coerce NaN → null and
+        # Timestamp → ISO string. Plain dict serialization fails because the
+        # default JSON encoder can't handle float('nan').
+        rows_json = df.head(limit).to_json(orient="records", date_format="iso", default_handler=str)
+        rows = _json.loads(rows_json)
+        return {
+            "loaded": True,
+            "name": name,
+            "row_count": int(len(df)),
+            "columns": list(df.columns),
+            "rows": rows,
+        }
+
+    out: dict = {}
+    if source in ("all", "predictions"):
+        out["predictions"] = _slice(pred_df, "predictions")
+    if source in ("all", "aligned"):
+        out["aligned"] = _slice(align_df, "aligned")
+    if source in ("all", "actuals"):
+        out["actuals"] = _slice(act_df, "actuals")
+    return out
+
+
+@router.get("/debug/integration-trace")
+def integration_trace(
+    port_cd: int = Query(..., description="Port to trace"),
+    group: int = Query(..., ge=1, le=4, description="Group 1..4"),
+):
+    """Trace the full join chain for one (port, group): every date with any
+    value across the three sources. Best way to confirm the dashboard is
+    reading the right numbers.
+
+    Suggested CLI:
+        curl 'http://localhost:3001/api/debug/integration-trace?port_cd=31&group=1' | jq
+    """
+    rows = data_store.get_forecast_rows(port_cd=port_cd, group=group)
+    pred_count = sum(1 for r in rows if r.get("predicted") is not None)
+    act_count = sum(1 for r in rows if r.get("actual") is not None)
+    both_count = sum(
+        1 for r in rows
+        if r.get("predicted") is not None and r.get("actual") is not None
+    )
+    return {
+        "port_cd": port_cd,
+        "group": group,
+        "row_count": len(rows),
+        "with_predicted": pred_count,
+        "with_actual": act_count,
+        "with_both": both_count,
+        "rows": rows,
+    }

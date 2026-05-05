@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import type { PortSeed } from "../data/ports";
 import type {
@@ -10,24 +10,23 @@ import type {
   Timeframe,
 } from "../types";
 import {
-  congestionColor,
-  congestionText,
   formatCompact,
   formatDateFull,
   formatNum,
-  formatTimeShort,
 } from "../lib/format";
-import { DailyCardItem } from "./DailyCard";
 import { ForecastMiniChart } from "./ForecastMiniChart";
-import { ForecastDualChart } from "./ForecastDualChart";
+import { HourlyForecastChart } from "./HourlyForecastChart";
 import { SegmentCard } from "./SegmentCard";
+import { colorForGroup } from "../lib/colors";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
 import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
 
 interface Props {
   port: PortSeed;
-  state: PortOperationalState;
+  /** May be null while the new port's operational state is still being
+      computed — the panel renders a loading body in that case. */
+  state: PortOperationalState | null;
   timeframe: Timeframe;
   onTimeframe: (t: Timeframe) => void;
   selectedDate: string;
@@ -35,44 +34,61 @@ interface Props {
   segment: PanelSegment;
   onSegmentChange: (s: PanelSegment) => void;
   dateRange: DateRange | null;
+  /** Open the day-details side panel for this date. */
+  onDayClick?: (date: string, kind?: "passenger" | "cargo") => void;
   /** Deselect port + fit map to the whole country. */
   onResetView: () => void;
   onClose: () => void;
 }
 
 type View = "list" | "day";
+type GroupStat = { avgPred: number; totalPred: number; latestActual: number | null };
+type GroupStats = Record<number, GroupStat>;
 
-/**
- * Panel header KPIs vary by segment. We derive them on the fly from the
- * live snapshot so switching segments instantly refocuses the view.
- */
+function segmentToGroup(seg: PanelSegment): number {
+  if (seg === "car_in") return 1;
+  if (seg === "car_out") return 2;
+  if (seg === "truck_in") return 3;
+  if (seg === "truck_out") return 4;
+  return 0;
+}
+
 function kpisForSegment(
   segment: PanelSegment,
   snap: PortOperationalState["snapshot"],
+  gs: GroupStats,
 ) {
   const inbound = snap.inboundVehicles;
   const outbound = snap.outboundVehicles;
   switch (segment) {
-    case "car_out":
+    case "car_out": {
+      const g = gs[2];
       return [
-        { key: "out", val: snap.cars * 0.5 + outbound * 0.5, lblAr: "سيارات ذاهبة", lblEn: "Cars departing" },
-        { key: "tot", val: outbound, lblAr: "إجمالي ذهاب", lblEn: "Total departures" },
+        { key: "avg", val: g.avgPred, lblAr: "متوسط مغادرة يومي", lblEn: "Avg daily departures" },
+        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
       ];
-    case "car_in":
+    }
+    case "car_in": {
+      const g = gs[1];
       return [
-        { key: "in", val: snap.cars * 0.5 + inbound * 0.5, lblAr: "سيارات عائدة", lblEn: "Cars returning" },
-        { key: "tot", val: inbound, lblAr: "إجمالي عودة", lblEn: "Total returns" },
+        { key: "avg", val: g.avgPred, lblAr: "متوسط قدوم يومي", lblEn: "Avg daily arrivals" },
+        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
       ];
-    case "truck_out":
+    }
+    case "truck_out": {
+      const g = gs[4];
       return [
-        { key: "out", val: snap.trucks * 0.55, lblAr: "شاحنات ذاهبة", lblEn: "Trucks departing" },
-        { key: "tot", val: outbound, lblAr: "إجمالي ذهاب", lblEn: "Total departures" },
+        { key: "avg", val: g.avgPred, lblAr: "متوسط تصدير يومي", lblEn: "Avg daily export" },
+        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
       ];
-    case "truck_in":
+    }
+    case "truck_in": {
+      const g = gs[3];
       return [
-        { key: "in", val: snap.trucks * 0.45, lblAr: "شاحنات عائدة", lblEn: "Trucks returning" },
-        { key: "tot", val: inbound, lblAr: "إجمالي عودة", lblEn: "Total returns" },
+        { key: "avg", val: g.avgPred, lblAr: "متوسط استيراد يومي", lblEn: "Avg daily import" },
+        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
       ];
+    }
     case "general":
     default:
       return [
@@ -93,29 +109,263 @@ export function OperationalPanel({
   segment,
   onSegmentChange,
   dateRange,
+  onDayClick,
   onResetView,
   onClose,
 }: Props) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
-  const snap = state.snapshot;
-  const c = congestionColor(snap.congestionLevel);
   void _onTimeframe;
+  void onSelectDate;
+
+  // Mounted as soon as a port is selected. While the operational state is
+  // still being computed (port-switch transition), render a clean header +
+  // animated skeleton body so the user sees the new port name immediately
+  // instead of a blank slot.
+  if (!state) {
+    return (
+      <aside className="rased-panel rased-panel-loading" dir={isAr ? "rtl" : "ltr"}>
+        <div className="rased-panel-head">
+          <div className="rased-panel-head-top">
+            <div className="rased-panel-title-wrap">
+              <div className="rased-panel-eyebrow">
+                {isAr ? `منفذ #${port.portCd}` : `Port #${port.portCd}`}
+                <span className="rased-panel-region">· {isAr ? port.regionHint : port.regionHintEn}</span>
+              </div>
+              <h2 className="rased-panel-title">{isAr ? port.nameAr : port.nameEn}</h2>
+            </div>
+            <div className="rased-panel-head-actions">
+              <button type="button" className="rased-panel-close" onClick={onClose} aria-label={isAr ? "إغلاق" : "Close"}>✕</button>
+            </div>
+          </div>
+        </div>
+        <div className="rased-panel-body">
+          <div className="rased-panel-skeleton" aria-busy="true" aria-live="polite">
+            <div className="rased-panel-skeleton-spinner" />
+            <p className="rased-panel-skeleton-text">
+              {isAr ? "جارٍ تحميل بيانات المنفذ…" : "Loading port data…"}
+            </p>
+            <div className="rased-panel-skeleton-rows">
+              <span className="rased-skel rased-skel-w70" />
+              <span className="rased-skel rased-skel-w90" />
+              <span className="rased-skel rased-skel-w55" />
+              <span className="rased-skel rased-skel-w80" />
+            </div>
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  const snap = state.snapshot;
 
   const [view, setView] = useState<View>("list");
   const [showShifts, setShowShifts] = useState(false);
   const [showLanes, setShowLanes] = useState(false);
+  // Toggles on the General tab: pick which direction to display per traffic class.
+  // Passengers: 1 = قدوم (Arrival), 2 = مغادرة (Departure).
+  // Cargo:      3 = استيراد (Import), 4 = تصدير (Export).
+  const [paxDir, setPaxDir] = useState<1 | 2>(1);
+  const [cargoDir, setCargoDir] = useState<3 | 4>(3);
   // Forecast rows for this port from the backend (empty when offline or no data).
   const [forecastRows, setForecastRows] = useState<ForecastPoint[]>([]);
+  const [forecastLoading, setForecastLoading] = useState(true);
   useEffect(() => {
     let cancelled = false;
+    setForecastLoading(true);
+    setForecastRows([]);
+    const portCdNum = parseInt(port.portCd, 10);
+    if (!Number.isFinite(portCdNum)) { setForecastLoading(false); return; }
+    // If the user picked an explicit From/To from the top bar, honour it.
+    // Otherwise default to the last ~30 days so a multi-year actuals file
+    // doesn't blow up the response.
+    let date_from: string;
+    let date_to: string | undefined;
+    if (dateRange?.from) {
+      date_from = dateRange.from;
+      date_to = dateRange.to || undefined;
+    } else {
+      const today = new Date();
+      const fromD = new Date(today);
+      fromD.setUTCDate(today.getUTCDate() - 30);
+      date_from = fromD.toISOString().slice(0, 10);
+    }
+    fetchForecast({ port_cd: portCdNum, date_from, date_to })
+      .then((rows) => { if (!cancelled) { setForecastRows(rows); setForecastLoading(false); } })
+      .catch(() => { if (!cancelled) { setForecastRows([]); setForecastLoading(false); } });
+    return () => { cancelled = true; };
+  }, [port.portCd, dateRange?.from, dateRange?.to]);
+
+  // Year-over-year baseline: fetch the FULL actuals history for this port
+  // (no date filter), then index every actual by (group, MM-DD). For each
+  // calendar slot we keep the most recent year that is strictly before the
+  // dates currently being viewed — that is "previous year" in practice even
+  // when the file only goes back a year or two.
+  //
+  // Why no date filter: the frontend's previous attempt fetched a sliding
+  // -1y window, which silently failed whenever the actuals file didn't have
+  // exact same-day-last-year coverage. Fetching everything is one round-trip
+  // and the response stays small (one port, daily granularity).
+  const [prevYearMap, setPrevYearMap] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    setPrevYearMap(new Map());
     const portCdNum = parseInt(port.portCd, 10);
     if (!Number.isFinite(portCdNum)) return;
+
     fetchForecast({ port_cd: portCdNum })
-      .then((rows) => { if (!cancelled) setForecastRows(rows); })
-      .catch(() => { if (!cancelled) setForecastRows([]); });
+      .then((rows) => {
+        if (cancelled) return;
+        // Reference year: the latest year visible in the current window. Any
+        // actual from a strictly earlier year is a candidate for "last year".
+        const refYears = rows
+          .map((r) => parseInt(r.date.slice(0, 4), 10))
+          .filter((y) => Number.isFinite(y));
+        const refYear = refYears.length ? Math.max(...refYears) : new Date().getUTCFullYear();
+
+        // Per (group, MM-DD): pick the most recent actual whose year < refYear.
+        const best = new Map<string, { year: number; actual: number }>();
+        rows.forEach((r) => {
+          if (r.actual == null) return;
+          const yr = parseInt(r.date.slice(0, 4), 10);
+          if (!Number.isFinite(yr) || yr >= refYear) return;
+          const key = `${r.group}|${r.date.slice(5)}`; // "g|MM-DD"
+          const cur = best.get(key);
+          if (!cur || yr > cur.year) best.set(key, { year: yr, actual: r.actual });
+        });
+
+        const map = new Map<string, number>();
+        best.forEach((v, k) => map.set(k, v.actual));
+        setPrevYearMap(map);
+      })
+      .catch(() => { if (!cancelled) setPrevYearMap(new Map()); });
     return () => { cancelled = true; };
   }, [port.portCd]);
+
+  // A port is "operational" only when we have actual forecast values to plot.
+  // Ports that show up in the actuals file but not in the predictions (e.g.,
+  // Rub' al Khali 48, Jadidat Arar 90) come back with `forecastRows` full of
+  // historical actuals but every `predicted` field null — that is NOT enough
+  // to drive the dashboard, so we treat them as data-insufficient and surface
+  // the overlay instead.
+  const hasPredictions = forecastRows.some((r) => r.predicted != null);
+
+  // Restrict a chart series to the active timeframe window. When the user
+  // has set an explicit From/To range from the top bar, that range owns the
+  // chart entirely and we skip the timeframe slicing (otherwise Week + an
+  // explicit range would compete for the same axis).
+  const windowSeries = useCallback(
+    (series: import("../types").ForecastSeriesPoint[]): import("../types").ForecastSeriesPoint[] => {
+      if (dateRange?.from) return series; // backend already filtered by range
+      if (timeframe !== "week" || series.length <= 7) return series;
+      const todayStr = new Date().toISOString().slice(0, 10);
+      let anchor = series.findIndex((s) => s.date === todayStr);
+      if (anchor < 0) anchor = series.findIndex((s) => s.date > todayStr);
+      if (anchor < 0) anchor = series.length - 1;
+      const start = Math.max(0, anchor - 3);
+      const end = Math.min(series.length, start + 7);
+      return series.slice(Math.max(0, end - 7), end);
+    },
+    [timeframe, dateRange?.from],
+  );
+
+  // Merge forecast rows across any set of groups into a single daily series
+  // (summing predicted + actual per date). Used to render ONE line chart
+  // for the whole port (general) or one line per segment tab.
+  const mergedSeries = useCallback(
+    (groups?: number[]): import("../types").ForecastSeriesPoint[] => {
+      const filtered = groups && groups.length
+        ? forecastRows.filter((r) => groups.includes(r.group))
+        : forecastRows;
+      if (filtered.length === 0) return [];
+      const byDate = new Map<string, {
+        pred: number; act: number; py: number;
+        hasPred: boolean; hasAct: boolean; hasPY: boolean;
+        portCd: number;
+      }>();
+      filtered.forEach((r) => {
+        const bucket = byDate.get(r.date) ?? {
+          pred: 0, act: 0, py: 0,
+          hasPred: false, hasAct: false, hasPY: false,
+          portCd: r.port_cd,
+        };
+        if (r.predicted != null) { bucket.pred += r.predicted; bucket.hasPred = true; }
+        if (r.actual != null) { bucket.act += r.actual; bucket.hasAct = true; }
+        // Year-over-year: same MM-DD, same group.
+        const monthDay = r.date.slice(5);
+        const py = prevYearMap.get(`${r.group}|${monthDay}`);
+        if (py != null) { bucket.py += py; bucket.hasPY = true; }
+        byDate.set(r.date, bucket);
+      });
+      const todayStr = new Date().toISOString().slice(0, 10);
+      return Array.from(byDate.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, v]) => ({
+          portCd: String(v.portCd),
+          date,
+          predictedVehicles: v.hasPred ? Math.round(v.pred) : 0,
+          predictedPassengers: v.hasPred ? Math.round(v.pred) : 0,
+          predictedTrucks: v.hasPred ? Math.round(v.pred) : 0,
+          congestionEstimate: 50,
+          isToday: date === todayStr,
+          isPrediction: date >= todayStr,
+          actualVehicles: v.hasAct ? Math.round(v.act) : undefined,
+          prevYearActual: v.hasPY ? Math.round(v.py) : undefined,
+        }));
+    },
+    [forecastRows, prevYearMap],
+  );
+
+  // Convert per-group ForecastPoint rows → ForecastSeriesPoint[] for SegmentCard
+  const groupRowsToSeries = useCallback(
+    (group: number): import("../types").ForecastSeriesPoint[] => {
+      const rows = forecastRows.filter((r) => r.group === group);
+      if (rows.length > 0) {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        return rows.map((r) => ({
+          portCd: String(r.port_cd),
+          date: r.date,
+          predictedVehicles: r.predicted ?? 0,
+          predictedPassengers: r.predicted ?? 0,
+          predictedTrucks: r.predicted ?? 0,
+          congestionEstimate: 50,
+          isToday: r.date === todayStr,
+          isPrediction: r.date >= todayStr,
+          actualVehicles: r.actual !== null ? r.actual : undefined,
+        }));
+      }
+      // No real data — scale simulation series by group-specific factor so each card
+      // shows a distinct plausible value rather than the same total for all groups.
+      const pB = port.passengerBias;
+      const tB = port.truckBias;
+      const factor =
+        group === 1 ? pB * 0.55        // passengers arriving
+        : group === 2 ? pB * 0.45      // passengers departing
+        : group === 3 ? tB * 0.55      // cargo inbound
+        : tB * 0.45;                   // cargo outbound
+      return state.forecast30d.map((s) => ({
+        ...s,
+        predictedVehicles: Math.round(s.predictedVehicles * factor),
+        predictedPassengers: Math.round(s.predictedPassengers * factor),
+        predictedTrucks: Math.round(s.predictedTrucks * factor),
+      }));
+    },
+    [forecastRows, state.forecast30d, port.passengerBias, port.truckBias],
+  );
+
+  const groupStats = useMemo((): GroupStats => {
+    const make = (g: number): GroupStat => {
+      const rows = forecastRows.filter((r) => r.group === g);
+      const preds = rows.map((r) => r.predicted).filter((v): v is number => v != null);
+      const acts = rows.map((r) => r.actual).filter((v): v is number => v != null);
+      return {
+        avgPred: preds.length ? preds.reduce((a, b) => a + b, 0) / preds.length : 0,
+        totalPred: preds.reduce((a, b) => a + b, 0),
+        latestActual: acts.length ? acts[acts.length - 1] : null,
+      };
+    };
+    return { 1: make(1), 2: make(2), 3: make(3), 4: make(4) };
+  }, [forecastRows]);
 
   const visibleCards = useMemo(() => {
     let days = state.recentDays;
@@ -140,33 +390,38 @@ export function OperationalPanel({
   const flowBalance = snap.inboundVehicles + snap.outboundVehicles;
   const inboundPct = flowBalance ? Math.round((snap.inboundVehicles / flowBalance) * 100) : 50;
 
-  const handleDayClick = (date: string) => {
-    onSelectDate(date);
-    setView("day");
-  };
   const goBack = () => setView("list");
 
   useEffect(() => {
     setView("list");
-  }, [port.portCd]);
+  }, [port.portCd, segment]);
 
   const portName = isAr ? port.nameAr : port.nameEn;
   const region = isAr ? port.regionHint : port.regionHintEn;
 
-  const kpis = kpisForSegment(segment, snap);
+  const kpis = kpisForSegment(segment, snap, groupStats);
 
-  // Vehicle silhouettes — direction expressed purely through mirroring.
-  // The car faces the same way the truck does (cab on the right = "out").
-  // No arrows; the flipped version indicates "in".
-  const CarSilhouette = () => (
+  // Person silhouette — used for passenger tabs.
+  // Arrow direction: right = departure (مغادرة), left = arrival (قدوم).
+  const PersonOut = () => (
     <g fill="currentColor" stroke="none">
+      {/* head */}
+      <circle cx="12" cy="6.5" r="3" />
       {/* body */}
-      <path d="M3.4 14c0-.5.3-1 .7-1.2l1-.5 1.2-2.2c.3-.6.9-1 1.6-1h7.2c.7 0 1.3.4 1.6 1l1.2 2.2 1 .5c.4.2.7.7.7 1.2v1.6c0 .3-.3.6-.6.6h-1.1a2 2 0 0 1-3.9 0H8.9a2 2 0 0 1-3.9 0H3.9c-.3 0-.6-.3-.6-.6V14z" />
-      {/* windshield hint — leaning forward toward the "front" (right side) */}
-      <path d="M7.5 11.5h7l1 1.3H6.5z" fill="rgba(10,18,36,0.35)" />
-      {/* wheels */}
-      <circle cx="7" cy="16" r="1.25" fill="#04252a" />
-      <circle cx="15" cy="16" r="1.25" fill="#04252a" />
+      <path d="M7 20c0-2.76 2.24-5 5-5s5 2.24 5 5" />
+      {/* arrow → */}
+      <path d="M16.5 10.5h4M18.5 8.5l2 2-2 2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+  );
+
+  const PersonIn = () => (
+    <g fill="currentColor" stroke="none">
+      {/* head */}
+      <circle cx="12" cy="6.5" r="3" />
+      {/* body */}
+      <path d="M7 20c0-2.76 2.24-5 5-5s5 2.24 5 5" />
+      {/* arrow ← */}
+      <path d="M7.5 10.5h-4M5.5 8.5l-2 2 2 2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </g>
   );
 
@@ -198,23 +453,23 @@ export function OperationalPanel({
       ),
     },
     {
-      key: "car_out", ar: "ذهاب · مسافرون", en: "Passengers out",
+      key: "car_out", ar: "مغادرة", en: "Departure",
       icon: (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
-          <CarSilhouette />
+          <PersonOut />
         </svg>
       ),
     },
     {
-      key: "car_in", ar: "عودة · مسافرون", en: "Passengers in",
+      key: "car_in", ar: "قدوم", en: "Arrival",
       icon: (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
-          <g transform="translate(24 0) scale(-1 1)"><CarSilhouette /></g>
+          <PersonIn />
         </svg>
       ),
     },
     {
-      key: "truck_out", ar: "ذهاب · شحن", en: "Cargo out",
+      key: "truck_out", ar: "تصدير", en: "Export",
       icon: (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
           <g transform="translate(24 0) scale(-1 1)"><TruckSilhouette /></g>
@@ -222,7 +477,7 @@ export function OperationalPanel({
       ),
     },
     {
-      key: "truck_in", ar: "عودة · شحن", en: "Cargo in",
+      key: "truck_in", ar: "استيراد", en: "Import",
       icon: (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
           <TruckSilhouette />
@@ -283,18 +538,9 @@ export function OperationalPanel({
           </div>
         ) : (
           <>
-            <div className="rased-panel-status">
-              <span className="rased-panel-chip" style={{ background: c.bg, color: c.fg }}>
-                <span className="rased-panel-chip-dot" /> {congestionText(snap.congestionLevel, lang)}
-              </span>
-              <span className="rased-panel-timestamp">
-                {isAr ? "آخر تحديث" : "Updated"} {formatTimeShort(snap.lastUpdatedAt, lang)}
-              </span>
-            </div>
-
             {/* KPIs + flow: hidden from header on General (moved under the
                 chart in the body). Visible in header for other segments. */}
-            {segment !== "general" && (
+            {segment !== "general" && forecastRows.length > 0 && (
               <>
                 <div className={`rased-panel-kpis rased-panel-kpis-${kpis.length}`}>
                   {kpis.map((k) => (
@@ -306,8 +552,8 @@ export function OperationalPanel({
                 </div>
                 <div className="rased-flow">
                   <div className="rased-flow-lbls">
-                    <span>{isAr ? "عودة" : "Return"} {inboundPct}%</span>
-                    <span>{isAr ? "ذهاب" : "Departure"} {100 - inboundPct}%</span>
+                    <span>{isAr ? "قدوم" : "Arrival"} {inboundPct}%</span>
+                    <span>{isAr ? "مغادرة" : "Departure"} {100 - inboundPct}%</span>
                   </div>
                   <div className="rased-flow-bar">
                     <div className="rased-flow-in" style={{ width: `${inboundPct}%` }} />
@@ -322,49 +568,213 @@ export function OperationalPanel({
 
       {/* BODY */}
       <div className="rased-panel-body">
-        {/* General tab: summary only (header KPIs + flow). Other segments
-            show the daily cards list so the user can drill into a day. */}
-        {view === "list" && segment !== "general" && (
-          <section className="rased-sec">
-            <div className="rased-daily-list">
-              {visibleCards.map((card) => (
-                <DailyCardItem
-                  key={card.date}
-                  card={card}
-                  lang={lang}
-                  selected={selectedDate === card.date}
-                  onSelect={() => handleDayClick(card.date)}
-                />
+        {/* No-data overlay — covers the entire body (KPIs/charts/segment cards)
+            when this port has nothing in any uploaded source. The header
+            stays visible so the user knows which port they're looking at. */}
+        {!forecastLoading && !hasPredictions ? (
+          <div className="rased-no-data-overlay" role="status" aria-live="polite">
+            <div className="rased-no-data-x-grid" aria-hidden>
+              {Array.from({ length: 9 }).map((_, i) => (
+                <span key={i} className={`rased-no-data-x rased-no-data-x-${i % 4}`}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                  </svg>
+                </span>
               ))}
             </div>
-          </section>
-        )}
+            <div className="rased-no-data-message">
+              <h3 className="rased-no-data-headline">
+                {isAr ? "بيانات غير كافية لهذا المنفذ" : "Insufficient data available for this port"}
+              </h3>
+              <p className="rased-no-data-body">
+                {isAr
+                  ? "لا تتوفر توقعات يومية لهذا المنفذ في الملفات المرفوعة، فلا يمكن عرض منحنى تشغيلي موثوق هنا."
+                  : "No daily predictions are available for this port in the uploaded files, so a reliable operational curve cannot be shown."}
+              </p>
+            </div>
+          </div>
+        ) : null}
 
-        {view === "list" && segment === "general" && (
+        {/* Hide the body charts/cards entirely when there's no data — the overlay above takes over. */}
+        {(forecastLoading || hasPredictions) && (() => null)()}
+
+        {/* General tab: summary only (header KPIs + flow). Other segments
+            show the daily cards list so the user can drill into a day. */}
+        {(forecastLoading || hasPredictions) && view === "list" && segment !== "general" && (() => {
+          const grp = segmentToGroup(segment);
+          const accent = colorForGroup(grp);
+          const segSeries = forecastRows.length > 0 ? mergedSeries([grp]) : [];
+          // Pick the hourly-chart target date: today if it exists in the series,
+          // otherwise the earliest available date with a prediction.
+          const todayStr = new Date().toISOString().slice(0, 10);
+          const datesWithPred = segSeries.filter((p) => p.predictedVehicles > 0).map((p) => p.date);
+          const hourlyDate = datesWithPred.includes(todayStr)
+            ? todayStr
+            : (datesWithPred[0] ?? selectedDate);
+          const portCdNum = parseInt(port.portCd, 10);
+          const isDay = timeframe === "day";
+          return (
+            <>
+              {/* Daily curve — hidden in Day mode (the hourly breakdown takes over). */}
+              {!isDay && (
+                <section className="rased-sec">
+                  {forecastLoading ? (
+                    <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
+                  ) : segSeries.length === 0 ? (
+                    <div className="rased-dual-empty">
+                      {isAr ? "لا توجد بيانات مرفوعة لهذا القسم" : "No uploaded data for this segment"}
+                    </div>
+                  ) : (
+                    <ForecastMiniChart series={windowSeries(segSeries)} lang={lang} accent={accent} />
+                  )}
+                </section>
+              )}
+
+              {/* Hourly breakdown for the target date — predictions only. */}
+              {!forecastLoading && segSeries.length > 0 && Number.isFinite(portCdNum) && hourlyDate && (
+                <section className="rased-sec">
+                  <HourlyForecastChart
+                    portCd={portCdNum}
+                    group={grp}
+                    date={hourlyDate}
+                    lang={lang}
+                    accent={accent}
+                  />
+                </section>
+              )}
+            </>
+          );
+        })()}
+
+        {(forecastLoading || hasPredictions) && view === "list" && segment === "general" && (() => {
+          const portCdNum = parseInt(port.portCd, 10);
+          const todayStr = new Date().toISOString().slice(0, 10);
+          const isDay = timeframe === "day";
+
+          // Pick the active date for the hourly view: today if covered by the data,
+          // otherwise the earliest date the panel currently has predictions for.
+          const datesPax = mergedSeries([paxDir]).filter((p) => p.predictedVehicles > 0).map((p) => p.date);
+          const datesCargo = mergedSeries([cargoDir]).filter((p) => p.predictedVehicles > 0).map((p) => p.date);
+          const hourlyDatePax = datesPax.includes(todayStr) ? todayStr : (datesPax[0] ?? selectedDate);
+          const hourlyDateCargo = datesCargo.includes(todayStr) ? todayStr : (datesCargo[0] ?? selectedDate);
+
+          return (
           <>
-            {/* Main forecast — backend data → two stacked charts per group;
-                falls back to the built-in mini chart when API has no forecast. */}
-            {forecastRows.length > 0 ? (
+            {/* Prominent no-data state — shown when the port has zero rows in
+                any uploaded source. Covers the entire General view so the
+                operator can't mistake an empty port for real data. */}
+            {!forecastLoading && forecastRows.length === 0 && (
               <section className="rased-sec">
-                <div className="rased-forecast-legend rased-forecast-legend-top">
-                  <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
-                  <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
-                  <span><span className="rased-dot rased-dot-today" /> {isAr ? "اليوم" : "Today"}</span>
+                <div className="rased-no-data-card" role="status" aria-live="polite">
+                  <div className="rased-no-data-icon" aria-hidden>
+                    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="9" />
+                      <line x1="9" y1="9" x2="15" y2="15" />
+                      <line x1="15" y1="9" x2="9" y2="15" />
+                    </svg>
+                  </div>
+                  <h3 className="rased-no-data-title">
+                    {isAr ? "لا توجد بيانات لهذا المنفذ" : "No data available for this port"}
+                  </h3>
+                  <p className="rased-no-data-sub">
+                    {isAr
+                      ? "لم يتم رفع توقعات أو قيم فعلية تشمل هذا المنفذ. ارفع الملفات من بوابة الإدارة لعرض البيانات."
+                      : "No predictions or actuals have been uploaded for this port yet. Upload the files from the admin portal to see data here."}
+                  </p>
                 </div>
-                <ForecastDualChart rows={forecastRows} lang={lang} />
-              </section>
-            ) : (
-              <section className="rased-sec">
-                <div className="rased-forecast-legend rased-forecast-legend-top">
-                  <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
-                  <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
-                  <span><span className="rased-dot rased-dot-today" /> {isAr ? "اليوم" : "Today"}</span>
-                </div>
-                <ForecastMiniChart series={state.forecast30d} lang={lang} />
               </section>
             )}
 
-            {/* Live KPIs — moved here so the chart sits on top. */}
+            <section className="rased-sec">
+              {forecastLoading ? (
+                <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
+              ) : forecastRows.length === 0 ? (
+                <ForecastMiniChart series={state.forecast30d} lang={lang} />
+              ) : (
+                <div className="rased-general-charts">
+                  {/* PASSENGERS — choose between قدوم (1) and مغادرة (2) */}
+                  {(() => { const paxAccent = colorForGroup(paxDir); return (
+                  <div className="rased-general-chart-block">
+                    <div className="rased-general-chart-head">
+                      <div className="rased-general-chart-title">
+                        <span className="rased-general-chart-dot" style={{ background: paxAccent }} />
+                        {isAr ? "المسافرون" : "Passengers"}
+                      </div>
+                      <div className="rased-dir-toggle" role="tablist">
+                        <button
+                          type="button" role="tab" aria-selected={paxDir === 1 ? "true" : "false"}
+                          className={`rased-dir-toggle-btn ${paxDir === 1 ? "is-active" : ""}`}
+                          onClick={() => setPaxDir(1)}
+                        >
+                          {isAr ? "قدوم" : "Arrival"}
+                        </button>
+                        <button
+                          type="button" role="tab" aria-selected={paxDir === 2 ? "true" : "false"}
+                          className={`rased-dir-toggle-btn ${paxDir === 2 ? "is-active" : ""}`}
+                          onClick={() => setPaxDir(2)}
+                        >
+                          {isAr ? "مغادرة" : "Departure"}
+                        </button>
+                      </div>
+                    </div>
+                    {isDay && Number.isFinite(portCdNum) && hourlyDatePax ? (
+                      <HourlyForecastChart
+                        portCd={portCdNum} group={paxDir} date={hourlyDatePax}
+                        lang={lang} accent={paxAccent}
+                      />
+                    ) : (
+                      <ForecastMiniChart
+                        series={windowSeries(mergedSeries([paxDir]))} lang={lang} accent={paxAccent}
+                        onPointClick={(d) => onDayClick?.(d, "passenger")}
+                      />
+                    )}
+                  </div>
+                  ); })()}
+
+                  {/* CARGO — choose between استيراد (3) and تصدير (4) */}
+                  {(() => { const cargoAccent = colorForGroup(cargoDir); return (
+                  <div className="rased-general-chart-block">
+                    <div className="rased-general-chart-head">
+                      <div className="rased-general-chart-title">
+                        <span className="rased-general-chart-dot" style={{ background: cargoAccent }} />
+                        {isAr ? "الشحن" : "Cargo"}
+                      </div>
+                      <div className="rased-dir-toggle" role="tablist">
+                        <button
+                          type="button" role="tab" aria-selected={cargoDir === 3 ? "true" : "false"}
+                          className={`rased-dir-toggle-btn ${cargoDir === 3 ? "is-active" : ""}`}
+                          onClick={() => setCargoDir(3)}
+                        >
+                          {isAr ? "استيراد" : "Import"}
+                        </button>
+                        <button
+                          type="button" role="tab" aria-selected={cargoDir === 4 ? "true" : "false"}
+                          className={`rased-dir-toggle-btn ${cargoDir === 4 ? "is-active" : ""}`}
+                          onClick={() => setCargoDir(4)}
+                        >
+                          {isAr ? "تصدير" : "Export"}
+                        </button>
+                      </div>
+                    </div>
+                    {isDay && Number.isFinite(portCdNum) && hourlyDateCargo ? (
+                      <HourlyForecastChart
+                        portCd={portCdNum} group={cargoDir} date={hourlyDateCargo}
+                        lang={lang} accent={cargoAccent}
+                      />
+                    ) : (
+                      <ForecastMiniChart
+                        series={windowSeries(mergedSeries([cargoDir]))} lang={lang} accent={cargoAccent}
+                        onPointClick={(d) => onDayClick?.(d, "cargo")}
+                      />
+                    )}
+                  </div>
+                  ); })()}
+                </div>
+              )}
+            </section>
+
+            {/* Live KPIs */}
             <section className="rased-sec">
               <div className={`rased-panel-kpis rased-panel-kpis-${kpis.length}`}>
                 {kpis.map((k) => (
@@ -376,8 +786,8 @@ export function OperationalPanel({
               </div>
               <div className="rased-flow">
                 <div className="rased-flow-lbls">
-                  <span>{isAr ? "عودة" : "Return"} {inboundPct}%</span>
-                  <span>{isAr ? "ذهاب" : "Departure"} {100 - inboundPct}%</span>
+                  <span>{isAr ? "قدوم" : "Arrival"} {inboundPct}%</span>
+                  <span>{isAr ? "مغادرة" : "Departure"} {100 - inboundPct}%</span>
                 </div>
                 <div className="rased-flow-bar">
                   <div className="rased-flow-in" style={{ width: `${inboundPct}%` }} />
@@ -391,11 +801,13 @@ export function OperationalPanel({
               <div className="rased-segment-grid">
                 {segments.filter((s) => s.key !== "general").map((s) => {
                   const metric: "passengers" | "trucks" = s.key.startsWith("truck") ? "trucks" : "passengers";
-                  const accent = s.key.startsWith("truck") ? "#FABB33" : "#7ec8f5";
+                  const grpKey = segmentToGroup(s.key);
+                  const accent = colorForGroup(grpKey);
+                  const series = groupRowsToSeries(grpKey);
                   return (
                     <SegmentCard
                       key={s.key}
-                      series={state.forecast30d}
+                      series={series}
                       lang={lang}
                       metric={metric}
                       accent={accent}
@@ -409,9 +821,10 @@ export function OperationalPanel({
               </div>
             </section>
           </>
-        )}
+          );
+        })()}
 
-        {view === "day" && selectedCard && (
+        {(forecastLoading || hasPredictions) && view === "day" && selectedCard && (
           <>
             <section className="rased-sec">
               <div className="rased-day-breakdown">
@@ -500,18 +913,27 @@ export function OperationalPanel({
 
       {/* BOTTOM SEGMENT TAB BAR (Flightradar-style) */}
       <nav className="rased-panel-tabbar" dir={isAr ? "rtl" : "ltr"} aria-label={isAr ? "عرض" : "View"}>
-        {segments.map((s) => (
-          <button
-            key={s.key}
-            type="button"
-            className={`rased-panel-tabbar-btn ${segment === s.key ? "is-active" : ""}`}
-            onClick={() => onSegmentChange(s.key)}
-            title={isAr ? s.ar : s.en}
-          >
-            {s.icon}
-            <span className="rased-panel-tabbar-lbl">{isAr ? s.ar : s.en}</span>
-          </button>
-        ))}
+        {segments.map((s) => {
+          const isActive = segment === s.key;
+          // Tint the active tab with its direction colour so the active
+          // segment, the chart's predicted line, and the SegmentCard
+          // aggregate (and the day-details summary card) all match.
+          const grp = s.key === "general" ? 0 : segmentToGroup(s.key);
+          const tint = grp ? colorForGroup(grp) : undefined;
+          return (
+            <button
+              key={s.key}
+              type="button"
+              className={`rased-panel-tabbar-btn ${isActive ? "is-active" : ""}`}
+              onClick={() => onSegmentChange(s.key)}
+              title={isAr ? s.ar : s.en}
+              style={isActive && tint ? { color: tint } : undefined}
+            >
+              {s.icon}
+              <span className="rased-panel-tabbar-lbl">{isAr ? s.ar : s.en}</span>
+            </button>
+          );
+        })}
       </nav>
     </aside>
   );

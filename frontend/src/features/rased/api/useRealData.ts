@@ -39,22 +39,44 @@ function volumeToCongestion(vol: number, avgVol: number): { score: number; level
   return { score, level };
 }
 
-function apiPortToSnapshot(ps: PortSummary): PortTrafficSnapshot {
-  const cong = volumeToCongestion(ps.avg_daily_volume, ps.avg_daily_volume);
+function apiPortToSnapshot(ps: PortSummary, globalAvgVol: number): PortTrafficSnapshot {
+  // Prefer today's predicted values (forecast schema). Fall back to averages,
+  // then to legacy avg_daily_volume — never the 1.8×/0.3× multipliers anymore.
+  const todayPax = ps.today_predicted_passenger ?? ps.passenger_avg_daily ?? 0;
+  const todayCargo = ps.today_predicted_cargo ?? ps.cargo_avg_daily ?? 0;
+  const hasRealSplits = (ps.today_predicted_passenger != null) || (ps.passenger_avg_daily != null);
+
+  // If we have real splits, use them. Otherwise fall back to the legacy
+  // single-volume formulas (only relevant for the legacy schema with VOLUME).
+  const passengers = hasRealSplits ? Math.round(todayPax) : Math.round(ps.avg_daily_volume * 0.7);
+  const trucks = hasRealSplits ? Math.round(todayCargo) : Math.round(ps.avg_daily_volume * 0.3);
+  const totalDaily = hasRealSplits ? (todayPax + todayCargo) : ps.avg_daily_volume;
+  // Inbound vs outbound: in the new schema we don't have a directional split
+  // at the snapshot level, so we keep the historical 48/52 estimate but it
+  // applies to the *real* daily total, not an inflated multiple.
+  const inboundVehicles = Math.round(totalDaily * 0.48);
+  const outboundVehicles = Math.round(totalDaily * 0.52);
+
+  const cong = volumeToCongestion(totalDaily, globalAvgVol);
   const maxVol = Math.max(...PORT_SEEDS.map((p) => p.historicalDailyBaseline), 1);
+
   return {
     portCd: String(ps.port_cd),
     timestamp: new Date().toISOString(),
-    inboundVehicles: Math.round(ps.avg_daily_volume * 0.48),
-    outboundVehicles: Math.round(ps.avg_daily_volume * 0.52),
-    passengers: Math.round(ps.avg_daily_volume * 1.8),
-    cars: Math.round(ps.avg_daily_volume * 0.7),
-    trucks: Math.round(ps.avg_daily_volume * 0.3),
+    inboundVehicles,
+    outboundVehicles,
+    passengers,
+    cars: Math.round(passengers * 0.85),
+    trucks,
     congestionScore: cong.score,
     congestionLevel: cong.level,
-    heatIntensity: Math.min(1, ps.avg_daily_volume / maxVol),
-    activeVehicleVisuals: Math.min(6, Math.max(1, Math.round(ps.avg_daily_volume / 500))),
+    heatIntensity: Math.min(1, totalDaily / maxVol),
+    activeVehicleVisuals: Math.min(6, Math.max(1, Math.round(totalDaily / 500))),
     lastUpdatedAt: new Date().toISOString(),
+    todayActualPassengers: ps.today_actual_passenger ?? null,
+    todayActualCargo: ps.today_actual_cargo ?? null,
+    isReal: hasRealSplits,
+    todayDate: ps.today_date ?? undefined,
   };
 }
 
@@ -136,9 +158,11 @@ export function useRealData() {
           if (!cancelled) setPortSummaryMap(map);
 
           // Derive snapshots from summaries.
-          const snaps: PortTrafficSnapshot[] = summaries
-            .filter((s) => !map.has(s.port_cd) || map.get(s.port_cd) === s)
-            .map(apiPortToSnapshot);
+          const deduped = summaries.filter((s) => !map.has(s.port_cd) || map.get(s.port_cd) === s);
+          const globalAvgVol = deduped.length > 0
+            ? deduped.reduce((acc, s) => acc + s.avg_daily_volume, 0) / deduped.length
+            : 1;
+          const snaps: PortTrafficSnapshot[] = deduped.map((s) => apiPortToSnapshot(s, globalAvgVol));
           if (!cancelled) setApiSnapshots(snaps);
 
           // Heatmap from API.
@@ -190,6 +214,22 @@ export function useRealData() {
 
           const snap = apiSnapshots?.find((s) => s.portCd === portCd)
             ?? generateSnapshot(port);
+
+          // When daily traffic is empty (forecast-only schema has no VOLUME),
+          // fall back to simulation for forecast30d so SegmentCards have data.
+          if (forecast30d.length === 0) {
+            const { buildOperationalState } = await import("../sim/simulator");
+            const sim = await buildOperationalState(portCd, timeframe, selectedDate);
+            return {
+              portCd,
+              selectedTimeframe: timeframe,
+              selectedDate,
+              snapshot: snap,
+              forecast30d: sim?.forecast30d ?? [],
+              recentDays: sim?.recentDays ?? [],
+              resources: generateResourceAllocation(port, selectedDate),
+            };
+          }
 
           return {
             portCd,

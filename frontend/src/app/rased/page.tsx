@@ -5,8 +5,11 @@ import { RasedHeader } from "@/features/rased/components/RasedHeader";
 import { NationwideKpiBar } from "@/features/rased/components/NationwideKpiBar";
 import { RasedMap } from "@/features/rased/components/RasedMap";
 import { OperationalPanel } from "@/features/rased/components/OperationalPanel";
+import { DayDetailsPanel } from "@/features/rased/components/DayDetailsPanel";
 import { TimeframeStrip } from "@/features/rased/components/TimeframeStrip";
 import { useRealData } from "@/features/rased/api/useRealData";
+import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
+import { useI18n } from "@/lib/i18n/context";
 import type {
   CongestionFilter,
   DateRange,
@@ -20,15 +23,50 @@ function todayKey(): string {
 }
 
 export default function RasedPage() {
-  const { ports, snapshots, buildState, backendReady } = useRealData();
+  const { ports, snapshots, buildState } = useRealData();
+  const { lang } = useI18n();
 
   const [selectedPortCd, setSelectedPortCd] = useState<string | null>(null);
-  const [timeframe, setTimeframe] = useState<Timeframe>("week");
+  const [timeframe, setTimeframe] = useState<Timeframe>("month");
   const [dateRange, setDateRange] = useState<DateRange | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [congestionFilter, setCongestionFilter] = useState<CongestionFilter>("all");
   const [panelSegment, setPanelSegment] = useState<PanelSegment>("general");
   const [resetToken, setResetToken] = useState(0);
+  const [shellTheme, setShellTheme] = useState<"dark" | "light">("dark");
+
+  // Day-details side panel — opens on chart click in General tab. The `kind`
+  // remembers which chart was clicked so the panel only shows that family
+  // (passenger groups 1+2 or cargo groups 3+4), not all four.
+  type DayDetailKind = "passenger" | "cargo" | "all";
+  const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
+  const [dayDetailKind, setDayDetailKind] = useState<DayDetailKind>("all");
+  const [forecastRowsForPort, setForecastRowsForPort] = useState<ForecastPoint[]>([]);
+
+  // Mirror the OperationalPanel's forecast fetch so the day-details panel can
+  // re-use the data without firing another network round-trip. Honours the
+  // From/To filter if set; otherwise caps to the last ~30 days.
+  useEffect(() => {
+    if (!selectedPortCd) { setForecastRowsForPort([]); return; }
+    const portCdNum = parseInt(selectedPortCd, 10);
+    if (!Number.isFinite(portCdNum)) { setForecastRowsForPort([]); return; }
+    let cancelled = false;
+    let date_from: string;
+    let date_to: string | undefined;
+    if (dateRange?.from) {
+      date_from = dateRange.from;
+      date_to = dateRange.to || undefined;
+    } else {
+      const today = new Date();
+      const fromD = new Date(today);
+      fromD.setUTCDate(today.getUTCDate() - 30);
+      date_from = fromD.toISOString().slice(0, 10);
+    }
+    fetchForecast({ port_cd: portCdNum, date_from, date_to })
+      .then((rows) => { if (!cancelled) setForecastRowsForPort(rows); })
+      .catch(() => { if (!cancelled) setForecastRowsForPort([]); });
+    return () => { cancelled = true; };
+  }, [selectedPortCd, dateRange?.from, dateRange?.to]);
 
   // Operational state — async because it may fetch from the API.
   const [operationalState, setOperationalState] = useState<PortOperationalState | null>(null);
@@ -38,6 +76,7 @@ export default function RasedPage() {
       setOperationalState(null);
       return;
     }
+    setOperationalState(null);
     buildState(selectedPortCd, timeframe, selectedDate).then((s) => {
       if (!cancelled) setOperationalState(s);
     });
@@ -48,14 +87,25 @@ export default function RasedPage() {
     () => (selectedPortCd ? ports.find((p) => p.portCd === selectedPortCd) : null),
     [selectedPortCd, ports]
   );
+  const selectedOperationalState =
+    selectedPort && operationalState?.portCd === selectedPort.portCd
+      ? operationalState
+      : null;
 
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
     if (cd) {
       setSelectedDate(todayKey());
       setPanelSegment("general");
+    } else {
+      setDayDetailDate(null);
     }
   }, []);
+
+  // Close day panel when port deselected, segment changes, or port changes.
+  useEffect(() => {
+    setDayDetailDate(null);
+  }, [selectedPortCd, panelSegment]);
 
   const lastUpdatedAt = useMemo(
     () => (snapshots[0]?.lastUpdatedAt ?? null),
@@ -63,13 +113,8 @@ export default function RasedPage() {
   );
 
   return (
-    <div className="rased-shell">
+    <div className={`rased-shell rased-shell-${shellTheme}`}>
       <RasedHeader />
-      {backendReady && (
-        <div className="rased-data-badge">
-          LIVE DATA
-        </div>
-      )}
       <NationwideKpiBar
         snapshots={snapshots}
         timeframe={timeframe}
@@ -78,6 +123,7 @@ export default function RasedPage() {
         onCongestion={setCongestionFilter}
         dateRange={dateRange}
         onDateRange={setDateRange}
+        selectedPortCd={selectedPortCd}
       />
 
       <main className="rased-main">
@@ -88,13 +134,15 @@ export default function RasedPage() {
           onPortSelect={handleSelect}
           congestionFilter={congestionFilter}
           resetToken={resetToken}
+          onThemeChange={setShellTheme}
         />
 
         <div className={`rased-panel-slot ${selectedPort ? "is-open" : ""}`}>
-          {selectedPort && operationalState && (
+          {selectedPort && (
             <OperationalPanel
+              key={selectedPort.portCd}
               port={selectedPort}
-              state={operationalState}
+              state={selectedOperationalState}
               timeframe={timeframe}
               onTimeframe={setTimeframe}
               selectedDate={selectedDate}
@@ -102,6 +150,7 @@ export default function RasedPage() {
               segment={panelSegment}
               onSegmentChange={setPanelSegment}
               dateRange={dateRange}
+              onDayClick={(d, k) => { setDayDetailDate(d); setDayDetailKind(k ?? "all"); }}
               onResetView={() => {
                 setSelectedPortCd(null);
                 setCongestionFilter("all");
@@ -113,6 +162,19 @@ export default function RasedPage() {
             />
           )}
         </div>
+
+        {/* Day-details side panel — opens on chart click, mounted on the
+            opposite side of the operational panel. */}
+        {selectedPort && dayDetailDate && (
+          <DayDetailsPanel
+            port={selectedPort}
+            date={dayDetailDate}
+            forecastRows={forecastRowsForPort}
+            kind={dayDetailKind}
+            lang={lang}
+            onClose={() => setDayDetailDate(null)}
+          />
+        )}
 
         <TimeframeStrip lastUpdatedAt={lastUpdatedAt} />
       </main>

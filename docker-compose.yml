@@ -1,13 +1,15 @@
 services:
   backend:
-    image: raneemalan/rased-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     container_name: rased-backend
     ports:
-      - "8080:8000"
+      - "3001:8000"
     environment:
       - PYTHONUNBUFFERED=1
       - RASED_DATA_DIR=/app/data
-      - RASED_CORS_ORIGINS=http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:8080,http://localhost:8080
+      - RASED_CORS_ORIGINS=*
     volumes:
       - rased-data:/app/data
     healthcheck:
@@ -21,10 +23,12 @@ services:
     restart: always
 
   frontend:
-    image: raneemalan/rased-frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
     container_name: rased-frontend
     ports:
-      - "3000:3000"
+      - "8080:3000"
     environment:
       - NODE_ENV=production
     healthcheck:

@@ -61,6 +61,19 @@
   color: #f4f7fd;
 }
 
+/* Right-side cluster: build version chip + map link */
+.rased-admin-header-right {
+  display: flex; align-items: center; gap: 12px;
+}
+.rased-admin-build {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 4px 8px; border-radius: 6px;
+  letter-spacing: 0.3px;
+}
+
 .rased-admin-main {
   max-width: 960px;
   margin: 0 auto;
@@ -273,6 +286,34 @@
   inset-inline-start: 0;
   color: inherit;
   opacity: 0.5;
+}
+
+/* Diagnostics row — data audit / dump / external link */
+.rased-admin-diag-row {
+  display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;
+}
+.rased-admin-diag-btn {
+  background: rgba(79, 187, 189, 0.14);
+  border: 1px solid rgba(79, 187, 189, 0.4);
+  color: #f4f7fd;
+  padding: 8px 14px; font-size: 13px; font-weight: 600;
+  border-radius: 8px; cursor: pointer;
+  font-family: inherit;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.rased-admin-diag-btn:hover {
+  background: rgba(79, 187, 189, 0.22);
+  border-color: rgba(79, 187, 189, 0.6);
+}
+.rased-admin-diag-link {
+  align-self: center; font-size: 12.5px; color: #4FBBBD;
+  text-decoration: none; padding: 4px 8px; border-radius: 6px;
+  background: transparent; border: 0; cursor: pointer; font-family: inherit;
+}
+.rased-admin-diag-link:hover { text-decoration: underline; }
+.rased-admin-hint code {
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 2px 6px; border-radius: 4px; font-size: 11.5px; color: #bfdfe3;
 }
 
 @media (max-width: 640px) {

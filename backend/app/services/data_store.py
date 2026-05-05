@@ -16,10 +16,14 @@ from ..models.schemas import (
     PortMeta,
     PortSummary,
 )
-from .excel_parser import parse_excel
+from ..config import PORT_COUNTRY_MAP
+from .excel_parser import parse_excel, parse_actuals, parse_aligned_forecast, parse_events
 
 _lock = threading.Lock()
 _df: pd.DataFrame | None = None
+_actuals_df: pd.DataFrame | None = None
+_aligned_df: pd.DataFrame | None = None
+_events_df: pd.DataFrame | None = None
 
 
 def load_from_disk(path: Path) -> int:
@@ -34,9 +38,134 @@ def load_from_disk(path: Path) -> int:
     return len(df)
 
 
+def load_actuals_from_disk(path: Path) -> int:
+    """Parse and load the daily-actuals file (second upload channel)."""
+    global _actuals_df
+    df = parse_actuals(path)
+    with _lock:
+        _actuals_df = df
+    return int(df["ACTUAL"].notna().sum())
+
+
+def has_actuals() -> bool:
+    with _lock:
+        return _actuals_df is not None and len(_actuals_df) > 0
+
+
+def get_actuals_row_count() -> int:
+    with _lock:
+        return int(_actuals_df["ACTUAL"].notna().sum()) if _actuals_df is not None else 0
+
+
+def load_aligned_from_disk(path: Path) -> int:
+    """Parse and load the canonical daily-aligned forecast file."""
+    global _aligned_df
+    df = parse_aligned_forecast(path)
+    with _lock:
+        _aligned_df = df
+    return len(df)
+
+
+def has_aligned() -> bool:
+    with _lock:
+        return _aligned_df is not None and len(_aligned_df) > 0
+
+
+def get_aligned_row_count() -> int:
+    with _lock:
+        return len(_aligned_df) if _aligned_df is not None else 0
+
+
+def load_events_from_disk(path: Path) -> int:
+    """Parse and load the regional-events file (KSA + neighbours)."""
+    global _events_df
+    df = parse_events(path)
+    with _lock:
+        _events_df = df
+    return len(df)
+
+
+def has_events() -> bool:
+    with _lock:
+        return _events_df is not None and len(_events_df) > 0
+
+
+def get_events_row_count() -> int:
+    with _lock:
+        return len(_events_df) if _events_df is not None else 0
+
+
+def get_events_for_port(
+    port_cd: int,
+    date: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+) -> list[dict]:
+    """Return events relevant to a port, filtered by date or date range.
+
+    Relevance is decided by `PORT_COUNTRY_MAP`: each port lists the countries
+    whose holidays/events plausibly drive its traffic (KSA always, the neighbour
+    facing the crossing, and the regional bucket "ME").
+    """
+    with _lock:
+        df = _events_df.copy() if _events_df is not None else None
+    if df is None or df.empty:
+        return []
+
+    countries = PORT_COUNTRY_MAP.get(port_cd, ["KSA", "ME"])
+    df = df[df["COUNTRY"].isin(countries)]
+    if df.empty:
+        return []
+
+    if date is not None:
+        df = df[df["DATE_STR"] == date]
+    else:
+        if date_from: df = df[df["DATE_STR"] >= date_from]
+        if date_to:   df = df[df["DATE_STR"] <= date_to]
+
+    df = df.sort_values(["DATE_STR", "COUNTRY"])
+    out: list[dict] = []
+    for _, r in df.iterrows():
+        out.append({
+            "date": str(r["DATE_STR"]),
+            "country": str(r["COUNTRY"]),
+            "name": str(r["EVENT_NAME"]),
+            "type": str(r.get("EVENT_TYPE", "")).strip() or None,
+            "behavior": str(r.get("EVENT_BEHAVIOR", "")).strip() or None,
+            "category": str(r.get("EVENT_CATEGORY", "")).strip() or None,
+        })
+    return out
+
+
+def get_event_dates_for_port(port_cd: int, severities: tuple[str, ...] = ("Major",)) -> list[str]:
+    """Return distinct dates that have any event of the given severity for this
+    port. Used by the chart to mark bumpy-day candidates with a small badge.
+    """
+    with _lock:
+        df = _events_df.copy() if _events_df is not None else None
+    if df is None or df.empty:
+        return []
+    countries = PORT_COUNTRY_MAP.get(port_cd, ["KSA", "ME"])
+    df = df[df["COUNTRY"].isin(countries)]
+    if "EVENT_TYPE" in df.columns and severities:
+        df = df[df["EVENT_TYPE"].isin(severities)]
+    return sorted(df["DATE_STR"].dropna().unique().tolist())
+
+
 def is_loaded() -> bool:
     with _lock:
         return _df is not None and len(_df) > 0
+
+
+def _safe_text(v: object) -> str:
+    """Return a sanitized text or empty string. Defensive against mojibake / NaN
+    that might still slip through despite parser-level cleanup."""
+    if v is None: return ""
+    s = str(v).strip()
+    if not s or s.lower() == "nan": return ""
+    bad = sum(1 for ch in s if ch == "\ufffd" or ord(ch) < 32)
+    if len(s) and bad / len(s) > 0.2: return ""
+    return s
 
 
 def get_ports() -> list[PortMeta]:
@@ -54,22 +183,145 @@ def get_ports() -> list[PortMeta]:
         return [
             PortMeta(
                 port_cd=int(r["PORT_CD"]),
-                port_name=str(r["PORT_NAME"]),
+                port_name=_safe_text(r.get("PORT_NAME")),
                 latitude=float(r["LATITUDE"]),
                 longitude=float(r["LONGITUDE"]),
-                arrival=str(r.get("ARRIVAL", "")),
-                departure=str(r.get("DEPARTURE", "")),
-                segment=str(r.get("SEGMENT", "")),
+                arrival=_safe_text(r.get("ARRIVAL")),
+                departure=_safe_text(r.get("DEPARTURE")),
+                segment=_safe_text(r.get("SEGMENT")),
             )
             for _, r in ports.iterrows()
         ]
 
 
 def get_port_summary() -> list[PortSummary]:
+    """Aggregated per-port summary.
+
+    For the legacy schema (with VOLUME column) we aggregate VOLUME directly.
+    For the forecast schema (no VOLUME) we synthesize a summary from the
+    predictions so the map markers and nationwide KPIs reflect *real* numbers
+    rather than simulation noise.
+    """
     with _lock:
-        if _df is None:
+        df = _df.copy() if _df is not None else None
+        aligned = _aligned_df.copy() if _aligned_df is not None else None
+
+    # ── Forecast-schema fallback: build summary from aligned/hourly predictions ──
+    if (df is None or "VOLUME" not in df.columns):
+        with _lock:
+            actuals_local = _actuals_df.copy() if _actuals_df is not None else None
+        # Prefer aligned daily forecast; fall back to hourly aggregation.
+        src: pd.DataFrame | None = None
+        if aligned is not None and len(aligned) > 0:
+            src = aligned[["DATE_STR", "PORT_CD", "GROUP", "PREDICTED"]].copy()
+        elif df is not None and "PREDICTED" in df.columns and "GROUP" in df.columns:
+            tmp = df.drop_duplicates(subset=["DATE_STR", "PORT_CD", "GROUP"], keep="first")
+            src = tmp[["DATE_STR", "PORT_CD", "GROUP", "PREDICTED"]].copy()
+        if src is None or src.empty:
             return []
-        df = _df.copy()
+
+        # Pick a "today" date that exists in the data. Prefer the actual server
+        # date; otherwise fall back to the latest date in the predictions so the
+        # "today" KPIs always reflect realistic numbers.
+        from datetime import datetime
+        server_today = datetime.utcnow().strftime("%Y-%m-%d")
+        all_dates = sorted(src["DATE_STR"].unique())
+        if server_today in all_dates:
+            today_date = server_today
+        else:
+            # Pick the closest date >= today, or the latest available date.
+            future = [d for d in all_dates if d >= server_today]
+            today_date = future[0] if future else all_dates[-1]
+
+        # Pull port metadata (lat/lng/name) from whichever source has it.
+        meta_src = df if (df is not None and {"PORT_CD", "LATITUDE", "LONGITUDE", "PORT_NAME"}.issubset(df.columns)) else None
+
+        # Today's actuals only — narrow to a single date BEFORE building the
+        # lookup. With a multi-year actuals file (80k+ rows) this is the
+        # difference between an O(N) iteration on every request vs. O(today's
+        # rows) ≈ 36. Cuts /api/ports/summary from ~1.1s to <50ms.
+        act_lookup_local: dict[tuple[int, int], float] = {}
+        if actuals_local is not None and len(actuals_local) > 0:
+            today_acts = actuals_local[
+                (actuals_local["DATE_STR"] == today_date) & actuals_local["ACTUAL"].notna()
+            ]
+            if len(today_acts):
+                for _, r in today_acts.iterrows():
+                    act_lookup_local[(int(r["PORT_CD"]), int(r["GROUP"]))] = float(r["ACTUAL"])
+
+        out: list[PortSummary] = []
+        for pc, grp in src.groupby("PORT_CD"):
+            preds = grp["PREDICTED"].dropna()
+            if preds.empty:
+                continue
+            by_day = grp.groupby("DATE_STR")["PREDICTED"].sum()
+            if by_day.empty:
+                continue
+
+            # Per-class daily aggregates (passenger = groups 1+2, cargo = 3+4).
+            pax = grp[grp["GROUP"].isin([1, 2])]
+            crg = grp[grp["GROUP"].isin([3, 4])]
+            pax_by_day = pax.groupby("DATE_STR")["PREDICTED"].sum() if not pax.empty else pd.Series(dtype=float)
+            crg_by_day = crg.groupby("DATE_STR")["PREDICTED"].sum() if not crg.empty else pd.Series(dtype=float)
+            pax_avg = float(pax_by_day.mean()) if len(pax_by_day) > 0 else None
+            crg_avg = float(crg_by_day.mean()) if len(crg_by_day) > 0 else None
+
+            # Today's predicted totals for this port.
+            today_pax_pred = float(pax_by_day.get(today_date, 0.0)) if len(pax_by_day) > 0 else None
+            today_crg_pred = float(crg_by_day.get(today_date, 0.0)) if len(crg_by_day) > 0 else None
+
+            # Today's actuals (if uploaded).
+            today_pax_act = sum(
+                act_lookup_local.get((int(pc), g), 0.0)
+                for g in (1, 2)
+                if (int(pc), g) in act_lookup_local
+            )
+            today_crg_act = sum(
+                act_lookup_local.get((int(pc), g), 0.0)
+                for g in (3, 4)
+                if (int(pc), g) in act_lookup_local
+            )
+            today_pax_act = today_pax_act if today_pax_act > 0 else None
+            today_crg_act = today_crg_act if today_crg_act > 0 else None
+
+            seg_label = "ركاب" if (grp["GROUP"].isin([1, 2]).any() and not grp["GROUP"].isin([3, 4]).any()) else "شحن"
+            arr = ""
+            dep = ""
+            lat = lng = 0.0
+            name = str(int(pc))
+            if meta_src is not None:
+                m = meta_src[meta_src["PORT_CD"] == pc].head(1)
+                if not m.empty:
+                    lat = float(m.iloc[0]["LATITUDE"])
+                    lng = float(m.iloc[0]["LONGITUDE"])
+                    safe_name = _safe_text(m.iloc[0].get("PORT_NAME"))
+                    if safe_name:
+                        name = safe_name
+                    arr = _safe_text(m.iloc[0].get("ARRIVAL"))
+                    dep = _safe_text(m.iloc[0].get("DEPARTURE"))
+            out.append(PortSummary(
+                port_cd=int(pc),
+                port_name=name,
+                latitude=lat,
+                longitude=lng,
+                segment=seg_label,
+                arrival=arr,
+                departure=dep,
+                total_volume=float(by_day.sum()),
+                avg_daily_volume=round(float(by_day.mean()), 1),
+                max_daily_volume=float(by_day.max()),
+                days_count=int(by_day.shape[0]),
+                date_min=str(grp["DATE_STR"].min()),
+                date_max=str(grp["DATE_STR"].max()),
+                passenger_avg_daily=round(pax_avg, 1) if pax_avg is not None else None,
+                cargo_avg_daily=round(crg_avg, 1) if crg_avg is not None else None,
+                today_predicted_passenger=round(today_pax_pred, 1) if today_pax_pred is not None else None,
+                today_predicted_cargo=round(today_crg_pred, 1) if today_crg_pred is not None else None,
+                today_actual_passenger=round(today_pax_act, 1) if today_pax_act is not None else None,
+                today_actual_cargo=round(today_crg_act, 1) if today_crg_act is not None else None,
+                today_date=today_date,
+            ))
+        return sorted(out, key=lambda p: -p.total_volume)
 
     if "VOLUME" not in df.columns:
         return []
@@ -191,58 +443,228 @@ def has_forecast_schema() -> bool:
         return "GROUP" in _df.columns and ("PREDICTED" in _df.columns or "ACTUAL" in _df.columns)
 
 
+def _direction(g: int) -> str:
+    return "in" if g in (1, 3) else "out"
+
+
+def _segment_of(g: int) -> str:
+    return "passengers" if g in (1, 2) else "cargo"
+
+
 def get_forecast_rows(
     port_cd: int | None = None,
     group: int | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
 ) -> list[dict]:
-    """Return forecast rows for the dashboard (Actual + Predicted lines).
+    """Daily forecast rows joined with daily-actuals.
 
-    Dev-only fields (CFE_UPPER/LOWER/CONFIDENCE, algo) are deliberately
-    excluded. Group mapping:
-        1 = passengers IN, 2 = passengers OUT, 3 = cargo IN, 4 = cargo OUT.
+    Source priority for the predicted value (and CI bands):
+      1. Aligned canonical daily file (PROD_BEST_FORECAST + CFE_UPPER/LOWER) — preferred.
+      2. Hourly predictions file aggregated to daily (FF as predicted; LLOWER/UUPPER as CI).
+      3. Empty.
+
+    Actual values always come from the separately-uploaded daily-actuals file.
+    """
+    with _lock:
+        aligned = _aligned_df.copy() if _aligned_df is not None else None
+        df = _df.copy() if _df is not None else None
+        actuals = _actuals_df.copy() if _actuals_df is not None else None
+
+    # Build actuals lookup once (used regardless of which source we pick).
+    # Build the actuals lookup. Apply the SAME port/group/date filters here
+    # (BEFORE iterating) so we don't walk the entire 80k-row history just to
+    # serve a 30-day window for one port. With the new dataset this drops
+    # /api/forecast from ~1.1s to <50ms.
+    act_lookup: dict[tuple[int, int, str], float] = {}
+    if actuals is not None and len(actuals) > 0:
+        a = actuals[actuals["ACTUAL"].notna()]
+        if port_cd is not None: a = a[a["PORT_CD"] == port_cd]
+        if group is not None: a = a[a["GROUP"] == group]
+        if date_from: a = a[a["DATE_STR"] >= date_from]
+        if date_to: a = a[a["DATE_STR"] <= date_to]
+        if len(a):
+            for _, r in a.iterrows():
+                act_lookup[(int(r["PORT_CD"]), int(r["GROUP"]), str(r["DATE_STR"]))] = float(r["ACTUAL"])
+
+    # ── Source 1: aligned canonical daily file ─────────────────────────────
+    # Build a single response from the union of dates across {aligned, actuals,
+    # hourly}. This is critical because the aligned file usually starts at the
+    # forecast horizon (e.g. 4/24+) while the actuals file holds historical
+    # observations (e.g. 4/5–4/19). Filtering only on aligned dates would drop
+    # all historical actuals from the chart.
+    if aligned is not None and len(aligned) > 0:
+        # Build a predicted lookup from aligned: (pc, g, date) -> (pred, lo, hi)
+        a = aligned.copy()
+        if port_cd is not None: a = a[a["PORT_CD"] == port_cd]
+        if group is not None: a = a[a["GROUP"] == group]
+
+        pred_lookup: dict[tuple[int, int, str], tuple[float | None, float | None, float | None]] = {}
+        for _, r in a.iterrows():
+            g = int(r["GROUP"])
+            if g not in (1, 2, 3, 4):
+                continue
+            pc = int(r["PORT_CD"])
+            ds = str(r["DATE_STR"])
+            pred = r.get("PREDICTED")
+            lo = r.get("CI_LOWER")
+            hi = r.get("CI_UPPER")
+            pred_lookup[(pc, g, ds)] = (
+                float(pred) if pd.notna(pred) else None,
+                float(lo) if pd.notna(lo) else None,
+                float(hi) if pd.notna(hi) else None,
+            )
+
+        # Union of keys from predicted + actual sources, filtered by query.
+        keys: set[tuple[int, int, str]] = set(pred_lookup.keys())
+        for k in act_lookup.keys():
+            pc, g, ds = k
+            if port_cd is not None and pc != port_cd: continue
+            if group is not None and g != group: continue
+            keys.add(k)
+
+        # Apply date range filter
+        def _in_range(ds: str) -> bool:
+            if date_from and ds < date_from: return False
+            if date_to and ds > date_to: return False
+            return True
+
+        out: list[dict] = []
+        for pc, g, ds in sorted(keys, key=lambda k: (k[0], k[1], k[2])):
+            if not _in_range(ds):
+                continue
+            if g not in (1, 2, 3, 4):
+                continue
+            pred_tuple = pred_lookup.get((pc, g, ds), (None, None, None))
+            out.append({
+                "port_cd": pc,
+                "date": ds,
+                "group": g,
+                "direction": _direction(g),
+                "segment": _segment_of(g),
+                "predicted": pred_tuple[0],
+                "predicted_lower": pred_tuple[1],
+                "predicted_upper": pred_tuple[2],
+                "actual": act_lookup.get((pc, g, ds)),
+            })
+        return out
+
+    # ── Source 2: hourly predictions aggregated to daily ──────────────────
+    if df is None or "GROUP" not in df.columns:
+        # No predictions at all — still return actual-only rows so the
+        # historical chart works even when only the actuals file is uploaded.
+        out_act: list[dict] = []
+        for k, v in act_lookup.items():
+            pc, g, ds = k
+            if port_cd is not None and pc != port_cd: continue
+            if group is not None and g != group: continue
+            if date_from and ds < date_from: continue
+            if date_to and ds > date_to: continue
+            if g not in (1, 2, 3, 4): continue
+            out_act.append({
+                "port_cd": pc, "date": ds, "group": g,
+                "direction": _direction(g), "segment": _segment_of(g),
+                "predicted": None, "predicted_lower": None, "predicted_upper": None,
+                "actual": v,
+            })
+        return sorted(out_act, key=lambda x: (x["port_cd"], x["group"], x["date"]))
+
+    if port_cd is not None: df = df[df["PORT_CD"] == port_cd]
+    if group is not None: df = df[df["GROUP"] == group]
+
+    if "HOUR" in df.columns:
+        agg_keys = ["DATE_STR", "PORT_CD", "GROUP"]
+        df = df.drop_duplicates(subset=agg_keys, keep="first").reset_index(drop=True)
+
+    # Build prediction lookup from hourly file
+    pred_lookup2: dict[tuple[int, int, str], tuple[float | None, float | None, float | None]] = {}
+    for _, r in df.iterrows():
+        g = int(r.get("GROUP", 0) or 0)
+        if g not in (1, 2, 3, 4):
+            continue
+        pc = int(r["PORT_CD"]) if pd.notna(r.get("PORT_CD")) else 0
+        ds = str(r["DATE_STR"])
+        pred = r.get("PREDICTED")
+        ci_lower = r.get("CFE_LOWER")
+        ci_upper = r.get("CFE_UPPER")
+        pred_lookup2[(pc, g, ds)] = (
+            float(pred) if pd.notna(pred) else None,
+            float(ci_lower) if pd.notna(ci_lower) else None,
+            float(ci_upper) if pd.notna(ci_upper) else None,
+        )
+
+    keys2: set[tuple[int, int, str]] = set(pred_lookup2.keys())
+    for k in act_lookup.keys():
+        pc, g, ds = k
+        if port_cd is not None and pc != port_cd: continue
+        if group is not None and g != group: continue
+        keys2.add(k)
+
+    out2: list[dict] = []
+    for pc, g, ds in sorted(keys2, key=lambda k: (k[0], k[1], k[2])):
+        if date_from and ds < date_from: continue
+        if date_to and ds > date_to: continue
+        if g not in (1, 2, 3, 4): continue
+        pt = pred_lookup2.get((pc, g, ds), (None, None, None))
+        out2.append({
+            "port_cd": pc, "date": ds, "group": g,
+            "direction": _direction(g), "segment": _segment_of(g),
+            "predicted": pt[0], "predicted_lower": pt[1], "predicted_upper": pt[2],
+            "actual": act_lookup.get((pc, g, ds)),
+        })
+    return out2
+
+
+def get_hourly_forecast(
+    port_cd: int,
+    group: int,
+    date: str,
+) -> list[dict]:
+    """Hourly predictions for a single (port, group, date).
+
+    Returns up to 24 rows: [{ hour: 0..23, predicted: <float> }, ...].
+    Per product spec, hourly actuals are NOT tracked — only hourly predictions
+    (derived from FF × RATIO, stored as PREDICT_HOUR by the parser).
     """
     with _lock:
         if _df is None:
             return []
         df = _df.copy()
 
-    if "GROUP" not in df.columns:
+    if "HOUR" not in df.columns or "GROUP" not in df.columns:
         return []
 
-    if port_cd is not None:
-        df = df[df["PORT_CD"] == port_cd]
-    if group is not None:
-        df = df[df["GROUP"] == group]
-    if date_from:
-        df = df[df["DATE_STR"] >= date_from]
-    if date_to:
-        df = df[df["DATE_STR"] <= date_to]
+    df = df[(df["PORT_CD"] == port_cd) & (df["GROUP"] == group) & (df["DATE_STR"] == date)]
+    if df.empty:
+        return []
 
-    df = df.sort_values(["PORT_CD", "GROUP", "DATE"])
+    df = df.sort_values("HOUR")
+    # Hourly prediction value priority:
+    #  1. PREDICT_HOUR   (Σ PREDICT across AEO/Transit/Regular)
+    #  2. TOTAL_PREDICT  (hourly model output = FF × RATIO)
+    #  3. FF × RATIO     (computed on-the-fly if neither exists)
 
-    def _direction(g: int) -> str:
-        return "in" if g in (1, 3) else "out"
-
-    def _segment(g: int) -> str:
-        return "passengers" if g in (1, 2) else "cargo"
+    def pick(r: pd.Series) -> float | None:
+        for col in ("PREDICT_HOUR", "TOTAL_PREDICT"):
+            v = r.get(col)
+            if pd.notna(v):
+                return float(v)
+        ff = r.get("PREDICTED")
+        ratio = r.get("RATIO")
+        if pd.notna(ff) and pd.notna(ratio):
+            return float(ff) * float(ratio)
+        return None
 
     out: list[dict] = []
     for _, r in df.iterrows():
-        g = int(r.get("GROUP", 0) or 0)
-        if g not in (1, 2, 3, 4):
-            continue
-        pred = r.get("PREDICTED")
-        act = r.get("ACTUAL")
+        h = int(r["HOUR"]) if pd.notna(r.get("HOUR")) else 0
+        v = pick(r)
         out.append({
-            "port_cd": int(r["PORT_CD"]) if pd.notna(r.get("PORT_CD")) else 0,
-            "date": str(r["DATE_STR"]),
-            "group": g,
-            "direction": _direction(g),
-            "segment": _segment(g),
-            "predicted": float(pred) if pd.notna(pred) else None,
-            "actual": float(act) if pd.notna(act) else None,
+            "port_cd": port_cd,
+            "group": group,
+            "date": date,
+            "hour": h,
+            "predicted": v,
         })
     return out
 
@@ -257,3 +679,11 @@ def get_date_range() -> tuple[str, str] | None:
 def get_row_count() -> int:
     with _lock:
         return len(_df) if _df is not None else 0
+
+
+def count_unique_ports() -> int:
+    """Count distinct PORT_CD values in the loaded data."""
+    with _lock:
+        if _df is None or "PORT_CD" not in _df.columns:
+            return 0
+        return int(_df["PORT_CD"].nunique())
