@@ -4,6 +4,9 @@ Rased API router — all endpoints.
 from __future__ import annotations
 
 import shutil
+import tempfile
+from pathlib import Path
+from typing import Callable
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
@@ -48,6 +51,50 @@ def _reject_if_wrong_schema(save_path, expected: str):
     )
 
 
+def _target_upload_path(filename: str | None, default_name: str, base_path: Path) -> Path:
+    fname = (filename or default_name).lower()
+    return base_path.with_suffix(".csv" if fname.endswith(".csv") else ".xlsx")
+
+
+async def _validated_upload_replace(
+    file: UploadFile,
+    *,
+    save_path: Path,
+    expected_schema: str,
+    loader: Callable[[Path], int],
+) -> int:
+    """Stage an upload, validate/parse it, then atomically publish it.
+
+    This preserves the last known-good on-disk file when a user or ingestor
+    uploads the wrong schema or a malformed export.
+    """
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{save_path.stem}-upload-",
+        suffix=save_path.suffix,
+        dir=save_path.parent,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with open(fd, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+
+        _reject_if_wrong_schema(tmp_path, expected=expected_schema)
+        rows = loader(tmp_path)
+        tmp_path.replace(save_path)
+        return rows
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Upload rejected: {exc}") from exc
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 # ─── Health ────────────────────────────────────────────────────────────────────
 
 @router.get("/health")
@@ -71,21 +118,13 @@ def health():
 @router.post("/upload", response_model=UploadResult)
 async def upload_excel(file: UploadFile = File(...)):
     """Upload a forecasting file (.xlsx or .csv). Overwrites any previously uploaded data."""
-    # Determine extension from the uploaded filename.
-    fname = (file.filename or "data.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = EXCEL_PATH.with_suffix(".csv")
-    else:
-        save_path = EXCEL_PATH.with_suffix(".xlsx")
-
-    # Save to disk.
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="hourly")
-
-    # Parse and load into memory.
-    rows = data_store.load_from_disk(save_path)
+    save_path = _target_upload_path(file.filename, "data.xlsx", EXCEL_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="hourly",
+        loader=data_store.load_from_disk,
+    )
     ports = data_store.get_ports()
     dr = data_store.get_date_range()
     segments = list({p.segment for p in ports})
@@ -185,18 +224,13 @@ async def upload_actuals(file: UploadFile = File(...)):
     This file is kept separate from the hourly-predictions file. The dashboard
     joins them by (port, group, date) when rendering the Actual line.
     """
-    fname = (file.filename or "actuals.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = ACTUALS_PATH.with_suffix(".csv")
-    else:
-        save_path = ACTUALS_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="actuals")
-
-    values_present = data_store.load_actuals_from_disk(save_path)
+    save_path = _target_upload_path(file.filename, "actuals.xlsx", ACTUALS_PATH)
+    values_present = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="actuals",
+        loader=data_store.load_actuals_from_disk,
+    )
     # Build summary
     from ..services.data_store import _actuals_df, _lock
     with _lock:
@@ -225,18 +259,13 @@ async def upload_aligned(file: UploadFile = File(...)):
     PROD_BEST_FORECAST. This is the **preferred** source for daily predictions
     on the chart (the hourly file is used only for the 24-hour breakdown).
     """
-    fname = (file.filename or "aligned.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = ALIGNED_PATH.with_suffix(".csv")
-    else:
-        save_path = ALIGNED_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="aligned")
-
-    rows = data_store.load_aligned_from_disk(save_path)
+    save_path = _target_upload_path(file.filename, "aligned.xlsx", ALIGNED_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="aligned",
+        loader=data_store.load_aligned_from_disk,
+    )
     from ..services.data_store import _aligned_df, _lock
     with _lock:
         df = _aligned_df.copy() if _aligned_df is not None else None
@@ -265,18 +294,13 @@ async def upload_events(file: UploadFile = File(...)):
     Day_Number, Event_Category_New. Used to explain *why* a particular day
     spikes — e.g., "F1 Saudi GP" for a Bahrain Causeway peak on Apr 17.
     """
-    fname = (file.filename or "events.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = EVENTS_PATH.with_suffix(".csv")
-    else:
-        save_path = EVENTS_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="events")
-
-    rows = data_store.load_events_from_disk(save_path)
+    save_path = _target_upload_path(file.filename, "events.xlsx", EVENTS_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="events",
+        loader=data_store.load_events_from_disk,
+    )
     from ..services.data_store import _events_df, _lock
     with _lock:
         df = _events_df.copy() if _events_df is not None else None

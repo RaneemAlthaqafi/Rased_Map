@@ -44,6 +44,26 @@ services:
         condition: service_healthy
     restart: always
 
+  ingestor:
+    build:
+      context: ./ingestor
+      dockerfile: Dockerfile
+    profiles: ["ingestor"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - rased-network
+    volumes:
+      - D:/rasid-drop/incoming:/app/incoming
+      - D:/rasid-drop/processing:/app/processing
+      - D:/rasid-drop/archive:/app/archive
+      - D:/rasid-drop/rejected:/app/rejected
+      - D:/rasid-drop/logs:/app/logs
+    environment:
+      RASED_API_BASE: http://backend:8000
+      RASED_TIMEZONE: Asia/Riyadh
+
 networks:
   rased-network:
     driver: bridge
