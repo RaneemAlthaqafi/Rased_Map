@@ -7,8 +7,10 @@ import time
 from pathlib import Path
 
 from selenium import webdriver
+from selenium.webdriver import ActionChains
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
@@ -36,10 +38,14 @@ def _driver() -> WebDriver:
             "safebrowsing.enabled": True,
         },
     )
-    return webdriver.Remote(
+    driver = webdriver.Remote(
         command_executor=os.getenv("RPA_WEBDRIVER_URL", "http://rpa-browser:4444/wd/hub"),
         options=opts,
     )
+    width = int(os.getenv("RPA_WINDOW_WIDTH", "1920"))
+    height = int(os.getenv("RPA_WINDOW_HEIGHT", "1080"))
+    driver.set_window_size(width, height)
+    return driver
 
 
 def _by(kind: str) -> str:
@@ -64,6 +70,31 @@ def _run_step(driver: WebDriver, wait: WebDriverWait, step: dict) -> None:
     action = step.get("action", "click")
     if action == "sleep":
         time.sleep(float(step.get("seconds", 1)))
+        return
+    if action == "screenshot":
+        path = step.get("path", f"/app/incoming/rpa-screenshot-{int(time.time())}.png")
+        driver.save_screenshot(path)
+        print(f"[rpa] screenshot saved to {path}")
+        return
+    if action == "coordinate_click":
+        x = int(step["x"])
+        y = int(step["y"])
+        ActionChains(driver).move_by_offset(x, y).click().perform()
+        ActionChains(driver).move_by_offset(-x, -y).perform()
+        return
+    if action == "keys":
+        keys = step.get("keys", "")
+        translated = {
+            "ENTER": Keys.ENTER,
+            "TAB": Keys.TAB,
+            "ESC": Keys.ESCAPE,
+            "ARROWDOWN": Keys.ARROW_DOWN,
+            "ARROWUP": Keys.ARROW_UP,
+            "ARROWRIGHT": Keys.ARROW_RIGHT,
+            "ARROWLEFT": Keys.ARROW_LEFT,
+        }
+        sequence = translated.get(keys.upper(), keys)
+        ActionChains(driver).send_keys(sequence).perform()
         return
     if action == "manual_wait":
         seconds = int(step.get("seconds", os.getenv("RPA_MANUAL_WAIT_SECONDS", "120")))

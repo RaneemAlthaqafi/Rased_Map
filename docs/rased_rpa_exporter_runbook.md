@@ -67,6 +67,9 @@ Supported step actions:
 - `type`
 - `sleep`
 - `manual_wait`
+- `coordinate_click`
+- `keys`
+- `screenshot`
 
 Supported locator types:
 
@@ -81,6 +84,17 @@ Example:
 ```text
 RPA_JOBS_JSON=[{"name":"hourly","url":"<INTERNAL_REPORT_URL>","steps":[{"by":"text","value":"Export","action":"click"},{"action":"sleep","seconds":2},{"by":"text","value":"CSV","action":"click"}]}]
 ```
+
+For Power BI Report Server canvases, DOM selectors may not see the visual
+toolbar. Use noVNC once, take screenshots, then automate with coordinates:
+
+```text
+RPA_JOBS_JSON=[{"name":"open-report","url":"<INTERNAL_REPORT_URL>","steps":[{"action":"screenshot","path":"/app/incoming/report-open.png"},{"action":"coordinate_click","x":24,"y":55},{"action":"sleep","seconds":2},{"action":"screenshot","path":"/app/incoming/file-menu.png"}]}]
+```
+
+Coordinate clicks are relative to the browser page viewport inside Selenium,
+not the Windows desktop chrome. Keep `RPA_WINDOW_WIDTH=1920` and
+`RPA_WINDOW_HEIGHT=1080` stable when recording coordinates.
 
 ## Scheduling
 
