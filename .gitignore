@@ -38,6 +38,7 @@ Rased_Tasks.xlsx
 # --- Build artifacts (Docker image exports) ---
 *.tar.gz
 /dist/
+/dist-nozip/
 
 # --- Local agent / tooling config ---
 .claude/
@@ -49,3 +50,4 @@ Rased_Tasks.xlsx
 /port_volume_forecasting_holiday_dataset_updated.xlsx
 /table_PORT_VOLUME_DAILY_V2_FULL*.csv
 /latest_update/
+.env.rpa

@@ -67,6 +67,40 @@ services:
       RASED_API_BASE: http://backend:8000
       RASED_TIMEZONE: Asia/Riyadh
 
+  rpa-browser:
+    image: selenium/standalone-chrome:4.27.0
+    profiles: ["rpa"]
+    shm_size: "2gb"
+    ports:
+      - "4444:4444"
+      - "7900:7900"
+    networks:
+      - rased-network
+    volumes:
+      - D:/rasid-drop/incoming:/home/seluser/Downloads
+    environment:
+      SE_VNC_NO_PASSWORD: "false"
+      SE_NODE_SESSION_TIMEOUT: "3600"
+
+  rpa-exporter:
+    image: raneemalan/rased-rpa-exporter:latest
+    build:
+      context: ./rpa_exporter
+      dockerfile: Dockerfile
+    profiles: ["rpa"]
+    depends_on:
+      - rpa-browser
+    networks:
+      - rased-network
+    volumes:
+      - D:/rasid-drop/incoming:/app/incoming
+      - D:/rasid-drop/logs:/app/logs
+    env_file:
+      - .env.rpa
+    environment:
+      RPA_INCOMING_DIR: /app/incoming
+      RPA_WEBDRIVER_URL: http://rpa-browser:4444/wd/hub
+
 networks:
   rased-network:
     driver: bridge
