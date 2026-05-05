@@ -1,5 +1,6 @@
 services:
   backend:
+    image: raneemalan/rased-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -23,6 +24,7 @@ services:
     restart: always
 
   frontend:
+    image: raneemalan/rased-frontend:latest
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -45,6 +47,7 @@ services:
     restart: always
 
   ingestor:
+    image: raneemalan/rased-ingestor:latest
     build:
       context: ./ingestor
       dockerfile: Dockerfile

@@ -1,6 +1,6 @@
 services:
   backend:
-    image: rased-backend:latest
+    image: raneemalan/rased-backend:latest
     container_name: rased-backend
     ports:
       - "3001:8000"
@@ -21,7 +21,7 @@ services:
     restart: always
 
   frontend:
-    image: rased-frontend:latest
+    image: raneemalan/rased-frontend:latest
     container_name: rased-frontend
     ports:
       - "8080:3000"
