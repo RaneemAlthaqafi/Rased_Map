@@ -50,6 +50,9 @@ $env:RASED_STAGING_BACKEND_PORT = [string]$BackendPort
 docker compose --project-name rased-staging -f $composeFile pull
 Assert-LastExit "docker compose pull rased-staging"
 
+docker compose --project-name rased-staging -f $composeFile run --rm data-permissions
+Assert-LastExit "docker compose run data-permissions"
+
 docker compose --project-name rased-staging -f $composeFile up -d --remove-orphans
 Assert-LastExit "docker compose up rased-staging"
 

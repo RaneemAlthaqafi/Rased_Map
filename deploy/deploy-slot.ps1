@@ -145,6 +145,8 @@ $env:RASED_BACKEND_PORT = [string]$backendPort
 
 docker compose --project-name $projectName -f $composeApp pull
 Assert-LastExit "docker compose pull $projectName"
+docker compose --project-name $projectName -f $composeApp run --rm data-permissions
+Assert-LastExit "docker compose run data-permissions $projectName"
 docker compose --project-name $projectName -f $composeApp up -d --remove-orphans
 Assert-LastExit "docker compose up $projectName"
 

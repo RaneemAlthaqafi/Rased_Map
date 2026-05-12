@@ -1,4 +1,20 @@
 services:
+  data-permissions:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_IMAGE_TAG:-latest}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-lc"]
+    command: "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"
+    volumes:
+      - rased-staging-data:/app/data
+    networks:
+      - internal
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
   backend:
     image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_IMAGE_TAG:-latest}
     environment:
@@ -17,6 +33,9 @@ services:
       start_period: 20s
     networks:
       - internal
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

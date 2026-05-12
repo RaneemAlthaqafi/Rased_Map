@@ -90,6 +90,11 @@ Update the current development stack on ports `8080` and `3000`:
 .\deploy\update-development.ps1 -ImageTag latest -ImageNamespace raneemalan
 ```
 
+Each deployment stack includes a one-shot `data-permissions` service. It runs as
+root before the backend starts, fixes `/app/data` ownership to the backend app
+user, and prevents old Docker volumes from causing upload `PermissionError`
+failures after image updates.
+
 Deploy production with blue-green:
 
 ```powershell

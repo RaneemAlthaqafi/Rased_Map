@@ -39,6 +39,9 @@ Write-Host "Updating development stack from $ImageNamespace/rased-*:$ImageTag"
 docker compose --project-name rased -f $composeFile pull
 Assert-LastExit "docker compose pull rased"
 
+docker compose --project-name rased -f $composeFile run --rm data-permissions
+Assert-LastExit "docker compose run data-permissions"
+
 docker compose --project-name rased -f $composeFile up -d --remove-orphans
 Assert-LastExit "docker compose up rased"
 
