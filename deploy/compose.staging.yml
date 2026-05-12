@@ -2,8 +2,8 @@ services:
   data-permissions:
     image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_IMAGE_TAG:-latest}
     user: "0:0"
-    entrypoint: ["/bin/sh", "-lc"]
-    command: "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"
+    entrypoint: ["/bin/sh"]
+    command: ["-lc", "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"]
     volumes:
       - rased-staging-data:/app/data
     networks:
