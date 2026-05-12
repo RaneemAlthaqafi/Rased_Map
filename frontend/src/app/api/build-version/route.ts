@@ -1,48 +1,25 @@
 /**
- * Tiny endpoint that reports the frontend container's build version.
+ * Lightweight frontend health endpoint.
  *
- * Source of truth is a JSON file written at config-time in next.config.js.
- * Reading from that file (rather than process.env) guarantees the server
- * returns the EXACT same string that was inlined into the client bundle —
- * critical because <VersionWatcher /> compares them and any drift triggers
- * a force-reload (which would loop forever if they diverged).
+ * Kept for Docker healthcheck only. It intentionally avoids build timestamps
+ * and auto-reload logic so the dashboard cannot get stuck in a version loop.
  */
-import fs from "node:fs";
-import path from "node:path";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-let cachedVersion: string | null = null;
-function readBuildVersion(): string {
-  if (cachedVersion !== null) return cachedVersion;
-  try {
-    // The JSON sits next to next.config.js. In `output: "standalone"` builds
-    // it gets copied into the runtime bundle root.
-    const candidates = [
-      path.join(process.cwd(), "build-version.json"),
-      path.join(__dirname, "..", "..", "..", "..", "build-version.json"),
-    ];
-    for (const p of candidates) {
-      if (fs.existsSync(p)) {
-        const raw = JSON.parse(fs.readFileSync(p, "utf-8"));
-        if (raw?.version) {
-          cachedVersion = String(raw.version);
-          return cachedVersion;
-        }
-      }
-    }
-  } catch { /* swallow */ }
-  // Last resort — env-derived value (may differ from client; the watcher
-  // detects this kind of mismatch and refuses to reload).
-  cachedVersion = process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev";
-  return cachedVersion;
-}
-
 export async function GET() {
-  const version = readBuildVersion();
+  const payload = {
+    status: "ok",
+    app: "rased-frontend",
+    git_sha: process.env.GIT_SHA ?? process.env.NEXT_PUBLIC_RASED_BUILD_SHA ?? "dev",
+    image_tag: process.env.RASED_IMAGE_TAG ?? process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ?? "local",
+    build_date: process.env.BUILD_DATE ?? "unknown",
+    served_at: new Date().toISOString(),
+  };
+
   return new Response(
-    JSON.stringify({ version, served_at: new Date().toISOString() }),
+    JSON.stringify(payload),
     {
       status: 200,
       headers: {

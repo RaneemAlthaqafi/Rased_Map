@@ -1,49 +1,25 @@
 /** @type {import('next').NextConfig} */
-const fs = require("fs");
-const path = require("path");
-const buildVersion = new Date().toISOString().replace(/[:.]/g, "-");
-
-// Persist the build version to a JSON file *and* to the `env` config. The
-// JSON is read by the API route at runtime (so the server-side build id can
-// never silently drift from the client's compile-time value, which would
-// trigger a fatal reload loop in <VersionWatcher />).
-try {
-  fs.writeFileSync(
-    path.join(__dirname, "build-version.json"),
-    JSON.stringify({ version: buildVersion }, null, 2),
-  );
-} catch (e) {
-  // non-fatal — the API route falls back to "dev"
-  // eslint-disable-next-line no-console
-  console.warn("[rased] could not write build-version.json:", e);
-}
+const buildSha = process.env.GIT_SHA || process.env.NEXT_PUBLIC_RASED_BUILD_SHA || "dev";
+const imageTag = process.env.RASED_IMAGE_TAG || process.env.NEXT_PUBLIC_RASED_IMAGE_TAG || buildSha;
 
 const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
-  // Bake a build version into the bundle so we can show it on screen and
-  // detect-cached-vs-fresh from the browser side.
+  generateBuildId: async () => buildSha,
   env: {
-    NEXT_PUBLIC_BUILD_VERSION: buildVersion,
+    NEXT_PUBLIC_RASED_BUILD_SHA: buildSha,
+    NEXT_PUBLIC_RASED_IMAGE_TAG: imageTag,
   },
-  // Proxy /api/* to the backend container over the internal Docker network.
-  // This means every browser anywhere on the LAN only ever talks to one
-  // public port (the frontend's 8080) — no need to also publish 3001 or
-  // poke firewall holes for each user device. Falls back to localhost when
-  // running outside Docker (dev mode).
+  // Browser clients use one public edge URL. The API stays private inside
+  // Docker and is reached through this rewrite.
   async rewrites() {
     const target = process.env.RASED_BACKEND_URL || "http://backend:8000";
-    return [
-      { source: "/api/:path*", destination: `${target}/api/:path*` },
-    ];
+    return [{ source: "/api/:path*", destination: `${target}/api/:path*` }];
   },
-  // Cache headers — ensure browsers on networked devices always fetch fresh
-  // HTML pages, while still letting Next's content-hashed bundles cache long.
   async headers() {
     return [
       {
-        // HTML pages — never cache, always revalidate.
-        source: "/((?!_next/static|favicon.ico|public).*)",
+        source: "/((?!_next/static|fonts|favicon.ico).*)",
         headers: [
           { key: "Cache-Control", value: "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" },
           { key: "Pragma", value: "no-cache" },
@@ -51,11 +27,8 @@ const nextConfig = {
         ],
       },
       {
-        // Hashed bundles — safe to cache for a year.
-        source: "/_next/static/:path*",
-        headers: [
-          { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
-        ],
+        source: "/fonts/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
     ];
   },

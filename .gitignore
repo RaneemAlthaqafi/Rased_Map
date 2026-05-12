@@ -4,6 +4,7 @@ docs/build/node_modules
 frontend/.next
 frontend/out
 frontend/*.tsbuildinfo
+/fonts/
 
 # --- Backend ---
 backend/__pycache__
@@ -51,3 +52,7 @@ Rased_Tasks.xlsx
 /table_PORT_VOLUME_DAILY_V2_FULL*.csv
 /latest_update/
 .env.rpa
+
+# --- Deployment runtime state ---
+deploy/.active-slot
+deploy/.last-good-tag

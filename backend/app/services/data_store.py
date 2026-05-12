@@ -214,6 +214,10 @@ def get_port_summary() -> list[PortSummary]:
         src: pd.DataFrame | None = None
         if aligned is not None and len(aligned) > 0:
             src = aligned[["DATE_STR", "PORT_CD", "GROUP", "PREDICTED"]].copy()
+            # Some "aligned" uploads are hourly/transaction exports where the
+            # daily FF value is repeated across several rows. Keep one daily
+            # value per port/group so averages and peaks are not inflated.
+            src = src.drop_duplicates(subset=["DATE_STR", "PORT_CD", "GROUP"], keep="first")
         elif df is not None and "PREDICTED" in df.columns and "GROUP" in df.columns:
             tmp = df.drop_duplicates(subset=["DATE_STR", "PORT_CD", "GROUP"], keep="first")
             src = tmp[["DATE_STR", "PORT_CD", "GROUP", "PREDICTED"]].copy()

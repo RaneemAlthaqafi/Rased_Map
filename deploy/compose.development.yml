@@ -1,0 +1,52 @@
+services:
+  backend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_DEV_IMAGE_TAG:-latest}
+    container_name: rased-backend
+    ports:
+      - "3000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - RASED_DATA_DIR=/app/data
+      - RASED_CORS_ORIGINS=*
+    volumes:
+      - rased-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=10)"]
+      interval: 30s
+      timeout: 30s
+      retries: 20
+      start_period: 240s
+    networks:
+      - rased-network
+    restart: always
+
+  frontend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-frontend:${RASED_DEV_IMAGE_TAG:-latest}
+    container_name: rased-frontend
+    ports:
+      - "8080:3000"
+    environment:
+      - NODE_ENV=production
+      - HOSTNAME=0.0.0.0
+      - PORT=3000
+      - RASED_BACKEND_URL=http://backend:8000
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/build-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 30s
+      retries: 20
+      start_period: 30s
+    networks:
+      - rased-network
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: always
+
+networks:
+  rased-network:
+    driver: bridge
+
+volumes:
+  rased-data:
+    driver: local

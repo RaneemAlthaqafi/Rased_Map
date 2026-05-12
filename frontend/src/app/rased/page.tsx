@@ -26,6 +26,7 @@ export default function RasedPage() {
   const { ports, snapshots, buildState } = useRealData();
   const { lang } = useI18n();
 
+  const [mounted, setMounted] = useState(false);
   const [selectedPortCd, setSelectedPortCd] = useState<string | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("month");
   const [dateRange, setDateRange] = useState<DateRange | null>(null);
@@ -42,6 +43,10 @@ export default function RasedPage() {
   const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
   const [dayDetailKind, setDayDetailKind] = useState<DayDetailKind>("all");
   const [forecastRowsForPort, setForecastRowsForPort] = useState<ForecastPoint[]>([]);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Mirror the OperationalPanel's forecast fetch so the day-details panel can
   // re-use the data without firing another network round-trip. Honours the
@@ -111,6 +116,19 @@ export default function RasedPage() {
     () => (snapshots[0]?.lastUpdatedAt ?? null),
     [snapshots]
   );
+
+  if (!mounted) {
+    return (
+      <div className={`rased-shell rased-shell-${shellTheme}`}>
+        <RasedHeader />
+        <main className="rased-main">
+          <div className="rased-hydration-loading" aria-hidden="true">
+            <div className="rased-spinner" />
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className={`rased-shell rased-shell-${shellTheme}`}>

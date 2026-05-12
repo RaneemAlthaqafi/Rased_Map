@@ -1,20 +1,69 @@
 @import "leaflet/dist/leaflet.css";
 @import "../features/rased/styles/rased.css";
 
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Regular.otf?v=20260512") format("opentype");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Regular.otf?v=20260512") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Medium.otf?v=20260512") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-SemiBold.otf?v=20260512") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Bold.otf?v=20260512") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Bold.otf?v=20260512") format("opentype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  /* Primary UI font. Arabic → IBM Plex Sans Arabic, Latin → Inter.
-     --font-somar kept as an alias for legacy rules in rased.css. */
-  --font-plex: var(--font-plex-ar), var(--font-inter), "Segoe UI", system-ui, sans-serif;
-  --font-somar: var(--font-plex);
+  /* Primary UI font. Somar is bundled locally; system fonts are fallbacks. */
+  --font-plex: "Segoe UI", system-ui, sans-serif;
+  --font-somar: "Somar", "Somar Sans", var(--font-plex);
 }
 
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  min-height: 100%;
   /* Base: very dark teal derived from #007C8A (brand), with a subtle
      radial highlight so the glass panels above feel like they're floating. */
   background:
@@ -22,10 +71,9 @@ html, body {
     radial-gradient(900px 600px at 10% 110%, rgba(0, 124, 138, 0.14), transparent 60%),
     #04252a;
   color: #e7edf7;
-  font-family: var(--font-plex);
+  font-family: var(--font-somar);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 * { box-sizing: border-box; }
-

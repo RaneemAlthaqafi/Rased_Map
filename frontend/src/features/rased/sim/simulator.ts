@@ -34,6 +34,7 @@ import type {
   ShiftSummary,
   Timeframe,
 } from "../types";
+import { congestionLevelFromScore } from "../lib/congestion";
 import { hashSeed, mulberry32, rand, randInt } from "./random";
 
 // The earliest date our simulator claims "observed" data for. Earlier dates
@@ -119,11 +120,7 @@ function seasonalMultiplier(date: Date, corridor: CorridorType): number {
 
 function congestionFromLoad(load: number): { score: number; level: CongestionLevel } {
   const score = Math.min(100, Math.max(0, Math.round(load)));
-  let level: CongestionLevel = "low";
-  if (score >= 80) level = "severe";
-  else if (score >= 60) level = "high";
-  else if (score >= 35) level = "moderate";
-  return { score, level };
+  return { score, level: congestionLevelFromScore(score) };
 }
 
 function dateKey(d: Date): string {

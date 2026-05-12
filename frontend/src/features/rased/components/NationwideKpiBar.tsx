@@ -8,6 +8,7 @@ import type {
   PortTrafficSnapshot,
   Timeframe,
 } from "../types";
+import { isCongestedSnapshot } from "../lib/congestion";
 import { formatCompact, formatNum } from "../lib/format";
 
 interface Props {
@@ -54,9 +55,7 @@ export function NationwideKpiBar({
     const vehiclesPerHr = Math.round(dailyVehicles / 24);
     // Global-only metric: how many ports are currently in the high/severe
     // bucket. Meaningless when looking at a single port, so hidden below.
-    const congestedPorts = snapshots.filter(
-      (x) => x.congestionLevel === "high" || x.congestionLevel === "severe"
-    ).length;
+    const congestedPorts = snapshots.filter(isCongestedSnapshot).length;
     return { vehicles: vehiclesPerHr, passengers, trucks, congestedPorts };
   }, [scope, snapshots]);
 

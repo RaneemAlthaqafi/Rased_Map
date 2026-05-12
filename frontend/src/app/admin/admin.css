@@ -4,11 +4,12 @@
 
 .rased-admin {
   min-height: 100vh;
+  overflow-y: auto;
   background:
     radial-gradient(1200px 700px at 60% -10%, rgba(0, 124, 138, 0.18), transparent 60%),
     #04252a;
   color: #e7edf7;
-  font-family: var(--font-plex, var(--font-somar, "Segoe UI", sans-serif));
+  font-family: var(--font-somar, var(--font-plex, "Segoe UI", sans-serif));
 }
 
 .rased-admin-header {

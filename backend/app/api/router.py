@@ -3,6 +3,7 @@ Rased API router — all endpoints.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -101,6 +102,10 @@ async def _validated_upload_replace(
 def health():
     return {
         "status": "ok",
+        "app": "rased-backend",
+        "git_sha": os.getenv("GIT_SHA", "dev"),
+        "image_tag": os.getenv("RASED_IMAGE_TAG", "local"),
+        "build_date": os.getenv("BUILD_DATE", "unknown"),
         "data_loaded": data_store.is_loaded(),
         "rows": data_store.get_row_count(),
         "has_forecast": data_store.has_forecast_schema(),

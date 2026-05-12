@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import type { PortSeed } from "../data/ports";
 import type {
@@ -441,7 +441,7 @@ export function OperationalPanel({
     key: PanelSegment;
     ar: string;
     en: string;
-    icon: JSX.Element;
+    icon: ReactElement;
   }> = [
     {
       key: "general", ar: "عام", en: "General",

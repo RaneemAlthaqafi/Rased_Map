@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import type { PortSeed } from "../data/ports";
 import type { CongestionFilter, PortTrafficSnapshot } from "../types";
+import { congestionFilterMatches } from "../lib/congestion";
 import { congestionColor, congestionText } from "../lib/format";
 
 interface RasedMapProps {
@@ -596,8 +597,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const heatVisuals = heatVisualsForZoom(currentZoom);
     const points: [number, number, number][] = ports.flatMap((p) => {
       const s = snapByPort.get(p.portCd);
-      // When a congestion filter is active, drop non-matching ports from the heatmap.
-      if (congestionFilter !== "all" && s && s.congestionLevel !== congestionFilter) return [];
+      // Filter by the numeric score so the map matches the KPI number exactly.
+      if (!congestionFilterMatches(congestionFilter, s)) return [];
       return buildHeatPoints(p, s);
     });
     const gradient = theme === "dark" ? HEAT_GRADIENT_DARK : HEAT_GRADIENT_LIGHT;
@@ -660,8 +661,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     ports.forEach((port) => {
       const snap = snapByPort.get(port.portCd);
       const isSel = port.portCd === selectedRef.current;
-      const filteredOut =
-        congestionFilter !== "all" && snap ? snap.congestionLevel !== congestionFilter : false;
+      const filteredOut = !congestionFilterMatches(congestionFilter, snap);
       const markerHtml = buildPortMarkerHtml(port, snap, isSel, theme, lang);
       const hoverHtml = buildHoverHtml(port, snap, lang);
       const icon = L.divIcon({
@@ -748,8 +748,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     ports.forEach((port) => {
       const snap = snapByPort.get(port.portCd);
       if (!snap) return;
-      // Skip ports that don't match the active congestion filter.
-      if (congestionFilter !== "all" && snap.congestionLevel !== congestionFilter) return;
+      // Skip ports that don't match the active congestion score band.
+      if (!congestionFilterMatches(congestionFilter, snap)) return;
       const desiredCount = Math.max(1, Math.round(vehicleTargetCount(port, snap) * zoomVisuals.countScale));
       // Show busy multi-lane traffic at all zooms — at far zoom the longer
       // corridor gives room for many cars; close-zoom keeps realistic count.

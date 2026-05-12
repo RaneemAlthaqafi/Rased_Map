@@ -35,6 +35,11 @@ function downloadJson(filename: string, payload: unknown) {
 type Status = "idle" | "uploading" | "success" | "error";
 
 export default function AdminPage() {
+  const buildLabel =
+    process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ??
+    process.env.NEXT_PUBLIC_RASED_BUILD_SHA ??
+    "dev";
+
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthErr, setHealthErr] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("idle");
@@ -249,9 +254,9 @@ export default function AdminPage() {
           <div className="rased-admin-header-right">
             <span
               className="rased-admin-build"
-              title={`Frontend build: ${process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev"}`}
+              title={`Frontend build: ${buildLabel}`}
             >
-              build · {(process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev").slice(0, 19)}
+              build · {buildLabel.slice(0, 19)}
             </span>
             <Link href="/rased" className="rased-admin-link">
               ← {" "} الخريطة / Map
