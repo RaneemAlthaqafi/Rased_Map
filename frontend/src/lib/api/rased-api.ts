@@ -14,7 +14,11 @@
  * Override via NEXT_PUBLIC_API_URL if you really do want to call a different
  * backend (e.g. local dev against a remote box).
  */
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
+const API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL ??
+  process.env.NEXT_PUBLIC_RASED_BASE_PATH ??
+  ""
+).replace(/\/+$/, "");
 
 // ── Types ────────────────────────────────────────────────────────────────────
 

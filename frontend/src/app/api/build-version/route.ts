@@ -14,6 +14,7 @@ export async function GET() {
     app: "rased-frontend",
     git_sha: process.env.GIT_SHA ?? process.env.NEXT_PUBLIC_RASED_BUILD_SHA ?? "dev",
     image_tag: process.env.RASED_IMAGE_TAG ?? process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ?? "local",
+    base_path: process.env.RASED_BASE_PATH ?? process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "",
     build_date: process.env.BUILD_DATE ?? "unknown",
     served_at: new Date().toISOString(),
   };

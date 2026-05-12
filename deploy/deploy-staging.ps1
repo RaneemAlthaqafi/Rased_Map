@@ -56,11 +56,11 @@ Assert-LastExit "docker compose run data-permissions"
 docker compose --project-name rased-staging -f $composeFile up -d --remove-orphans
 Assert-LastExit "docker compose up rased-staging"
 
-$version = Wait-JsonEndpoint "http://127.0.0.1:$FrontendPort/api/build-version"
+$version = Wait-JsonEndpoint "http://127.0.0.1:$FrontendPort/staging/api/build-version"
 $version | ConvertTo-Json -Depth 5 | Write-Host
 
 if (-not $AllowMetadataMismatch -and $version.image_tag -and $version.image_tag -ne $ImageTag) {
     throw "Started image reports tag '$($version.image_tag)', expected '$ImageTag'."
 }
 
-Write-Host "Staging is ready at http://127.0.0.1:$FrontendPort/"
+Write-Host "Staging is ready at http://127.0.0.1:$FrontendPort/staging/rased"

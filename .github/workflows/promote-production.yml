@@ -47,6 +47,12 @@ jobs:
             -t "${IMAGE_NAMESPACE}/rased-frontend:production" \
             "${IMAGE_NAMESPACE}/rased-frontend:${{ inputs.image_tag }}"
 
+      - name: Promote edge image
+        run: |
+          docker buildx imagetools create \
+            -t "${IMAGE_NAMESPACE}/rased-edge:production" \
+            "${IMAGE_NAMESPACE}/rased-edge:${{ inputs.image_tag }}"
+
       - name: Summary
         run: |
           echo "Promoted ${{ inputs.image_tag }} to production"

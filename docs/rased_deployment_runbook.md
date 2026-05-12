@@ -11,19 +11,20 @@ to pull approved images.
 2. `Build Images` validates backend/frontend, builds Docker images, and pushes:
    - `raneemalan/rased-backend:sha-<commit12>`
    - `raneemalan/rased-frontend:sha-<commit12>`
-   - `main` and `latest` convenience tags
-3. The government machine can keep the current development stack on:
-   - `http://<server-ip>:8080/rased`
-   - backend API on `http://<server-ip>:3000/api/health`
-4. The machine can also poll the Docker registry `staging` tag and update:
-   - `http://<server-ip>:18080/`
+   - `raneemalan/rased-frontend:sha-<commit12>-staging`
+   - `raneemalan/rased-edge:sha-<commit12>`
+   - `production`, `staging`, `main`, and `latest` convenience tags
+3. The locked-down host exposes one external port, `8080`, through the edge
+   proxy:
+   - Production: `http://<server-ip>:8080/rased`
+   - Staging: `http://<server-ip>:8080/staging/rased`
+4. Staging and production are separate backend/frontend stacks with separate
+   Docker volumes:
+   - `rased-prod-data`
+   - `rased-staging-data`
 5. After validation, run `Promote Production` manually in GitHub with the same
    `sha-<commit12>` image tag. This only retags the already-tested images as
    `production`.
-6. The production machine polls the Docker registry `production` tag and
-   updates production using blue-green slots behind Caddy on:
-   - `http://<server-ip>/`
-   - or an internal DNS name such as `http://rased/`
 
 ## Required GitHub configuration
 
@@ -35,11 +36,7 @@ Repository secrets:
 Repository variables:
 
 - `DOCKERHUB_NAMESPACE`: default `raneemalan`
-- `RASED_SITE_ADDRESS`: default `:80`
-- `RASED_HTTP_PORT`: default `80`
-- `RASED_HTTPS_PORT`: default `443`
-- `RASED_STAGING_FRONTEND_PORT`: default `18080`
-- `RASED_STAGING_BACKEND_PORT`: default `13000`
+- `RASED_GATEWAY_PORT`: default `8080`
 
 GitHub environments:
 
@@ -58,36 +55,37 @@ docker login
 
 ## First-time production host setup
 
-From an elevated PowerShell session:
+The current locked-down host already allows inbound `8080`. Do not use
+`docker compose down -v`; volumes hold the uploaded Rased data.
+
+If replacing the old single-environment stack, stop only the old containers:
 
 ```powershell
-cd C:\Rased
-docker network create rased-edge
-.\deploy\install-polling-tasks.ps1 -ImageNamespace raneemalan
+docker stop rased-frontend rased-backend 2>$null
+docker rm rased-frontend rased-backend rased-data-permissions 2>$null
 ```
 
-Open Windows Firewall for the production link:
+Copy the current data volume into the new isolated production and staging
+volumes once:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Rased Production HTTP" -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow
-New-NetFirewallRule -DisplayName "Rased Staging HTTP" -Direction Inbound -Protocol TCP -LocalPort 18080 -Action Allow
+docker volume create rased-prod-data
+docker volume create rased-staging-data
+docker run --rm --entrypoint /bin/sh -u 0 `
+  -v rased_rased-data:/source:ro `
+  -v rased-prod-data:/prod `
+  -v rased-staging-data:/staging `
+  raneemalan/rased-backend:latest `
+  -lc "cp -an /source/. /prod/ && cp -an /source/. /staging/ && chown -R 10001:10001 /prod /staging && chmod -R u+rwX,g+rwX /prod /staging"
 ```
-
-If port `80` is blocked by policy, set repository variable `RASED_HTTP_PORT` to
-an approved port and use that port in the link.
 
 ## Manual commands
 
-Deploy staging:
+Run the one-port production/staging gateway:
 
 ```powershell
-.\deploy\deploy-staging.ps1 -ImageTag staging -ImageNamespace raneemalan -AllowMetadataMismatch
-```
-
-Update the current development stack on ports `8080` and `3000`:
-
-```powershell
-.\deploy\update-development.ps1 -ImageTag latest -ImageNamespace raneemalan
+docker compose -f .\deploy\compose.gateway.yml pull
+docker compose -f .\deploy\compose.gateway.yml up -d --remove-orphans
 ```
 
 Each deployment stack includes a one-shot `data-permissions` service. It runs as
@@ -95,30 +93,16 @@ root before the backend starts, fixes `/app/data` ownership to the backend app
 user, and prevents old Docker volumes from causing upload `PermissionError`
 failures after image updates.
 
-Deploy production with blue-green:
+Refresh the gateway after GitHub Actions publishes new images:
 
 ```powershell
-.\deploy\deploy-slot.ps1 -ImageTag production -ImageNamespace raneemalan -AllowMetadataMismatch
-```
-
-Run the registry poller once:
-
-```powershell
-.\deploy\poll-registry-and-deploy.ps1 -Channel latest -Mode development -ImageNamespace raneemalan
-.\deploy\poll-registry-and-deploy.ps1 -Channel staging -Mode staging -ImageNamespace raneemalan
-.\deploy\poll-registry-and-deploy.ps1 -Channel production -Mode production -ImageNamespace raneemalan
-```
-
-Switch back to the other already-running slot:
-
-```powershell
-.\deploy\switch-slot.ps1 -Slot blue
-.\deploy\switch-slot.ps1 -Slot green
+docker compose -f .\deploy\compose.gateway.yml pull
+docker compose -f .\deploy\compose.gateway.yml up -d --force-recreate --remove-orphans
 ```
 
 Check the exact build served to users:
 
 ```powershell
-Invoke-WebRequest http://127.0.0.1/api/build-version -UseBasicParsing | Select-Object StatusCode,Content
-Invoke-WebRequest http://127.0.0.1:18080/api/build-version -UseBasicParsing | Select-Object StatusCode,Content
+Invoke-WebRequest http://127.0.0.1:8080/api/build-version -UseBasicParsing | Select-Object StatusCode,Content
+Invoke-WebRequest http://127.0.0.1:8080/staging/api/build-version -UseBasicParsing | Select-Object StatusCode,Content
 ```

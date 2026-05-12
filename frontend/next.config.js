@@ -1,14 +1,26 @@
 /** @type {import('next').NextConfig} */
 const buildSha = process.env.GIT_SHA || process.env.NEXT_PUBLIC_RASED_BUILD_SHA || "dev";
 const imageTag = process.env.RASED_IMAGE_TAG || process.env.NEXT_PUBLIC_RASED_IMAGE_TAG || buildSha;
+const basePath = normalizeBasePath(
+  process.env.RASED_BASE_PATH || process.env.NEXT_PUBLIC_RASED_BASE_PATH || "",
+);
+
+function normalizeBasePath(value) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed || trimmed === "/") return "";
+  const withLeadingSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return withLeadingSlash.replace(/\/+$/, "");
+}
 
 const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
+  ...(basePath ? { basePath } : {}),
   generateBuildId: async () => buildSha,
   env: {
     NEXT_PUBLIC_RASED_BUILD_SHA: buildSha,
     NEXT_PUBLIC_RASED_IMAGE_TAG: imageTag,
+    NEXT_PUBLIC_RASED_BASE_PATH: basePath,
   },
   // Browser clients use one public edge URL. The API stays private inside
   // Docker and is reached through this rewrite.

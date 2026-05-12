@@ -39,6 +39,7 @@ export default function AdminPage() {
     process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ??
     process.env.NEXT_PUBLIC_RASED_BUILD_SHA ??
     "dev";
+  const basePath = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthErr, setHealthErr] = useState<string | null>(null);
@@ -678,7 +679,7 @@ export default function AdminPage() {
               className="rased-admin-diag-link"
               onClick={() => {
                 if (typeof window === "undefined") return;
-                const url = `${window.location.protocol}//${window.location.hostname}:3001/api/debug/data-quality`;
+                const url = `${window.location.origin}${basePath}/api/debug/data-quality`;
                 window.open(url, "_blank", "noopener,noreferrer");
               }}
             >
