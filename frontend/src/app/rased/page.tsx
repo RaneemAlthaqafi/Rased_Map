@@ -8,6 +8,7 @@ import { OperationalPanel } from "@/features/rased/components/OperationalPanel";
 import { DayDetailsPanel } from "@/features/rased/components/DayDetailsPanel";
 import { TimeframeStrip } from "@/features/rased/components/TimeframeStrip";
 import { useRealData } from "@/features/rased/api/useRealData";
+import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
 import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
 import { useI18n } from "@/lib/i18n/context";
 import type {
@@ -23,6 +24,14 @@ function todayKey(): string {
 }
 
 export default function RasedPage() {
+  return (
+    <RasedAuthGate>
+      <RasedPageContent />
+    </RasedAuthGate>
+  );
+}
+
+function RasedPageContent() {
   const { ports, snapshots, buildState } = useRealData();
   const { lang } = useI18n();
 

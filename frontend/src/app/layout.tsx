@@ -7,6 +7,9 @@ export const metadata: Metadata = {
   title: "راصد · معلومات حركة المنافذ",
   description:
     "Rased — live Saudi border-port traffic intelligence, passenger flow, congestion forecasting and operational decision support.",
+  icons: {
+    icon: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2303191d'/%3E%3Cpath d='M32 10 52 46H12L32 10Z' fill='%234fbbbd'/%3E%3Ccircle cx='32' cy='34' r='8' fill='%23fabb33'/%3E%3C/svg%3E",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

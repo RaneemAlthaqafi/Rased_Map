@@ -295,7 +295,7 @@
 .rased-port.is-selected .rased-port-ring { opacity: 1; }
 .rased-port-label {
   position: absolute; top: 50%; margin-top: 12px;
-  font-size: 13.2px; font-weight: 600;
+  font-family: var(--font-somar); font-size: 13.2px; font-weight: 800;
   white-space: nowrap; padding: 2px 7px; border-radius: 4px;
   border: 1px solid;
   pointer-events: none;
@@ -1856,6 +1856,14 @@
 
 /* Dimmed markers when a congestion filter is active */
 .rased-port-wrap.is-dimmed { opacity: 0.24; filter: grayscale(0.4); }
+
+.rased-auth-loading {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background: #03191d;
+  color: #e7edf7;
+}
 
 /* =========================================================================
    Simplified Daily card (single-row Flightradar-style)

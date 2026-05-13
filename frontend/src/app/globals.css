@@ -1,5 +1,6 @@
 @import "leaflet/dist/leaflet.css";
 @import "../features/rased/styles/rased.css";
+@import "../features/rased/styles/login.css";
 
 @font-face {
   font-family: "Somar";

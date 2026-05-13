@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 
 from ..services.excel_parser import detect_schema
 
@@ -23,11 +23,13 @@ from ..models.schemas import (
     ForecastPoint,
     HeatmapPoint,
     HourlyForecastPoint,
+    LoginRequest,
+    LoginResponse,
     PortMeta,
     PortSummary,
     UploadResult,
 )
-from ..services import data_store
+from ..services import auth_store, data_store
 
 router = APIRouter(prefix="/api", tags=["rased"])
 
@@ -116,6 +118,28 @@ def health():
         "events_loaded": data_store.has_events(),
         "events_rows": data_store.get_events_row_count(),
     }
+
+
+# ─── Auth ────────────────────────────────────────────────────────────────
+
+@router.post("/auth/login", response_model=LoginResponse)
+def login(payload: LoginRequest, request: Request):
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    login_ip = forwarded_for.split(",", 1)[0].strip() or (request.client.host if request.client else "")
+    try:
+        token, user = auth_store.authenticate(payload.email, payload.password, login_ip=login_ip)
+    except auth_store.AuthError as exc:
+        status = 400 if "required" in str(exc) else 401
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    return {"token": token, "user": user.to_api()}
+
+
+@router.get("/auth/me")
+def current_user(request: Request):
+    user = getattr(request.state, "current_user", None)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user.to_api()
 
 
 # ─── Upload ────────────────────────────────────────────────────────────────────

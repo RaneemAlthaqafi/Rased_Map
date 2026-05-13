@@ -3,6 +3,7 @@
 import "./admin.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
 import {
   checkHealth,
   uploadExcel,
@@ -35,6 +36,14 @@ function downloadJson(filename: string, payload: unknown) {
 type Status = "idle" | "uploading" | "success" | "error";
 
 export default function AdminPage() {
+  return (
+    <RasedAuthGate>
+      <AdminPageContent />
+    </RasedAuthGate>
+  );
+}
+
+function AdminPageContent() {
   const buildLabel =
     process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ??
     process.env.NEXT_PUBLIC_RASED_BUILD_SHA ??

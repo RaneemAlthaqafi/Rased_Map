@@ -25,6 +25,9 @@ services:
       - PYTHONUNBUFFERED=1
       - RASED_DATA_DIR=/app/data
       - RASED_CORS_ORIGINS=*
+      - RASED_ADMIN_EMAIL=${RASED_ADMIN_EMAIL:-admin@rasid.com}
+      - RASED_ADMIN_PASSWORD=${RASED_ADMIN_PASSWORD:-Admin@123}
+      - RASED_AUTH_SECRET=${RASED_AUTH_SECRET:-rased-local-auth-secret-change-me}
     volumes:
       - rased-data:/app/data
     healthcheck:

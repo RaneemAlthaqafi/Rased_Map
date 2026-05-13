@@ -2,6 +2,7 @@
  * Rased backend API client.
  * Talks to the FastAPI backend for Excel upload, port data, and daily traffic.
  */
+import { clearRasedAuth, rasedAuthHeaders, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 
 /**
  * API base URL.
@@ -154,8 +155,24 @@ export interface HeatmapPoint {
 
 // ── API Functions ────────────────────────────────────────────────────────────
 
+function handleUnauthorized(): void {
+  clearRasedAuth();
+  redirectToRasedLogin();
+}
+
+async function rasedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const authHeaders = rasedAuthHeaders();
+  for (const [key, value] of Object.entries(authHeaders)) {
+    headers.set(key, value);
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401) handleUnauthorized();
+  return res;
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+  const res = await rasedFetch(url);
   if (!res.ok) {
     const body = await res.text().catch(() => res.statusText);
     throw new Error(`API ${res.status}: ${body}`);
@@ -170,7 +187,7 @@ export async function checkHealth(): Promise<HealthStatus> {
 export async function uploadExcel(file: File): Promise<UploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload`, {
     method: "POST",
     body: form,
   });
@@ -259,7 +276,7 @@ export async function fetchHourlyForecast(params: {
 export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/actuals`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/actuals`, {
     method: "POST",
     body: form,
   });
@@ -273,7 +290,7 @@ export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
 export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/aligned`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/aligned`, {
     method: "POST",
     body: form,
   });
@@ -287,7 +304,7 @@ export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
 export async function uploadEvents(file: File): Promise<EventsUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/events`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/events`, {
     method: "POST",
     body: form,
   });

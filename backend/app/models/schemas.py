@@ -149,3 +149,22 @@ class EventsUploadResult(BaseModel):
     rows_parsed: int
     countries_found: list[str]
     date_range: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class AuthUserResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: str
+    last_login_ip: str = ""
+    last_login_at: str | None = None
+
+
+class LoginResponse(BaseModel):
+    token: str
+    user: AuthUserResponse
