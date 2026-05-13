@@ -17,7 +17,7 @@ const RasedLoginHolographicMap = dynamic(
 );
 
 const RASED_EMAIL_DOMAIN = "rasid.com";
-const RASED_LOGO_SRC = `${process.env.NEXT_PUBLIC_RASED_BASE_PATH || ""}/logos/zatca-logo-dark.png`;
+const RASED_LOGO_SRC = `${process.env.NEXT_PUBLIC_RASED_BASE_PATH || ""}/logos/zatca-logo-no-text-dark.png`;
 
 const copy = {
   ar: {
@@ -174,8 +174,8 @@ export default function LoginPage() {
               className="rased-login__brandLogo"
               src={RASED_LOGO_SRC}
               alt={t.brandAlt}
-              width={198}
-              height={60}
+              width={519}
+              height={789}
             />
             <span className="rased-login__brandDivider" aria-hidden="true" />
             <p className="rased-login__brandText">{t.brand}</p>
