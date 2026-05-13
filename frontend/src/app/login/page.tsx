@@ -154,6 +154,21 @@ export default function LoginPage() {
       <div className="rased-login__authLight" aria-hidden="true" />
 
       <section className="rased-login__stage" aria-label="Rased">
+        <div className="rased-login__brandRail">
+          <div className="rased-login__brand" aria-label={t.brand}>
+            <Image
+              className="rased-login__brandLogo"
+              src="/logos/zatca-logo-dark.png"
+              alt={t.brandAlt}
+              width={198}
+              height={60}
+              priority
+            />
+            <span className="rased-login__brandDivider" aria-hidden="true" />
+            <p className="rased-login__brandText">{t.brand}</p>
+          </div>
+        </div>
+
         <aside className="rased-login__mission" aria-label={t.a11yMap}>
           <div className="rased-login__mapCard">
             <RasedLoginHolographicMap ports={PORT_SEEDS} />
@@ -194,19 +209,6 @@ export default function LoginPage() {
             </header>
 
             <div className="rased-login__cardBody">
-              <div className="rased-login__brand" aria-label={t.brand}>
-                <Image
-                  className="rased-login__brandLogo"
-                  src="/logos/zatca-logo-dark.png"
-                  alt={t.brandAlt}
-                  width={198}
-                  height={60}
-                  priority
-                />
-                <span className="rased-login__brandDivider" aria-hidden="true" />
-                <p className="rased-login__brandText">{t.brand}</p>
-              </div>
-
               <h1>{t.title}</h1>
 
               <div className="rased-login__fields">
