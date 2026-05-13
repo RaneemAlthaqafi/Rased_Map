@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import { PORT_SEEDS } from "@/features/rased/data/ports";
 import { loginToRased } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
@@ -18,7 +19,9 @@ const RasedLoginHolographicMap = dynamic(
 
 const copy = {
   ar: {
-    title: "ادخل إلى راصد",
+    title: "حياك الله في منصَّة راصد",
+    brand: "منصة راصد لهيئة الزكاة والضريبة والجمارك",
+    brandAlt: "شعار هيئة الزكاة والضريبة والجمارك",
     email: "البريد الإلكتروني",
     emailPlaceholder: "name@zatca.gov.sa",
     password: "رمز الدخول",
@@ -33,7 +36,9 @@ const copy = {
     a11yMap: "شبكة المنافذ السعودية",
   },
   en: {
-    title: "Enter Rased",
+    title: "Welcome to Rased Platform",
+    brand: "Rased Platform for Zakat, Tax and Customs Authority",
+    brandAlt: "Zakat, Tax and Customs Authority logo",
     email: "Work email",
     emailPlaceholder: "name@zatca.gov.sa",
     password: "Access code",
@@ -189,6 +194,19 @@ export default function LoginPage() {
             </header>
 
             <div className="rased-login__cardBody">
+              <div className="rased-login__brand" aria-label={t.brand}>
+                <Image
+                  className="rased-login__brandLogo"
+                  src="/logos/zatca-logo-dark.png"
+                  alt={t.brandAlt}
+                  width={198}
+                  height={60}
+                  priority
+                />
+                <span className="rased-login__brandDivider" aria-hidden="true" />
+                <p className="rased-login__brandText">{t.brand}</p>
+              </div>
+
               <h1>{t.title}</h1>
 
               <div className="rased-login__fields">
