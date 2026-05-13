@@ -153,6 +153,77 @@ export interface HeatmapPoint {
   intensity: number;
 }
 
+export type QmoApiRiskLevel = "unknown" | "low" | "medium" | "high" | string;
+
+export interface QmoShiftSummary {
+  shiftId: string;
+  shiftName: string;
+  shiftNameEn: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  totalEmployees?: number | null;
+  activeLanes?: number | null;
+  checkpointAllocation?: number | null;
+  xrayAllocation?: number | null;
+  utilizationPercent?: number | null;
+  operationalLoad?: number | null;
+  statusColor: "green" | "amber" | "red" | string;
+}
+
+export interface QmoStagePipelineItem {
+  stageName: string;
+  bottleneckType?: string | null;
+  currentLanes?: number | null;
+  neededLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
+  neededEmployees?: number | null;
+  extraEmployees?: number | null;
+  utilizationPct?: number | null;
+  waitP90Min?: number | null;
+  pctWithWait?: number | null;
+}
+
+export interface QmoRecommendation {
+  title: string;
+  action?: string | null;
+  priority?: string | null;
+  riskLevel: QmoApiRiskLevel;
+  stage?: string | null;
+  laneType?: string | null;
+  direction?: string | null;
+  shift?: string | null;
+  reason?: string | null;
+  impact?: string | null;
+  extraLanes?: number | null;
+  extraEmployees?: number | null;
+}
+
+export interface QmoResourceBoardResponse {
+  portName: string;
+  sourceFreshness: Record<string, string | null>;
+  hasQmoData: boolean;
+  readinessScore?: number | null;
+  riskLevel: QmoApiRiskLevel;
+  peakHour?: number | null;
+  peakLaneType?: string | null;
+  peakDirection?: string | null;
+  bottleneckStage?: string | null;
+  bottleneckType?: string | null;
+  currentLanes?: number | null;
+  neededLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
+  neededEmployees?: number | null;
+  extraEmployees?: number | null;
+  utilizationPct?: number | null;
+  waitP90Min?: number | null;
+  pctWithWait?: number | null;
+  shiftSummary: QmoShiftSummary[];
+  stagePipeline: QmoStagePipelineItem[];
+  topRecommendations: QmoRecommendation[];
+}
+
 // ── API Functions ────────────────────────────────────────────────────────────
 
 function handleUnauthorized(): void {
@@ -240,6 +311,15 @@ export async function fetchForecast(params?: {
   if (params?.date_to) sp.set("date_to", params.date_to);
   const qs = sp.toString();
   return fetchJson<ForecastPoint[]>(`${API_BASE}/api/forecast${qs ? `?${qs}` : ""}`);
+}
+
+export async function fetchQmoResourceBoard(params: {
+  port_cd: number;
+  date?: string;
+}): Promise<QmoResourceBoardResponse> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
+  if (params.date) sp.set("date", params.date);
+  return fetchJson<QmoResourceBoardResponse>(`${API_BASE}/api/qmo/resource-board?${sp.toString()}`);
 }
 
 // Tiny in-flight cache for hourly forecasts. Multiple components (the segment

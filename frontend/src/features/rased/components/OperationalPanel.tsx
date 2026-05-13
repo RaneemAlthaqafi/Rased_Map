@@ -16,7 +16,7 @@ import {
 } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
-import { SegmentCard } from "./SegmentCard";
+import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
@@ -314,43 +314,6 @@ export function OperationalPanel({
         }));
     },
     [forecastRows, prevYearMap],
-  );
-
-  // Convert per-group ForecastPoint rows → ForecastSeriesPoint[] for SegmentCard
-  const groupRowsToSeries = useCallback(
-    (group: number): import("../types").ForecastSeriesPoint[] => {
-      const rows = forecastRows.filter((r) => r.group === group);
-      if (rows.length > 0) {
-        const todayStr = new Date().toISOString().slice(0, 10);
-        return rows.map((r) => ({
-          portCd: String(r.port_cd),
-          date: r.date,
-          predictedVehicles: r.predicted ?? 0,
-          predictedPassengers: r.predicted ?? 0,
-          predictedTrucks: r.predicted ?? 0,
-          congestionEstimate: 50,
-          isToday: r.date === todayStr,
-          isPrediction: r.date >= todayStr,
-          actualVehicles: r.actual !== null ? r.actual : undefined,
-        }));
-      }
-      // No real data — scale simulation series by group-specific factor so each card
-      // shows a distinct plausible value rather than the same total for all groups.
-      const pB = port.passengerBias;
-      const tB = port.truckBias;
-      const factor =
-        group === 1 ? pB * 0.55        // passengers arriving
-        : group === 2 ? pB * 0.45      // passengers departing
-        : group === 3 ? tB * 0.55      // cargo inbound
-        : tB * 0.45;                   // cargo outbound
-      return state.forecast30d.map((s) => ({
-        ...s,
-        predictedVehicles: Math.round(s.predictedVehicles * factor),
-        predictedPassengers: Math.round(s.predictedPassengers * factor),
-        predictedTrucks: Math.round(s.predictedTrucks * factor),
-      }));
-    },
-    [forecastRows, state.forecast30d, port.passengerBias, port.truckBias],
   );
 
   const groupStats = useMemo((): GroupStats => {
@@ -796,29 +759,16 @@ export function OperationalPanel({
               </div>
             </section>
 
-            {/* Per-segment forecast cards — big number + trend + 7-day bars. */}
+            {/* QMO command board: resource readiness, pressure, gaps, and actions. */}
             <section className="rased-sec">
-              <div className="rased-segment-grid">
-                {segments.filter((s) => s.key !== "general").map((s) => {
-                  const metric: "passengers" | "trucks" = s.key.startsWith("truck") ? "trucks" : "passengers";
-                  const grpKey = segmentToGroup(s.key);
-                  const accent = colorForGroup(grpKey);
-                  const series = groupRowsToSeries(grpKey);
-                  return (
-                    <SegmentCard
-                      key={s.key}
-                      series={series}
-                      lang={lang}
-                      metric={metric}
-                      accent={accent}
-                      icon={s.icon}
-                      label={isAr ? s.ar : s.en}
-                      active={segment === s.key}
-                      onClick={() => onSegmentChange(s.key)}
-                    />
-                  );
-                })}
-              </div>
+              <QmoResourceBoard
+                port={port}
+                state={state}
+                forecastRows={forecastRows}
+                selectedDate={selectedDate}
+                lang={lang}
+                onStageSelect={onSegmentChange}
+              />
             </section>
           </>
           );
@@ -916,8 +866,8 @@ export function OperationalPanel({
         {segments.map((s) => {
           const isActive = segment === s.key;
           // Tint the active tab with its direction colour so the active
-          // segment, the chart's predicted line, and the SegmentCard
-          // aggregate (and the day-details summary card) all match.
+          // segment, the chart's predicted line, and the day-details summary
+          // card all match.
           const grp = s.key === "general" ? 0 : segmentToGroup(s.key);
           const tint = grp ? colorForGroup(grp) : undefined;
           return (

@@ -26,11 +26,31 @@ type MarkerEntry = {
   marker: any;
   hoverCleanup?: () => void;
 };
+type MapPaddingOptions = {
+  paddingTopLeft: [number, number];
+  paddingBottomRight: [number, number];
+};
+type NationalFrameMode = "fit" | "fly";
 
 const SA_CENTER: [number, number] = [24.5, 45.5];
-/** Default zoom — wide enough to fit all 11 border ports (Yemen south to
- *  Jordan north) with margin so markers don't hug the viewport edges. */
+/** Fallback only; normal national framing uses live operational port bounds. */
 const SA_ZOOM = 5.2;
+const NATIONAL_BOUNDS_PAD_RATIO = 0.045;
+const MAP_TOP_PADDING = 58;
+const MAP_BOTTOM_PADDING = 92;
+const MAP_DEFAULT_SIDE_PADDING = 54;
+const MAP_CONTROL_SIDE_PADDING = 88;
+const MAP_EDGE_GUTTER = 24;
+const SIDE_PANEL_SELECTOR = ".rased-panel-slot, .rased-day-panel";
+
+function nationalMaxZoomForSize(width: number, height: number): number {
+  const shortSide = Math.min(width, height);
+  if (shortSide >= 1800) return 7.1;
+  if (width >= 3000 && height >= 1200) return 6.95;
+  if (width >= 2400 && height >= 1100) return 6.85;
+  if (width >= 1800 && height >= 900) return 6.7;
+  return 6.45;
+}
 
 const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribution: string }> = {
   dark: {
@@ -363,6 +383,12 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   const labelLayerRef = useRef<any>(null);
   const selectedRef = useRef<string | null>(null);
   const rafRef = useRef<number | null>(null);
+  const invalidateFrameRef = useRef<number | null>(null);
+  const invalidateTimerRefs = useRef<number[]>([]);
+  const nationalFrameRef = useRef<number | null>(null);
+  const nationalFrameTimerRefs = useRef<number[]>([]);
+  const didInitialNationalFrameRef = useRef(false);
+  const selectedFocusTimerRef = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
   const [theme, setTheme] = useState<BasemapTheme>("dark");
   const [currentZoom, setCurrentZoom] = useState(SA_ZOOM);
@@ -442,6 +468,188 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     setHeatCanvasVisible(true);
   }, [setHeatCanvasVisible]);
 
+  const clearInvalidatePasses = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (invalidateFrameRef.current !== null) {
+      window.cancelAnimationFrame(invalidateFrameRef.current);
+      invalidateFrameRef.current = null;
+    }
+    invalidateTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+    invalidateTimerRefs.current = [];
+  }, []);
+
+  const scheduleInvalidate = useCallback((includeSettlingPasses = false) => {
+    if (typeof window === "undefined") return;
+
+    const run = () => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.invalidateSize({ pan: false, debounceMoveend: true });
+      refreshHeatCanvas();
+    };
+
+    if (invalidateFrameRef.current !== null) {
+      window.cancelAnimationFrame(invalidateFrameRef.current);
+    }
+    invalidateFrameRef.current = window.requestAnimationFrame(() => {
+      run();
+      invalidateFrameRef.current = null;
+    });
+
+    invalidateTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+    invalidateTimerRefs.current = includeSettlingPasses
+      ? [140, 340].map((delay) => window.setTimeout(run, delay))
+      : [];
+  }, [refreshHeatCanvas]);
+
+  const measureMapPadding = useCallback((): MapPaddingOptions => {
+    const controlsOnLeft = lang === "ar";
+    let left = controlsOnLeft ? MAP_CONTROL_SIDE_PADDING : MAP_DEFAULT_SIDE_PADDING;
+    let right = controlsOnLeft ? MAP_DEFAULT_SIDE_PADDING : MAP_CONTROL_SIDE_PADDING;
+    let top = MAP_TOP_PADDING;
+    let bottom = MAP_BOTTOM_PADDING;
+
+    const containerEl = containerRef.current;
+    const rootEl = wrapRef.current?.parentElement ?? wrapRef.current;
+    if (!containerEl || !rootEl || typeof window === "undefined") {
+      return {
+        paddingTopLeft: [left, top],
+        paddingBottomRight: [right, bottom],
+      };
+    }
+
+    const mapRect = containerEl.getBoundingClientRect();
+    const maxHorizontalPadding = Math.max(MAP_EDGE_GUTTER, mapRect.width * 0.44);
+    const maxVerticalPadding = Math.max(MAP_EDGE_GUTTER, mapRect.height * 0.42);
+
+    rootEl.querySelectorAll<HTMLElement>(SIDE_PANEL_SELECTOR).forEach((panelEl) => {
+      const style = window.getComputedStyle(panelEl);
+      if (style.display === "none" || style.visibility === "hidden") return;
+
+      const panelRect = panelEl.getBoundingClientRect();
+      const overlapWidth = Math.min(panelRect.right, mapRect.right) - Math.max(panelRect.left, mapRect.left);
+      const overlapHeight = Math.min(panelRect.bottom, mapRect.bottom) - Math.max(panelRect.top, mapRect.top);
+      if (overlapWidth <= 4 || overlapHeight <= 4) return;
+
+      const panelCenterX = panelRect.left + panelRect.width / 2;
+      const mapCenterX = mapRect.left + mapRect.width / 2;
+      if (panelCenterX < mapCenterX) {
+        left = Math.max(left, panelRect.right - mapRect.left + MAP_EDGE_GUTTER);
+      } else {
+        right = Math.max(right, mapRect.right - panelRect.left + MAP_EDGE_GUTTER);
+      }
+
+      if (overlapWidth > mapRect.width * 0.55) {
+        if (panelRect.top <= mapRect.top + MAP_EDGE_GUTTER) {
+          top = Math.max(top, panelRect.bottom - mapRect.top + MAP_EDGE_GUTTER);
+        }
+        if (panelRect.bottom >= mapRect.bottom - MAP_EDGE_GUTTER) {
+          bottom = Math.max(bottom, mapRect.bottom - panelRect.top + MAP_EDGE_GUTTER);
+        }
+      }
+    });
+
+    left = Math.min(left, maxHorizontalPadding);
+    right = Math.min(right, maxHorizontalPadding);
+    top = Math.min(top, maxVerticalPadding);
+    bottom = Math.min(bottom, maxVerticalPadding);
+
+    return {
+      paddingTopLeft: [Math.round(left), Math.round(top)],
+      paddingBottomRight: [Math.round(right), Math.round(bottom)],
+    };
+  }, [lang]);
+
+  const getOperationalPortBounds = useCallback(() => {
+    const L = leafletRef.current;
+    if (!L) return null;
+
+    const points = ports
+      .filter((port) => Number.isFinite(port.latitude) && Number.isFinite(port.longitude))
+      .map((port) => [port.latitude, port.longitude] as [number, number]);
+
+    if (points.length === 0) return null;
+    const bounds = L.latLngBounds(points);
+    return points.length > 1 ? bounds.pad(NATIONAL_BOUNDS_PAD_RATIO) : bounds;
+  }, [ports]);
+
+  const frameNationalView = useCallback((mode: NationalFrameMode = "fit") => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    scheduleInvalidate(mode === "fly");
+    map.stop?.();
+
+    const mapRect = containerRef.current?.getBoundingClientRect();
+    const maxZoom = mapRect ? nationalMaxZoomForSize(mapRect.width, mapRect.height) : 6.7;
+    const bounds = getOperationalPortBounds();
+
+    if (!bounds) {
+      if (mode === "fly") {
+        map.flyTo(SA_CENTER, SA_ZOOM, { duration: 0.5, easeLinearity: 0.35 });
+      } else {
+        map.setView(SA_CENTER, SA_ZOOM);
+      }
+      return;
+    }
+
+    const padding = measureMapPadding();
+    if (mode === "fly" && typeof map.flyToBounds === "function") {
+      map.flyToBounds(bounds, {
+        ...padding,
+        maxZoom,
+        duration: 0.55,
+        easeLinearity: 0.35,
+      });
+      return;
+    }
+
+    map.fitBounds(bounds, {
+      ...padding,
+      maxZoom,
+      animate: false,
+    });
+  }, [getOperationalPortBounds, measureMapPadding, scheduleInvalidate]);
+
+  const clearNationalFramePasses = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (nationalFrameRef.current !== null) {
+      window.cancelAnimationFrame(nationalFrameRef.current);
+      nationalFrameRef.current = null;
+    }
+    nationalFrameTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+    nationalFrameTimerRefs.current = [];
+  }, []);
+
+  const queueNationalFrame = useCallback((mode: NationalFrameMode = "fit", includeSettlingPasses = false) => {
+    if (typeof window === "undefined") {
+      frameNationalView(mode);
+      return;
+    }
+
+    clearNationalFramePasses();
+    nationalFrameRef.current = window.requestAnimationFrame(() => {
+      frameNationalView(mode);
+      nationalFrameRef.current = null;
+    });
+
+    nationalFrameTimerRefs.current = includeSettlingPasses
+      ? (mode === "fly" ? [660] : [180, 420]).map((delay) =>
+          window.setTimeout(() => frameNationalView("fit"), delay)
+        )
+      : [];
+  }, [clearNationalFramePasses, frameNationalView]);
+
+  const keepLatLngVisible = useCallback((latlng: [number, number], animate = false) => {
+    const map = mapRef.current;
+    if (!map || typeof map.panInside !== "function") return;
+    map.panInside(latlng, {
+      ...measureMapPadding(),
+      animate,
+      duration: animate ? 0.24 : undefined,
+    });
+  }, [measureMapPadding]);
+
   useEffect(() => {
     selectedRef.current = selectedPortCd;
   }, [selectedPortCd]);
@@ -463,6 +671,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const map = L.map(containerRef.current, {
       center: SA_CENTER,
       zoom: SA_ZOOM,
+      zoomSnap: 0.1,
+      zoomDelta: 0.5,
       zoomControl: false,
       attributionControl: false,
       preferCanvas: true,
@@ -517,18 +727,24 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       });
     });
 
-    setTimeout(() => map.invalidateSize(), 120);
+    scheduleInvalidate(true);
 
     let ro: ResizeObserver | null = null;
     if (containerRef.current && typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+      ro = new ResizeObserver(() => scheduleInvalidate(false));
       ro.observe(containerRef.current);
     }
 
     return () => {
       ro?.disconnect();
+      clearInvalidatePasses();
+      clearNationalFramePasses();
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (heatVisibilityFrameRef.current) cancelAnimationFrame(heatVisibilityFrameRef.current);
+      if (selectedFocusTimerRef.current !== null) {
+        window.clearTimeout(selectedFocusTimerRef.current);
+        selectedFocusTimerRef.current = null;
+      }
       hideHoverTooltip();
       map.remove();
       mapRef.current = null;
@@ -540,7 +756,88 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       markersRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, detachHeatLayer, refreshHeatCanvas]);
+  }, [ready, detachHeatLayer, refreshHeatCanvas, scheduleInvalidate, clearInvalidatePasses, clearNationalFramePasses]);
+
+  useEffect(() => {
+    if (!ready || didInitialNationalFrameRef.current || ports.length === 0 || !mapRef.current) return;
+    didInitialNationalFrameRef.current = true;
+    queueNationalFrame("fit", true);
+  }, [ready, ports.length, queueNationalFrame]);
+
+  useEffect(() => {
+    if (!ready || !mapRef.current) return;
+    scheduleInvalidate(true);
+  }, [ready, scheduleInvalidate]);
+
+  useEffect(() => {
+    if (!ready || typeof window === "undefined") return;
+    const rootEl = wrapRef.current?.parentElement;
+    if (!rootEl) return;
+
+    let panelResizeObserver: ResizeObserver | null = null;
+    let selectedNudgeTimer: number | null = null;
+
+    const queueSelectedNudge = () => {
+      const selected = selectedRef.current;
+      if (!selected) return;
+      const port = ports.find((p) => p.portCd === selected);
+      if (!port) return;
+
+      if (selectedNudgeTimer !== null) {
+        window.clearTimeout(selectedNudgeTimer);
+      }
+      selectedNudgeTimer = window.setTimeout(() => {
+        keepLatLngVisible([port.latitude, port.longitude], true);
+        selectedNudgeTimer = null;
+      }, 360);
+    };
+
+    const observePanels = () => {
+      panelResizeObserver?.disconnect();
+      panelResizeObserver = null;
+      if (typeof ResizeObserver === "undefined") return;
+
+      panelResizeObserver = new ResizeObserver(() => {
+        scheduleInvalidate(true);
+        queueSelectedNudge();
+      });
+      rootEl.querySelectorAll<HTMLElement>(SIDE_PANEL_SELECTOR).forEach((panelEl) => {
+        panelResizeObserver?.observe(panelEl);
+      });
+    };
+
+    const handlePanelLayoutChange = () => {
+      observePanels();
+      scheduleInvalidate(true);
+      queueSelectedNudge();
+    };
+
+    const mutationObserver = new MutationObserver((mutations) => {
+      const changedPanelishLayout = mutations.some((mutation) => {
+        const target = mutation.target;
+        if (!(target instanceof Element)) return target === rootEl;
+        if (mutation.type === "childList" && target === rootEl) return true;
+        return Boolean(target.closest(SIDE_PANEL_SELECTOR));
+      });
+      if (changedPanelishLayout) handlePanelLayoutChange();
+    });
+
+    mutationObserver.observe(rootEl, {
+      attributes: true,
+      attributeFilter: ["class", "style", "dir"],
+      childList: true,
+      subtree: true,
+    });
+    rootEl.addEventListener("transitionend", handlePanelLayoutChange, true);
+    observePanels();
+
+    return () => {
+      mutationObserver.disconnect();
+      panelResizeObserver?.disconnect();
+      rootEl.removeEventListener("transitionend", handlePanelLayoutChange, true);
+      if (selectedNudgeTimer !== null) window.clearTimeout(selectedNudgeTimer);
+    };
+  }, [ready, ports, keepLatLngVisible, scheduleInvalidate]);
 
   // Swap basemap tiles on theme change — keep everything else alive
   useEffect(() => {
@@ -558,7 +855,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     }).addTo(map);
     tile.bringToBack();
     tileLayerRef.current = tile;
-  }, [theme]);
+    scheduleInvalidate(true);
+  }, [theme, scheduleInvalidate]);
 
   // Country labels — rebuild on lang change so EN/AR text matches the UI.
   useEffect(() => {
@@ -912,22 +1210,39 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const p = ports.find((x) => x.portCd === selectedPortCd);
     if (!p) return;
     detachHeatLayer();
+    scheduleInvalidate(true);
     // Keep the current zoom unless user is way out (<5.8). Never exceed 7.
     const currentZoom = map.getZoom();
     const targetZoom = Math.min(Math.max(currentZoom, 5.8), 7);
-    map.flyTo([p.latitude, p.longitude], targetZoom, {
+    const selectedLatLng: [number, number] = [p.latitude, p.longitude];
+    map.flyTo(selectedLatLng, targetZoom, {
       duration: 0.4,
       easeLinearity: 0.35,
     });
-  }, [selectedPortCd, ports, detachHeatLayer]);
+    if (typeof window !== "undefined") {
+      if (selectedFocusTimerRef.current !== null) {
+        window.clearTimeout(selectedFocusTimerRef.current);
+      }
+      selectedFocusTimerRef.current = window.setTimeout(() => {
+        keepLatLngVisible(selectedLatLng, true);
+        selectedFocusTimerRef.current = null;
+      }, 460);
+    }
+    return () => {
+      if (typeof window !== "undefined" && selectedFocusTimerRef.current !== null) {
+        window.clearTimeout(selectedFocusTimerRef.current);
+        selectedFocusTimerRef.current = null;
+      }
+    };
+  }, [selectedPortCd, ports, detachHeatLayer, keepLatLngVisible, scheduleInvalidate]);
 
   const reset = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
     detachHeatLayer();
     onPortSelect(null);
-    map.flyTo(SA_CENTER, SA_ZOOM, { duration: 0.5 });
-  }, [onPortSelect, detachHeatLayer]);
+    queueNationalFrame("fly", true);
+  }, [onPortSelect, detachHeatLayer, queueNationalFrame]);
 
   // External reset trigger (e.g. from the panel's reset button).
   const initialResetTokenRef = useRef(resetToken);
@@ -937,8 +1252,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const map = mapRef.current;
     if (!map) return;
     detachHeatLayer();
-    map.flyTo(SA_CENTER, SA_ZOOM, { duration: 0.5 });
-  }, [resetToken, detachHeatLayer]);
+    queueNationalFrame("fly", true);
+  }, [resetToken, detachHeatLayer, queueNationalFrame]);
 
   const toggleTheme = useCallback(() => {
     setTheme((t) => {

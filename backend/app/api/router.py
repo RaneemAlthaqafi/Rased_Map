@@ -27,9 +27,10 @@ from ..models.schemas import (
     LoginResponse,
     PortMeta,
     PortSummary,
+    QmoResourceBoardResponse,
     UploadResult,
 )
-from ..services import auth_store, data_store
+from ..services import auth_store, data_store, qmo_store
 
 router = APIRouter(prefix="/api", tags=["rased"])
 
@@ -362,6 +363,17 @@ def events(
     return data_store.get_events_for_port(
         port_cd=port_cd, date=date, date_from=date_from, date_to=date_to
     )
+
+
+# QMO resource-board intelligence.
+
+@router.get("/qmo/resource-board", response_model=QmoResourceBoardResponse)
+def qmo_resource_board(
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """QMO resource-board intelligence for a single port and date."""
+    return qmo_store.get_resource_board(port_cd=port_cd, date=date)
 
 
 # ─── Debug / diagnostic endpoints ─────────────────────────────────────────────

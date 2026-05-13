@@ -9,6 +9,11 @@ from pathlib import Path
 DATA_DIR = Path(os.getenv("RASED_DATA_DIR", str(Path(__file__).resolve().parent.parent / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+# QMO resource-board exports are mounted separately from user uploads.
+# Do not create this directory on startup: missing mounts should degrade to
+# empty QMO responses instead of failing the app boot.
+QMO_DATA_DIR = Path(os.getenv("RASED_QMO_DATA_DIR", "/app/qmo-data"))
+
 # Where the latest uploaded Excel is stored (overwritten on each upload).
 EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"
 

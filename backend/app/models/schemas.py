@@ -4,7 +4,7 @@ Aligned with the Excel structure the forecasting team provides.
 """
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class PortMeta(BaseModel):
@@ -149,6 +149,75 @@ class EventsUploadResult(BaseModel):
     rows_parsed: int
     countries_found: list[str]
     date_range: str
+
+
+class QmoShiftSummary(BaseModel):
+    shiftId: str
+    shiftName: str
+    shiftNameEn: str
+    startTime: str | None = None
+    endTime: str | None = None
+    totalEmployees: int | None = None
+    activeLanes: int | None = None
+    checkpointAllocation: int | None = None
+    xrayAllocation: int | None = None
+    utilizationPercent: float | None = None
+    operationalLoad: float | None = None
+    statusColor: str = "green"
+
+
+class QmoStagePipelineItem(BaseModel):
+    stageName: str
+    bottleneckType: str | None = None
+    currentLanes: int | None = None
+    neededLanes: int | None = None
+    extraLanes: int | None = None
+    currentEmployees: int | None = None
+    neededEmployees: int | None = None
+    extraEmployees: int | None = None
+    utilizationPct: float | None = None
+    waitP90Min: float | None = None
+    pctWithWait: float | None = None
+
+
+class QmoRecommendation(BaseModel):
+    title: str
+    action: str | None = None
+    priority: str | None = None
+    riskLevel: str = "low"
+    stage: str | None = None
+    laneType: str | None = None
+    direction: str | None = None
+    shift: str | None = None
+    reason: str | None = None
+    impact: str | None = None
+    extraLanes: int | None = None
+    extraEmployees: int | None = None
+
+
+class QmoResourceBoardResponse(BaseModel):
+    portName: str
+    sourceFreshness: dict[str, str | None]
+    hasQmoData: bool
+    readinessScore: float | None = None
+    riskLevel: str = "unknown"
+    peakHour: int | None = None
+    peakLaneType: str | None = None
+    peakDirection: str | None = None
+    bottleneckStage: str | None = None
+    bottleneckType: str | None = None
+    currentLanes: int | None = None
+    neededLanes: int | None = None
+    extraLanes: int | None = None
+    currentEmployees: int | None = None
+    neededEmployees: int | None = None
+    extraEmployees: int | None = None
+    utilizationPct: float | None = None
+    waitP90Min: float | None = None
+    pctWithWait: float | None = None
+    shiftSummary: list[QmoShiftSummary] = Field(default_factory=list)
+    stagePipeline: list[QmoStagePipelineItem] = Field(default_factory=list)
+    topRecommendations: list[QmoRecommendation] = Field(default_factory=list)
 
 
 class LoginRequest(BaseModel):

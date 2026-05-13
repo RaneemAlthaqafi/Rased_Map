@@ -1,0 +1,1075 @@
+"""
+QMO resource-board store backed by exported CSV files.
+
+The QMO adapter is intentionally dependency-free and defensive: missing
+directories, missing files, unknown columns, and unmapped port names all return
+an empty-but-valid board instead of failing the API request.
+"""
+from __future__ import annotations
+
+import csv
+import math
+import os
+import re
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Iterable
+
+from ..config import QMO_DATA_DIR
+
+QMO_FILES: dict[str, str] = {
+    "lanes": "out_lanes.csv",
+    "shifts": "out_shift_summary.csv",
+    "daily": "out_daily_metrics.csv",
+    "recommendations": "recommendations.csv",
+    "wait": "recommend_wait_summary.csv",
+}
+
+PORT_CODE_KEYS = ("PORT_CD", "PORT_CODE", "PORTCODE", "PORT_ID", "PORTID")
+PORT_NAME_KEYS = (
+    "PORT_NAME",
+    "PORT_NAME_EN",
+    "PORT_EN",
+    "PORT_NAME_AR",
+    "PORT_NM",
+    "PORTNAME",
+    "LAND_PORT",
+)
+DATE_KEYS = (
+    "DATE",
+    "DDATE",
+    "DAY",
+    "METRIC_DATE",
+    "OP_DATE",
+    "OPERATION_DATE",
+    "BUSINESS_DATE",
+    "SERVICE_DATE",
+    "SHIFT_DATE",
+    "RUN_DATE",
+)
+HOUR_KEYS = ("PEAK_HOUR", "HOUR", "HHOUR", "PEAK_HHOUR", "START_HOUR")
+READINESS_KEYS = (
+    "READINESS_SCORE",
+    "RESOURCE_READINESS_SCORE",
+    "READINESS",
+    "READY_SCORE",
+    "SCORE",
+)
+RISK_KEYS = ("RISK_LEVEL", "RISK", "SEVERITY", "STATUS", "RAG", "STATUS_COLOR")
+LANE_TYPE_KEYS = (
+    "PEAK_LANE_TYPE",
+    "LANE_TYPE",
+    "LANE_CATEGORY",
+    "LANE_CLASS",
+    "TYPE",
+    "SEGMENT",
+)
+DIRECTION_KEYS = ("PEAK_DIRECTION", "DIRECTION", "DIR", "FLOW", "IN_OUT")
+STAGE_KEYS = (
+    "BOTTLENECK_STAGE",
+    "STAGE",
+    "STAGE_NAME",
+    "PROCESS_STAGE",
+    "QUEUE_STAGE",
+)
+BOTTLENECK_TYPE_KEYS = (
+    "BOTTLENECK_TYPE",
+    "BOTTLENECK",
+    "LIMITING_FACTOR",
+    "CONSTRAINT_TYPE",
+    "RESOURCE_TYPE",
+)
+CURRENT_LANES_KEYS = (
+    "CURRENT_LANES",
+    "CURRENT_LANES_TOTAL",
+    "OPEN_LANES",
+    "ACTIVE_LANES",
+    "LANES_CURRENT",
+    "LANES_OPEN",
+    "LANE_COUNT",
+    "CURRENT_LANE_COUNT",
+)
+NEEDED_LANES_KEYS = (
+    "NEEDED_LANES",
+    "NEEDED_LANES_TOTAL",
+    "REQUIRED_LANES",
+    "TARGET_LANES",
+    "LANES_NEEDED",
+    "RECOMMENDED_LANES",
+)
+EXTRA_LANES_KEYS = (
+    "EXTRA_LANES",
+    "ADDITIONAL_LANES",
+    "LANES_EXTRA",
+    "LANE_GAP",
+    "LANES_GAP",
+)
+CURRENT_EMPLOYEE_KEYS = (
+    "CURRENT_EMPLOYEES",
+    "CURRENT_STAFF",
+    "STAFF_CURRENT",
+    "EMPLOYEES",
+    "TOTAL_EMPLOYEES",
+    "STAFF_COUNT",
+    "HEADCOUNT",
+    "CURRENT_EMPLOYEE_COUNT",
+)
+NEEDED_EMPLOYEE_KEYS = (
+    "NEEDED_EMPLOYEES",
+    "REQUIRED_EMPLOYEES",
+    "NEEDED_STAFF",
+    "REQUIRED_STAFF",
+    "TARGET_EMPLOYEES",
+    "STAFF_NEEDED",
+)
+EXTRA_EMPLOYEE_KEYS = (
+    "EXTRA_EMPLOYEES",
+    "ADDITIONAL_EMPLOYEES",
+    "EXTRA_STAFF",
+    "STAFF_EXTRA",
+    "STAFF_GAP",
+    "EMPLOYEE_GAP",
+)
+UTILIZATION_KEYS = (
+    "UTILIZATION_PCT",
+    "UTILIZATION_PERCENT",
+    "UTIL_PCT",
+    "UTILIZATION",
+    "OCCUPANCY_PCT",
+    "LOAD_PCT",
+    "LOAD",
+    "OPERATIONAL_LOAD",
+)
+WAIT_P90_KEYS = (
+    "WAIT_P90_MIN",
+    "P90_WAIT_MIN",
+    "WAIT_P90",
+    "P90_WAIT",
+    "P90_WAIT_MINS",
+    "WAIT_TIME_P90",
+    "WAIT_MIN_P90",
+)
+PCT_WITH_WAIT_KEYS = (
+    "PCT_WITH_WAIT",
+    "PERCENT_WITH_WAIT",
+    "WAIT_PCT",
+    "WITH_WAIT_PCT",
+    "WAIT_SHARE",
+    "QUEUE_PCT",
+)
+DEMAND_KEYS = (
+    "DEMAND",
+    "VOLUME",
+    "VEHICLES",
+    "FORECAST_VOLUME",
+    "FORECAST_LOAD",
+    "ARRIVALS",
+    "COUNT",
+)
+CAPACITY_KEYS = (
+    "CAPACITY",
+    "LANE_CAPACITY",
+    "HOURLY_CAPACITY",
+    "MAX_CAPACITY",
+    "THROUGHPUT",
+)
+CAPACITY_PER_LANE_KEYS = ("CAPACITY_PER_LANE", "LANE_THROUGHPUT", "SERVICE_RATE")
+SHIFT_ID_KEYS = ("SHIFT_ID", "SHIFT", "SHIFT_NO", "SHIFT_NUMBER")
+SHIFT_NAME_KEYS = ("SHIFT_NAME", "SHIFT_LABEL", "SHIFT")
+SHIFT_NAME_EN_KEYS = ("SHIFT_NAME_EN", "SHIFT_LABEL_EN", "SHIFT_EN")
+SHIFT_START_KEYS = ("START_TIME", "SHIFT_START", "START")
+SHIFT_END_KEYS = ("END_TIME", "SHIFT_END", "END")
+CHECKPOINT_KEYS = (
+    "CHECKPOINT_ALLOCATION",
+    "CHECKPOINTS",
+    "CHECKPOINT_STAFF",
+    "CP_ALLOCATION",
+)
+XRAY_KEYS = ("XRAY_ALLOCATION", "XRAY", "XRAY_STAFF", "X_RAY", "X_RAY_ALLOCATION")
+RECOMMENDATION_TITLE_KEYS = (
+    "TITLE",
+    "RECOMMENDATION",
+    "RECOMMENDATION_TITLE",
+    "ACTION_TITLE",
+    "MESSAGE",
+)
+RECOMMENDATION_ACTION_KEYS = (
+    "ACTION",
+    "RECOMMENDED_ACTION",
+    "DETAIL",
+    "DESCRIPTION",
+    "RECOMMENDATION_TEXT",
+)
+PRIORITY_KEYS = ("PRIORITY", "URGENCY", "SEVERITY", "RISK_LEVEL", "RISK")
+REASON_KEYS = ("REASON", "WHY", "RATIONALE", "CAUSE")
+IMPACT_KEYS = ("IMPACT", "EXPECTED_IMPACT", "BENEFIT")
+
+_CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_NON_KEY_RE = re.compile(r"[^0-9A-Za-z]+")
+_NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+_ARABIC_DIGITS = str.maketrans(
+    {
+        "٠": "0",
+        "١": "1",
+        "٢": "2",
+        "٣": "3",
+        "٤": "4",
+        "٥": "5",
+        "٦": "6",
+        "٧": "7",
+        "٨": "8",
+        "٩": "9",
+        "٬": ",",
+        "٫": ".",
+    }
+)
+
+
+@dataclass(frozen=True)
+class _CsvCacheEntry:
+    mtime_ns: int
+    size: int
+    rows: tuple[dict[str, str], ...]
+
+
+_cache_lock = threading.Lock()
+_csv_cache: dict[Path, _CsvCacheEntry] = {}
+
+
+def get_resource_board(port_cd: int, date: str) -> dict:
+    """Return the QMO resource board for one port/date.
+
+    The function never raises for missing QMO files. It only uses the five
+    resource-board exports and intentionally avoids vehicle/stage-level detail
+    files unless a future endpoint opts into them.
+    """
+    tables, freshness = _load_tables()
+    daily_rows = _filter_rows(tables.get("daily", []), port_cd, date)
+    lane_rows = _filter_rows(tables.get("lanes", []), port_cd, date)
+    shift_rows = _filter_rows(tables.get("shifts", []), port_cd, date)
+    wait_rows = _filter_rows(tables.get("wait", []), port_cd, date)
+    recommendation_rows = _filter_rows(
+        tables.get("recommendations", []),
+        port_cd,
+        date,
+        keep_undated=True,
+    )
+
+    relevant_rows = daily_rows + lane_rows + shift_rows + wait_rows + recommendation_rows
+    if not relevant_rows:
+        return _empty_board(port_cd=port_cd, freshness=freshness)
+
+    peak_row = _select_peak_row(lane_rows or daily_rows or wait_rows)
+    peak_hour = _first_int(daily_rows, HOUR_KEYS)
+    if peak_hour is None and peak_row is not None:
+        peak_hour = _row_hour(peak_row)
+
+    rows_at_peak = _rows_for_hour(lane_rows, peak_hour) if lane_rows else []
+    capacity_rows = daily_rows or rows_at_peak or lane_rows
+
+    current_lanes = _sum_group_max(capacity_rows, CURRENT_LANES_KEYS)
+    needed_lanes = _sum_group_max(capacity_rows, NEEDED_LANES_KEYS)
+    extra_lanes = _sum_group_max(capacity_rows, EXTRA_LANES_KEYS)
+    current_employees = _sum_group_max(daily_rows, CURRENT_EMPLOYEE_KEYS)
+    needed_employees = _sum_group_max(daily_rows, NEEDED_EMPLOYEE_KEYS)
+    extra_employees = _sum_group_max(daily_rows, EXTRA_EMPLOYEE_KEYS)
+
+    if current_employees is None:
+        current_employees = _sum_shift_employees(shift_rows)
+    if needed_employees is None:
+        needed_employees = _sum_group_max(lane_rows, NEEDED_EMPLOYEE_KEYS)
+    if extra_employees is None:
+        extra_employees = _sum_group_max(lane_rows + recommendation_rows, EXTRA_EMPLOYEE_KEYS)
+
+    current_lanes, needed_lanes, extra_lanes = _fill_gap(
+        current_lanes,
+        needed_lanes,
+        extra_lanes,
+    )
+    current_employees, needed_employees, extra_employees = _fill_gap(
+        current_employees,
+        needed_employees,
+        extra_employees,
+    )
+
+    utilization_pct = _first_number(daily_rows, UTILIZATION_KEYS, percent=True)
+    if utilization_pct is None:
+        utilization_pct = _derive_utilization(capacity_rows or lane_rows, date)
+
+    wait_p90_min = (
+        _max_number(wait_rows, WAIT_P90_KEYS)
+        or _max_number(daily_rows, WAIT_P90_KEYS)
+        or _max_number(lane_rows, WAIT_P90_KEYS)
+    )
+    pct_with_wait = (
+        _max_number(wait_rows, PCT_WITH_WAIT_KEYS, percent=True)
+        or _max_number(daily_rows, PCT_WITH_WAIT_KEYS, percent=True)
+        or _max_number(lane_rows, PCT_WITH_WAIT_KEYS, percent=True)
+    )
+
+    readiness_score = _first_number(daily_rows, READINESS_KEYS, percent=True)
+    if readiness_score is None:
+        readiness_score = _compute_readiness(
+            utilization_pct=utilization_pct,
+            wait_p90_min=wait_p90_min,
+            extra_lanes=extra_lanes,
+            extra_employees=extra_employees,
+        )
+
+    top_recommendations = _build_recommendations(recommendation_rows)
+    explicit_risk = _pick_text(daily_rows + wait_rows, RISK_KEYS)
+    risk_level = _risk_level(
+        explicit_risk,
+        readiness_score=readiness_score,
+        utilization_pct=utilization_pct,
+        wait_p90_min=wait_p90_min,
+        extra_lanes=extra_lanes,
+        extra_employees=extra_employees,
+    )
+    rec_risk = _max_risk([r["riskLevel"] for r in top_recommendations])
+    risk_level = _max_risk([risk_level, rec_risk])
+
+    bottleneck_stage = _pick_text(daily_rows, STAGE_KEYS)
+    bottleneck_type = _pick_text(daily_rows, BOTTLENECK_TYPE_KEYS)
+    peak_lane_type = _pick_text(daily_rows, LANE_TYPE_KEYS)
+    peak_direction = _pick_text(daily_rows, DIRECTION_KEYS)
+    if peak_row is not None:
+        bottleneck_stage = bottleneck_stage or _pick_text([peak_row], STAGE_KEYS)
+        bottleneck_type = bottleneck_type or _pick_text([peak_row], BOTTLENECK_TYPE_KEYS)
+        peak_lane_type = peak_lane_type or _pick_text([peak_row], LANE_TYPE_KEYS)
+        peak_direction = peak_direction or _pick_text([peak_row], DIRECTION_KEYS)
+
+    return {
+        "portName": _port_name(relevant_rows, port_cd),
+        "sourceFreshness": freshness,
+        "hasQmoData": True,
+        "readinessScore": _round(readiness_score),
+        "riskLevel": risk_level,
+        "peakHour": peak_hour,
+        "peakLaneType": _clean_optional_text(peak_lane_type),
+        "peakDirection": _clean_optional_text(peak_direction),
+        "bottleneckStage": _clean_optional_text(bottleneck_stage),
+        "bottleneckType": _clean_optional_text(bottleneck_type),
+        "currentLanes": current_lanes,
+        "neededLanes": needed_lanes,
+        "extraLanes": extra_lanes,
+        "currentEmployees": current_employees,
+        "neededEmployees": needed_employees,
+        "extraEmployees": extra_employees,
+        "utilizationPct": _round(utilization_pct),
+        "waitP90Min": _round(wait_p90_min),
+        "pctWithWait": _round(pct_with_wait),
+        "shiftSummary": _build_shift_summary(shift_rows),
+        "stagePipeline": _build_stage_pipeline(daily_rows, wait_rows, lane_rows),
+        "topRecommendations": top_recommendations,
+    }
+
+
+def clean_outliers(values: Iterable[float | int | None]) -> list[float]:
+    """Remove obvious outliers using IQR, with percentile fallback."""
+    finite = sorted(
+        float(v)
+        for v in values
+        if v is not None and math.isfinite(float(v))
+    )
+    if len(finite) < 4:
+        return finite
+
+    q1 = percentile(finite, 25)
+    q3 = percentile(finite, 75)
+    if q1 is None or q3 is None:
+        return finite
+    iqr = q3 - q1
+    lower = q1 - (1.5 * iqr)
+    upper = q3 + (1.5 * iqr)
+    cleaned = [v for v in finite if lower <= v <= upper]
+    if cleaned:
+        return cleaned
+
+    p5 = percentile(finite, 5)
+    p95 = percentile(finite, 95)
+    if p5 is None or p95 is None:
+        return finite
+    return [v for v in finite if p5 <= v <= p95]
+
+
+def percentile(values: Iterable[float | int], pct: float) -> float | None:
+    vals = sorted(float(v) for v in values if math.isfinite(float(v)))
+    if not vals:
+        return None
+    if len(vals) == 1:
+        return vals[0]
+    pct = min(100.0, max(0.0, float(pct)))
+    pos = (len(vals) - 1) * (pct / 100.0)
+    lo = math.floor(pos)
+    hi = math.ceil(pos)
+    if lo == hi:
+        return vals[int(pos)]
+    return vals[lo] + (vals[hi] - vals[lo]) * (pos - lo)
+
+
+def capacity_baseline(
+    rows: Iterable[dict[str, str]],
+    target_date: str,
+    value_keys: tuple[str, ...] = CAPACITY_KEYS,
+) -> float | None:
+    """Return an outlier-cleaned weekday/weekend baseline for capacity values."""
+    rows_list = list(rows)
+    if not rows_list:
+        return None
+
+    target_weekend = _is_weekend(target_date)
+    bucket_values: list[float] = []
+    fallback_values: list[float] = []
+    for row in rows_list:
+        value = _first_number([row], value_keys)
+        if value is None:
+            continue
+        fallback_values.append(value)
+        row_date = _row_date(row)
+        if row_date is not None and _is_weekend(row_date) == target_weekend:
+            bucket_values.append(value)
+
+    cleaned = clean_outliers(bucket_values or fallback_values)
+    if not cleaned:
+        return None
+    return sum(cleaned) / len(cleaned)
+
+
+def compute_utilization(demand: float | int | None, capacity: float | int | None) -> float | None:
+    if demand is None or capacity is None:
+        return None
+    demand_f = float(demand)
+    capacity_f = float(capacity)
+    if not math.isfinite(demand_f) or not math.isfinite(capacity_f) or capacity_f <= 0:
+        return None
+    return round(max(0.0, demand_f / capacity_f * 100.0), 1)
+
+
+def _load_tables() -> tuple[dict[str, list[dict[str, str]]], dict[str, str | None]]:
+    data_dir = _qmo_data_dir()
+    freshness = _source_freshness(data_dir)
+    if not data_dir.is_dir():
+        return {}, freshness
+    return {
+        key: _read_csv_cached(data_dir / filename)
+        for key, filename in QMO_FILES.items()
+    }, freshness
+
+
+def _qmo_data_dir() -> Path:
+    return Path(os.getenv("RASED_QMO_DATA_DIR", str(QMO_DATA_DIR)))
+
+
+def _source_freshness(data_dir: Path) -> dict[str, str | None]:
+    freshness: dict[str, str | None] = {}
+    for filename in QMO_FILES.values():
+        path = data_dir / filename
+        try:
+            freshness[filename] = datetime.fromtimestamp(path.stat().st_mtime).isoformat(
+                timespec="seconds"
+            )
+        except OSError:
+            freshness[filename] = None
+    return freshness
+
+
+def _read_csv_cached(path: Path) -> list[dict[str, str]]:
+    try:
+        stat = path.stat()
+    except OSError:
+        return []
+
+    with _cache_lock:
+        cached = _csv_cache.get(path)
+        if cached and cached.mtime_ns == stat.st_mtime_ns and cached.size == stat.st_size:
+            return [dict(row) for row in cached.rows]
+
+    rows = _read_csv(path)
+    entry = _CsvCacheEntry(
+        mtime_ns=stat.st_mtime_ns,
+        size=stat.st_size,
+        rows=tuple(rows),
+    )
+    with _cache_lock:
+        _csv_cache[path] = entry
+    return [dict(row) for row in rows]
+
+
+def _read_csv(path: Path) -> list[dict[str, str]]:
+    for encoding in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
+        try:
+            with path.open("r", newline="", encoding=encoding) as f:
+                reader = csv.DictReader(f)
+                if not reader.fieldnames:
+                    return []
+                rows: list[dict[str, str]] = []
+                for raw in reader:
+                    row: dict[str, str] = {}
+                    for key, value in (raw or {}).items():
+                        normalized = _normalize_key(key)
+                        if not normalized:
+                            continue
+                        row[normalized] = _clean_cell(value)
+                    if any(row.values()):
+                        rows.append(row)
+                return rows
+        except UnicodeDecodeError:
+            continue
+        except (csv.Error, OSError):
+            return []
+    return []
+
+
+def _filter_rows(
+    rows: list[dict[str, str]],
+    port_cd: int,
+    target_date: str,
+    *,
+    keep_undated: bool = False,
+) -> list[dict[str, str]]:
+    if not rows:
+        return []
+
+    port_rows = [row for row in rows if _row_port_cd(row) == port_cd]
+    if not port_rows:
+        return []
+
+    has_any_date = any(_row_date(row) is not None for row in port_rows)
+    if not has_any_date:
+        return port_rows if keep_undated else []
+
+    filtered: list[dict[str, str]] = []
+    for row in port_rows:
+        row_date = _row_date(row)
+        if row_date == target_date or (keep_undated and row_date is None):
+            filtered.append(row)
+    return filtered
+
+
+def _normalize_key(key: object) -> str:
+    if key is None:
+        return ""
+    text = str(key).strip().replace("\ufeff", "")
+    text = _CAMEL_RE.sub("_", text)
+    return _NON_KEY_RE.sub("_", text).strip("_").upper()
+
+
+def _clean_cell(value: object) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if text.lower() in {"nan", "none", "null", "nat"}:
+        return ""
+    return text
+
+
+def _clean_optional_text(value: object) -> str | None:
+    text = _normalize_label(_clean_cell(value))
+    return text or None
+
+
+def _normalize_label(value: object) -> str:
+    text = _clean_cell(value)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _to_float(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        num = float(value)
+        return num if math.isfinite(num) else None
+
+    text = _clean_cell(value).translate(_ARABIC_DIGITS)
+    if not text:
+        return None
+    is_negative = text.startswith("(") and text.endswith(")")
+    text = text.strip("()").replace(",", "").replace("%", "")
+    match = _NUMBER_RE.search(text)
+    if not match:
+        return None
+    try:
+        num = float(match.group(0))
+    except ValueError:
+        return None
+    if is_negative:
+        num = -num
+    return num if math.isfinite(num) else None
+
+
+def _to_int(value: object) -> int | None:
+    num = _to_float(value)
+    if num is None:
+        return None
+    return int(round(num))
+
+
+def _to_percent(value: object) -> float | None:
+    num = _to_float(value)
+    if num is None:
+        return None
+    if 0 <= num <= 1:
+        num *= 100
+    return num
+
+
+def _row_port_cd(row: dict[str, str]) -> int | None:
+    for key in PORT_CODE_KEYS:
+        value = _to_int(row.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _parse_date(value: object) -> str | None:
+    text = _clean_cell(value).translate(_ARABIC_DIGITS)
+    if not text:
+        return None
+
+    if re.fullmatch(r"\d{5}(?:\.\d+)?", text):
+        serial = _to_float(text)
+        if serial is not None and serial > 20000:
+            return (datetime(1899, 12, 30) + timedelta(days=int(serial))).date().isoformat()
+
+    iso = text.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(iso).date().isoformat()
+    except ValueError:
+        pass
+
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%m-%d-%Y", "%Y%m%d"):
+        try:
+            return datetime.strptime(text[:10] if fmt != "%Y%m%d" else text[:8], fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+def _row_date(row: dict[str, str]) -> str | None:
+    for key in DATE_KEYS:
+        value = _parse_date(row.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _is_weekend(date_value: str) -> bool:
+    parsed = _parse_date(date_value)
+    if parsed is None:
+        return False
+    return datetime.strptime(parsed, "%Y-%m-%d").weekday() in (4, 5)
+
+
+def _pick_text(rows: list[dict[str, str]], keys: tuple[str, ...]) -> str | None:
+    for row in rows:
+        for key in keys:
+            value = _normalize_label(row.get(key))
+            if value:
+                return value
+    return None
+
+
+def _first_number(
+    rows: list[dict[str, str]],
+    keys: tuple[str, ...],
+    *,
+    percent: bool = False,
+) -> float | None:
+    for row in rows:
+        for key in keys:
+            value = _to_percent(row.get(key)) if percent else _to_float(row.get(key))
+            if value is not None:
+                return value
+    return None
+
+
+def _first_int(rows: list[dict[str, str]], keys: tuple[str, ...]) -> int | None:
+    value = _first_number(rows, keys)
+    return int(round(value)) if value is not None else None
+
+
+def _max_number(
+    rows: list[dict[str, str]],
+    keys: tuple[str, ...],
+    *,
+    percent: bool = False,
+) -> float | None:
+    values: list[float] = []
+    for row in rows:
+        value = _first_number([row], keys, percent=percent)
+        if value is not None:
+            values.append(value)
+    return max(values) if values else None
+
+
+def _round(value: float | int | None, digits: int = 1) -> float | None:
+    if value is None:
+        return None
+    num = float(value)
+    if not math.isfinite(num):
+        return None
+    return round(num, digits)
+
+
+def _row_hour(row: dict[str, str]) -> int | None:
+    hour = _first_int([row], HOUR_KEYS)
+    if hour is None:
+        return None
+    if 0 <= hour <= 23:
+        return hour
+    return None
+
+
+def _rows_for_hour(rows: list[dict[str, str]], hour: int | None) -> list[dict[str, str]]:
+    if hour is None:
+        return rows
+    matched = [row for row in rows if _row_hour(row) == hour]
+    return matched or rows
+
+
+def _select_peak_row(rows: list[dict[str, str]]) -> dict[str, str] | None:
+    if not rows:
+        return None
+    return max(rows, key=_peak_score)
+
+
+def _peak_score(row: dict[str, str]) -> tuple[float, float, float, float]:
+    extra_lanes = _first_number([row], EXTRA_LANES_KEYS) or 0.0
+    util = _row_utilization(row) or 0.0
+    wait = _first_number([row], WAIT_P90_KEYS) or 0.0
+    demand = _first_number([row], DEMAND_KEYS) or 0.0
+    return (extra_lanes, util, wait, demand)
+
+
+def _row_utilization(row: dict[str, str]) -> float | None:
+    explicit = _first_number([row], UTILIZATION_KEYS, percent=True)
+    if explicit is not None:
+        return explicit
+
+    demand = _first_number([row], DEMAND_KEYS)
+    capacity = _first_number([row], CAPACITY_KEYS)
+    if capacity is None:
+        lanes = _first_number([row], CURRENT_LANES_KEYS)
+        per_lane = _first_number([row], CAPACITY_PER_LANE_KEYS)
+        if lanes is not None and per_lane is not None:
+            capacity = lanes * per_lane
+    return compute_utilization(demand, capacity)
+
+
+def _derive_utilization(rows: list[dict[str, str]], target_date: str) -> float | None:
+    values = [_row_utilization(row) for row in rows]
+    cleaned = clean_outliers(values)
+    if cleaned:
+        return max(cleaned)
+
+    demand = capacity_baseline(rows, target_date, DEMAND_KEYS)
+    capacity = capacity_baseline(rows, target_date, CAPACITY_KEYS)
+    return compute_utilization(demand, capacity)
+
+
+def _group_id(row: dict[str, str]) -> tuple[str, ...]:
+    parts = [
+        _pick_text([row], STAGE_KEYS) or "",
+        _pick_text([row], LANE_TYPE_KEYS) or "",
+        _pick_text([row], DIRECTION_KEYS) or "",
+        _pick_text([row], SHIFT_ID_KEYS) or "",
+        str(_row_hour(row) or ""),
+    ]
+    if any(parts):
+        return tuple(parts)
+    return ("__all__",)
+
+
+def _sum_group_max(rows: list[dict[str, str]], keys: tuple[str, ...]) -> int | None:
+    groups: dict[tuple[str, ...], float] = {}
+    for row in rows:
+        value = _first_number([row], keys)
+        if value is None:
+            continue
+        group_id = _group_id(row)
+        groups[group_id] = max(groups.get(group_id, value), value)
+    if not groups:
+        return None
+    return int(round(sum(groups.values())))
+
+
+def _sum_shift_employees(rows: list[dict[str, str]]) -> int | None:
+    total = _sum_group_max(rows, CURRENT_EMPLOYEE_KEYS)
+    if total is not None:
+        return total
+    return _sum_group_max(rows, ("TOTAL_EMPLOYEES", "EMPLOYEES", "STAFF_COUNT"))
+
+
+def _fill_gap(
+    current: int | None,
+    needed: int | None,
+    extra: int | None,
+) -> tuple[int | None, int | None, int | None]:
+    if extra is None and current is not None and needed is not None:
+        extra = max(0, needed - current)
+    if needed is None and current is not None and extra is not None:
+        needed = current + max(0, extra)
+    if current is None and needed is not None and extra is not None:
+        current = max(0, needed - max(0, extra))
+    return current, needed, extra
+
+
+def _compute_readiness(
+    *,
+    utilization_pct: float | None,
+    wait_p90_min: float | None,
+    extra_lanes: int | None,
+    extra_employees: int | None,
+) -> float | None:
+    signals = [utilization_pct, wait_p90_min, extra_lanes, extra_employees]
+    if all(value is None for value in signals):
+        return None
+
+    score = 100.0
+    if utilization_pct is not None:
+        score -= max(0.0, utilization_pct - 70.0) * 0.9
+    if wait_p90_min is not None:
+        score -= min(35.0, wait_p90_min * 0.6)
+    if extra_lanes is not None:
+        score -= max(0, extra_lanes) * 7.0
+    if extra_employees is not None:
+        score -= max(0, extra_employees) * 1.5
+    return max(0.0, min(100.0, score))
+
+
+def _risk_level(
+    text: str | None = None,
+    *,
+    readiness_score: float | None = None,
+    utilization_pct: float | None = None,
+    wait_p90_min: float | None = None,
+    extra_lanes: int | None = None,
+    extra_employees: int | None = None,
+) -> str:
+    normalized = _normalize_label(text).lower().replace("_", " ")
+    high_tokens = {"critical", "severe", "high", "red", "r", "danger"}
+    medium_tokens = {"medium", "moderate", "amber", "yellow", "orange", "m"}
+    low_tokens = {"low", "green", "normal", "ok", "healthy", "l"}
+    if normalized in high_tokens:
+        return "high"
+    if normalized in medium_tokens:
+        return "medium"
+    if normalized in low_tokens:
+        return "low"
+
+    if (
+        (readiness_score is not None and readiness_score < 50)
+        or (utilization_pct is not None and utilization_pct >= 90)
+        or (wait_p90_min is not None and wait_p90_min >= 45)
+        or (extra_lanes is not None and extra_lanes >= 3)
+        or (extra_employees is not None and extra_employees >= 10)
+    ):
+        return "high"
+    if (
+        (readiness_score is not None and readiness_score < 75)
+        or (utilization_pct is not None and utilization_pct >= 75)
+        or (wait_p90_min is not None and wait_p90_min >= 20)
+        or (extra_lanes is not None and extra_lanes > 0)
+        or (extra_employees is not None and extra_employees > 0)
+    ):
+        return "medium"
+    if any(v is not None for v in (readiness_score, utilization_pct, wait_p90_min, extra_lanes, extra_employees)):
+        return "low"
+    return "unknown"
+
+
+def _max_risk(levels: Iterable[str | None]) -> str:
+    order = {"unknown": 0, "low": 1, "medium": 2, "high": 3}
+    best = "unknown"
+    for level in levels:
+        normalized = _risk_level(level) if level else "unknown"
+        if order[normalized] > order[best]:
+            best = normalized
+    return best
+
+
+def _status_color(text: str | None, utilization: float | None, load: float | None) -> str:
+    risk = _risk_level(text, utilization_pct=utilization or load)
+    if risk == "high":
+        return "red"
+    if risk == "medium":
+        return "amber"
+    return "green"
+
+
+def _port_name(rows: list[dict[str, str]], port_cd: int) -> str:
+    return _pick_text(rows, PORT_NAME_KEYS) or str(port_cd)
+
+
+def _empty_board(port_cd: int, freshness: dict[str, str | None]) -> dict:
+    return {
+        "portName": str(port_cd),
+        "sourceFreshness": freshness,
+        "hasQmoData": False,
+        "readinessScore": None,
+        "riskLevel": "unknown",
+        "peakHour": None,
+        "peakLaneType": None,
+        "peakDirection": None,
+        "bottleneckStage": None,
+        "bottleneckType": None,
+        "currentLanes": None,
+        "neededLanes": None,
+        "extraLanes": None,
+        "currentEmployees": None,
+        "neededEmployees": None,
+        "extraEmployees": None,
+        "utilizationPct": None,
+        "waitP90Min": None,
+        "pctWithWait": None,
+        "shiftSummary": [],
+        "stagePipeline": [],
+        "topRecommendations": [],
+    }
+
+
+def _build_shift_summary(rows: list[dict[str, str]]) -> list[dict]:
+    out: list[dict] = []
+    for index, row in enumerate(sorted(rows, key=lambda r: _pick_text([r], SHIFT_START_KEYS) or "")):
+        shift_id = _pick_text([row], SHIFT_ID_KEYS) or f"shift-{index + 1}"
+        name = _pick_text([row], SHIFT_NAME_KEYS) or shift_id
+        name_en = _pick_text([row], SHIFT_NAME_EN_KEYS) or name
+        total_employees = _first_int([row], CURRENT_EMPLOYEE_KEYS)
+        active_lanes = _first_int([row], CURRENT_LANES_KEYS)
+        utilization = _first_number([row], UTILIZATION_KEYS, percent=True)
+        load = _first_number([row], ("OPERATIONAL_LOAD", "LOAD_PCT", "LOAD"), percent=True)
+        out.append(
+            {
+                "shiftId": str(shift_id),
+                "shiftName": name,
+                "shiftNameEn": name_en,
+                "startTime": _pick_text([row], SHIFT_START_KEYS),
+                "endTime": _pick_text([row], SHIFT_END_KEYS),
+                "totalEmployees": total_employees,
+                "activeLanes": active_lanes,
+                "checkpointAllocation": _first_int([row], CHECKPOINT_KEYS),
+                "xrayAllocation": _first_int([row], XRAY_KEYS),
+                "utilizationPercent": _round(utilization),
+                "operationalLoad": _round(load if load is not None else utilization),
+                "statusColor": _status_color(_pick_text([row], RISK_KEYS), utilization, load),
+            }
+        )
+    return out
+
+
+def _build_stage_pipeline(
+    daily_rows: list[dict[str, str]],
+    wait_rows: list[dict[str, str]],
+    lane_rows: list[dict[str, str]],
+) -> list[dict]:
+    grouped: dict[str, list[dict[str, str]]] = {}
+    for row in daily_rows + wait_rows + lane_rows:
+        stage = _pick_text([row], STAGE_KEYS) or "Overall"
+        grouped.setdefault(stage, []).append(row)
+
+    out: list[dict] = []
+    for stage, rows in grouped.items():
+        current_lanes, needed_lanes, extra_lanes = _fill_gap(
+            _sum_group_max(rows, CURRENT_LANES_KEYS),
+            _sum_group_max(rows, NEEDED_LANES_KEYS),
+            _sum_group_max(rows, EXTRA_LANES_KEYS),
+        )
+        current_employees, needed_employees, extra_employees = _fill_gap(
+            _sum_group_max(rows, CURRENT_EMPLOYEE_KEYS),
+            _sum_group_max(rows, NEEDED_EMPLOYEE_KEYS),
+            _sum_group_max(rows, EXTRA_EMPLOYEE_KEYS),
+        )
+        utilization_values = [_row_utilization(row) for row in rows]
+        utilization_values = clean_outliers(utilization_values)
+        out.append(
+            {
+                "stageName": stage,
+                "bottleneckType": _pick_text(rows, BOTTLENECK_TYPE_KEYS),
+                "currentLanes": current_lanes,
+                "neededLanes": needed_lanes,
+                "extraLanes": extra_lanes,
+                "currentEmployees": current_employees,
+                "neededEmployees": needed_employees,
+                "extraEmployees": extra_employees,
+                "utilizationPct": _round(max(utilization_values) if utilization_values else None),
+                "waitP90Min": _round(_max_number(rows, WAIT_P90_KEYS)),
+                "pctWithWait": _round(_max_number(rows, PCT_WITH_WAIT_KEYS, percent=True)),
+            }
+        )
+
+    return sorted(out, key=_stage_sort_key, reverse=True)
+
+
+def _stage_sort_key(item: dict) -> tuple[float, float, float]:
+    return (
+        float(item.get("extraLanes") or 0),
+        float(item.get("utilizationPct") or 0),
+        float(item.get("waitP90Min") or 0),
+    )
+
+
+def _build_recommendations(rows: list[dict[str, str]], limit: int = 5) -> list[dict]:
+    out: list[dict] = []
+    for row in rows:
+        title = _pick_text([row], RECOMMENDATION_TITLE_KEYS)
+        action = _pick_text([row], RECOMMENDATION_ACTION_KEYS)
+        extra_lanes = _first_int([row], EXTRA_LANES_KEYS)
+        extra_employees = _first_int([row], EXTRA_EMPLOYEE_KEYS)
+        if not title and action:
+            title = action
+        if not title and extra_lanes:
+            title = f"Add {extra_lanes} lane{'s' if extra_lanes != 1 else ''}"
+        if not title and extra_employees:
+            title = f"Add {extra_employees} employee{'s' if extra_employees != 1 else ''}"
+        if not title:
+            continue
+
+        priority = _pick_text([row], PRIORITY_KEYS)
+        risk = _risk_level(
+            priority,
+            extra_lanes=extra_lanes,
+            extra_employees=extra_employees,
+            utilization_pct=_first_number([row], UTILIZATION_KEYS, percent=True),
+            wait_p90_min=_first_number([row], WAIT_P90_KEYS),
+        )
+        out.append(
+            {
+                "title": title,
+                "action": action,
+                "priority": priority,
+                "riskLevel": risk,
+                "stage": _pick_text([row], STAGE_KEYS),
+                "laneType": _pick_text([row], LANE_TYPE_KEYS),
+                "direction": _pick_text([row], DIRECTION_KEYS),
+                "shift": _pick_text([row], SHIFT_NAME_KEYS) or _pick_text([row], SHIFT_ID_KEYS),
+                "reason": _pick_text([row], REASON_KEYS),
+                "impact": _pick_text([row], IMPACT_KEYS),
+                "extraLanes": extra_lanes,
+                "extraEmployees": extra_employees,
+            }
+        )
+
+    return sorted(out, key=_recommendation_sort_key, reverse=True)[:limit]
+
+
+def _recommendation_sort_key(item: dict) -> tuple[int, int, int, int]:
+    risk_order = {"unknown": 0, "low": 1, "medium": 2, "high": 3}
+    priority = _normalize_label(item.get("priority")).lower()
+    priority_order = {
+        "low": 1,
+        "medium": 2,
+        "moderate": 2,
+        "amber": 2,
+        "high": 3,
+        "critical": 4,
+        "urgent": 4,
+    }
+    return (
+        risk_order.get(item.get("riskLevel"), 0),
+        priority_order.get(priority, 0),
+        int(item.get("extraLanes") or 0),
+        int(item.get("extraEmployees") or 0),
+    )

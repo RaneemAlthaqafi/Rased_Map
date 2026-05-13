@@ -110,8 +110,13 @@ services:
       RASED_ADMIN_PASSWORD: ${RASED_ADMIN_PASSWORD:-Admin@123}
       RASED_AUTH_SECRET: ${RASED_AUTH_SECRET:-rased-staging-auth-secret-change-me}
       RASED_AUTH_HOURS: ${RASED_AUTH_HOURS:-8}
+      RASED_QMO_DATA_DIR: /app/qmo-data
     volumes:
       - rased-staging-data:/app/data
+      - type: volume
+        source: rased-staging-qmo-data
+        target: /app/qmo-data
+        read_only: true
     expose:
       - "8000"
     healthcheck:
@@ -209,3 +214,6 @@ volumes:
     name: rased-prod-data
   rased-staging-data:
     name: rased-staging-data
+  rased-staging-qmo-data:
+    name: ${RASED_QMO_VOLUME_NAME:-rased-staging-qmo-empty}
+    external: ${RASED_QMO_VOLUME_EXTERNAL:-false}

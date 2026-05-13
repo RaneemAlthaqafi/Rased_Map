@@ -7,6 +7,7 @@ import { RasedMap } from "@/features/rased/components/RasedMap";
 import { OperationalPanel } from "@/features/rased/components/OperationalPanel";
 import { DayDetailsPanel } from "@/features/rased/components/DayDetailsPanel";
 import { TimeframeStrip } from "@/features/rased/components/TimeframeStrip";
+import { RasedOnboarding } from "@/features/rased/components/RasedOnboarding";
 import { useRealData } from "@/features/rased/api/useRealData";
 import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
 import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
@@ -204,6 +205,13 @@ function RasedPageContent() {
         )}
 
         <TimeframeStrip lastUpdatedAt={lastUpdatedAt} />
+        <RasedOnboarding
+          hasSelectedPort={!!selectedPortCd}
+          onOpenSamplePort={() => {
+            const firstPort = selectedPortCd ?? ports[0]?.portCd ?? null;
+            if (firstPort) handleSelect(firstPort);
+          }}
+        />
       </main>
     </div>
   );
