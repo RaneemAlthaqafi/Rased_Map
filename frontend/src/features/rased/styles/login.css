@@ -325,7 +325,7 @@
 /* The header row holds only the language switcher — sits cleanly at the top. */
 .rased-login__cardHeader {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   align-items: center;
   margin-bottom: 6px;
 }
@@ -363,23 +363,21 @@
   pointer-events: none;
 }
 
-/* Gold corner accent — `inset-inline-end` auto-flips to the visual left in RTL.
-   The gradient's bright point is swapped per direction so the glow always sits
-   at the outer corner of the card, not inside it. */
+/* Gold corner accent follows the user's reading side: left in English, right in Arabic. */
 .rased-login__card::after {
   content: "";
   position: absolute;
   inset-block-start: 0;
-  inset-inline-end: 0;
+  inset-inline-start: 0;
   width: 80px;
   height: 80px;
-  background: radial-gradient(circle at 100% 0%, rgba(250, 187, 51, 0.32), transparent 60%);
-  border-start-end-radius: 24px;
+  background: radial-gradient(circle at 0% 0%, rgba(250, 187, 51, 0.32), transparent 60%);
+  border-start-start-radius: 24px;
   pointer-events: none;
 }
 
 .rased-login--ar .rased-login__card::after {
-  background: radial-gradient(circle at 0% 0%, rgba(250, 187, 51, 0.32), transparent 60%);
+  background: radial-gradient(circle at 100% 0%, rgba(250, 187, 51, 0.32), transparent 60%);
 }
 
 .rased-login__cardGlow {
@@ -387,7 +385,7 @@
   width: 240px;
   height: 240px;
   inset-block-start: -100px;
-  inset-inline-end: -80px;
+  inset-inline-start: -80px;
   border-radius: 999px;
   background: radial-gradient(circle, rgba(79, 187, 189, 0.18), transparent 68%);
   pointer-events: none;
