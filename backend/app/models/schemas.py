@@ -56,6 +56,10 @@ class PortSummary(BaseModel):
     total_volume: float
     avg_daily_volume: float
     max_daily_volume: float
+    normal_daily_volume: float | None = None
+    capacity_daily_volume: float | None = None
+    capacity_utilization_pct: float | None = None
+    capacity_baseline_type: str | None = None
     days_count: int
     date_min: str
     date_max: str

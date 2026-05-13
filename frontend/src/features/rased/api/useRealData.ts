@@ -19,7 +19,7 @@ import {
   type PortSummary,
 } from "@/lib/api/rased-api";
 import { PORT_SEEDS, type PortSeed } from "../data/ports";
-import { congestionLevelFromScore, congestionScoreFromDemand, congestionScoresFromDemandSeries } from "../lib/congestion";
+import { congestionLevelFromScore, congestionScoreFromCapacityUtilization, congestionScoreFromDemand } from "../lib/congestion";
 import { snapshotsAll, generateRecentDailyCards, generateForecast30d, generateSnapshot, generateResourceAllocation } from "../sim/simulator";
 import type {
   CongestionLevel,
@@ -36,13 +36,6 @@ function volumeToCongestion(vol: number, avgVol: number, peakVol?: number | null
   const score = congestionScoreFromDemand(vol, avgVol, peakVol);
   const level = congestionLevelFromScore(score);
   return { score, level };
-}
-
-function apiPortTodayDemand(ps: PortSummary): number {
-  const todayPax = ps.today_predicted_passenger ?? ps.passenger_avg_daily ?? 0;
-  const todayCargo = ps.today_predicted_cargo ?? ps.cargo_avg_daily ?? 0;
-  const hasRealSplits = (ps.today_predicted_passenger != null) || (ps.passenger_avg_daily != null);
-  return hasRealSplits ? (todayPax + todayCargo) : ps.avg_daily_volume;
 }
 
 function apiPortToSnapshot(ps: PortSummary, globalAvgVol: number, congestionScoreOverride?: number): PortTrafficSnapshot {
@@ -63,8 +56,10 @@ function apiPortToSnapshot(ps: PortSummary, globalAvgVol: number, congestionScor
   const inboundVehicles = Math.round(totalDaily * 0.48);
   const outboundVehicles = Math.round(totalDaily * 0.52);
 
-  const normalDaily = ps.avg_daily_volume || (totalDaily > 0 ? totalDaily : globalAvgVol);
-  const congestionScore = congestionScoreOverride ?? volumeToCongestion(totalDaily, normalDaily, ps.max_daily_volume).score;
+  const normalDaily = (ps.normal_daily_volume ?? ps.avg_daily_volume) || (totalDaily > 0 ? totalDaily : globalAvgVol);
+  const capacityDaily = ps.capacity_daily_volume ?? ps.max_daily_volume;
+  const capacityScore = congestionScoreFromCapacityUtilization(ps.capacity_utilization_pct);
+  const congestionScore = congestionScoreOverride ?? capacityScore ?? volumeToCongestion(totalDaily, normalDaily, capacityDaily).score;
   const congestionLevel = congestionLevelFromScore(congestionScore);
   const maxVol = Math.max(...PORT_SEEDS.map((p) => p.historicalDailyBaseline), 1);
 
@@ -170,16 +165,8 @@ export function useRealData() {
           const globalAvgVol = deduped.length > 0
             ? deduped.reduce((acc, s) => acc + s.avg_daily_volume, 0) / deduped.length
             : 1;
-          const congestionScores = congestionScoresFromDemandSeries(deduped.map((s) => {
-            const demand = apiPortTodayDemand(s);
-            return {
-              demand,
-              normalDailyDemand: s.avg_daily_volume || (demand > 0 ? demand : globalAvgVol),
-              peakDailyDemand: s.max_daily_volume,
-            };
-          }));
-          const snaps: PortTrafficSnapshot[] = deduped.map((s, index) =>
-            apiPortToSnapshot(s, globalAvgVol, congestionScores[index])
+          const snaps: PortTrafficSnapshot[] = deduped.map((s) =>
+            apiPortToSnapshot(s, globalAvgVol)
           );
           if (!cancelled) setApiSnapshots(snaps);
 

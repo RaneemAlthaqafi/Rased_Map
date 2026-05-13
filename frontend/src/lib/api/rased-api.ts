@@ -52,6 +52,10 @@ export interface PortSummary {
   total_volume: number;
   avg_daily_volume: number;
   max_daily_volume: number;
+  normal_daily_volume?: number | null;
+  capacity_daily_volume?: number | null;
+  capacity_utilization_pct?: number | null;
+  capacity_baseline_type?: "weekday" | "weekend" | string | null;
   days_count: number;
   date_min: string;
   date_max: string;

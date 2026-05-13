@@ -621,9 +621,22 @@ function toStageViews(board: QmoBoardModel): StageView[] {
 }
 
 function shiftLabel(shift: QmoShiftReadiness, index: number, isAr: boolean): string {
-  const short = isAr ? shift.name_ar : shift.name;
-  if (short) return short.replace(/^Shift\s*/i, isAr ? "و" : "S");
-  return isAr ? `و${index + 1}` : `S${index + 1}`;
+  return isAr ? `وردية ${index + 1}` : `Shift ${index + 1}`;
+}
+
+function compactTime(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = value.match(/\d{1,2}:\d{2}/);
+  if (match) return match[0];
+  const hour = value.match(/\d{1,2}/);
+  return hour ? `${hour[0].padStart(2, "0")}:00` : null;
+}
+
+function compactTimeRange(start: string | null | undefined, end: string | null | undefined): string | null {
+  const startTime = compactTime(start);
+  const endTime = compactTime(end);
+  if (!startTime || !endTime) return null;
+  return `${startTime}-${endTime}`;
 }
 
 export function QmoResourceBoard({
@@ -637,6 +650,7 @@ export function QmoResourceBoard({
   const isAr = lang === "ar";
   const [remoteBoard, setRemoteBoard] = useState<QmoBoardModel | null>(null);
   const [mode, setMode] = useState<BoardMode>("loading");
+  const [expanded, setExpanded] = useState(false);
 
   const fallbackBoard = useMemo(() => buildFallbackBoard({
     port,
@@ -687,44 +701,72 @@ export function QmoResourceBoard({
     ? (board.mission_status_ar || board.mission_status)
     : board.mission_status;
   const sourceLabel = mode === "qmo"
-    ? (isAr ? "QMO" : "QMO")
+    ? (isAr ? "بيانات QMO" : "QMO data")
     : mode === "loading"
       ? (isAr ? "تحديث" : "Sync")
-      : (isAr ? "تقديري" : "Fallback");
+      : (isAr ? "تقدير راصد" : "Rased estimate");
+  const boardTitle = isAr ? "تحسين إدارة الطوابير" : "Queue Management Optimization";
+  const primaryAction = actions.find((action) => action.state === "recommended") ?? actions[0];
+  const primaryActionMeta = primaryAction ? actionMeta(primaryAction.key, isAr) : null;
+  const primaryActionLabel = primaryAction
+    ? (isAr ? (primaryAction.label_ar || primaryActionMeta?.label) : (primaryAction.label || primaryActionMeta?.label))
+    : (isAr ? "لا يوجد إجراء عاجل" : "No urgent action");
+  const bottleneckName = isAr ? bottleneck.name_ar : bottleneck.name;
 
   return (
     <section
-      className={`rased-qmo-board ${mode === "fallback" ? "is-fallback" : ""}`}
-      aria-label={isAr ? "لوحة جاهزية الموارد" : "Resource readiness board"}
+      className={`rased-qmo-board ${mode === "fallback" ? "is-fallback" : ""} ${expanded ? "is-expanded" : "is-collapsed"}`}
+      aria-label={boardTitle}
     >
-      <div className="rased-qmo-top">
-        <div className="rased-qmo-meter-card">
-          <div
-            className="rased-qmo-ring"
-            style={{ background: `conic-gradient(${boardColor} ${score * 3.6}deg, rgba(255,255,255,0.08) 0deg)` }}
-          >
-            <div className="rased-qmo-ring-core">
-              <span className="rased-qmo-score">{formatNum(score, lang)}</span>
-              <span className="rased-qmo-score-sub">%</span>
-            </div>
-          </div>
-          <div className="rased-qmo-meter-meta">
-            <div className="rased-qmo-meter-title">
-              {isAr ? "الجاهزية" : "Readiness"}
-              <span className="rased-qmo-source">{sourceLabel}</span>
-            </div>
-            <div className="rased-qmo-status" style={{ color: boardColor }}>
-              <span className="rased-qmo-status-dot" style={{ background: boardColor }} />
-              {statusLabel}
-            </div>
-            <div className="rased-qmo-peak">
-              <MetricIcon kind="peak" />
-              <span>{board.peak_hour}</span>
-              <span>{isAr ? "ذروة" : "Peak"}</span>
-            </div>
+      <button
+        type="button"
+        className="rased-qmo-shell-head"
+        onClick={() => setExpanded((value) => !value)}
+        aria-expanded={expanded}
+      >
+        <span className="rased-qmo-title-block">
+          <span className="rased-qmo-eyebrow">QMO</span>
+          <strong>{boardTitle}</strong>
+          <span>{sourceLabel}</span>
+        </span>
+        <span className="rased-qmo-head-score" style={{ color: boardColor }}>
+          {formatNum(score, lang)}%
+        </span>
+        <span className="rased-qmo-chevron" aria-hidden>
+          {expanded ? "−" : "+"}
+        </span>
+      </button>
+
+      <div className="rased-qmo-summary">
+        <div
+          className="rased-qmo-ring"
+          style={{ background: `conic-gradient(${boardColor} ${score * 3.6}deg, rgba(255,255,255,0.08) 0deg)` }}
+        >
+          <div className="rased-qmo-ring-core">
+            <span className="rased-qmo-score">{formatNum(score, lang)}</span>
+            <span className="rased-qmo-score-sub">%</span>
           </div>
         </div>
+        <div className="rased-qmo-summary-main">
+          <span className="rased-qmo-status" style={{ color: boardColor }}>
+            <span className="rased-qmo-status-dot" style={{ background: boardColor }} />
+            {statusLabel}
+          </span>
+          <strong>{bottleneckName}</strong>
+          <span>{isAr ? "مرحلة الاختناق" : "bottleneck stage"}</span>
+        </div>
+        <div className="rased-qmo-summary-action">
+          <span>{isAr ? "الإجراء التالي" : "next move"}</span>
+          <strong>{primaryActionLabel}</strong>
+          <small>{isAr ? "ذروة" : "Peak"} {board.peak_hour}</small>
+        </div>
+      </div>
 
+      {expanded && <div className="rased-qmo-details">
+      <div className="rased-qmo-section-title">
+        {isAr ? "الفجوة التشغيلية" : "Resource gap"}
+      </div>
+      <div className="rased-qmo-top">
         <div className="rased-qmo-gap-card">
           <div className="rased-qmo-gap-row">
             <div className="rased-qmo-gap-head">
@@ -759,6 +801,9 @@ export function QmoResourceBoard({
         </div>
       </div>
 
+      <div className="rased-qmo-section-title">
+        {isAr ? "ضغط المراحل" : "Stage pressure"}
+      </div>
       <div className="rased-qmo-pipeline" role="list" aria-label={isAr ? "ضغط المراحل" : "Stage pressure"}>
         {stages.map((stage, index) => {
           const stageRisk = riskFromUtilization(stage.utilization);
@@ -790,11 +835,15 @@ export function QmoResourceBoard({
         })}
       </div>
 
+      <div className="rased-qmo-section-title">
+        {isAr ? "جاهزية الورديات" : "Shift readiness"}
+      </div>
       <div className="rased-qmo-shifts" aria-label={isAr ? "جاهزية الورديات" : "Shift readiness"}>
         {board.shifts.slice(0, 3).map((shift, index) => {
           const shiftScore = clamp(round(shift.readiness_score));
           const shiftRisk = shift.risk_level ?? riskFromScore(shiftScore);
           const shiftColor = riskColor(shiftRisk);
+          const shiftTimeRange = compactTimeRange(shift.start_time, shift.end_time);
           return (
             <div key={shift.shift_id || index} className="rased-qmo-shift">
               <div
@@ -806,7 +855,7 @@ export function QmoResourceBoard({
               <div className="rased-qmo-shift-meta">
                 <span className="rased-qmo-shift-name">{shiftLabel(shift, index, isAr)}</span>
                 <span className="rased-qmo-shift-time">
-                  {shift.start_time && shift.end_time ? `${shift.start_time}-${shift.end_time}` : `${formatNum(round(shift.utilization), lang)}%`}
+                  {shiftTimeRange ?? `${formatNum(round(shift.utilization), lang)}%`}
                 </span>
               </div>
               <div className="rased-qmo-shift-mini">
@@ -818,6 +867,9 @@ export function QmoResourceBoard({
         })}
       </div>
 
+      <div className="rased-qmo-section-title">
+        {isAr ? "أولوية الإجراءات" : "Action priority"}
+      </div>
       <div className="rased-qmo-actions" aria-label={isAr ? "أولوية الإجراءات" : "Action priority"}>
         {actions.map((action) => {
           const meta = actionMeta(action.key, isAr);
@@ -836,6 +888,7 @@ export function QmoResourceBoard({
           );
         })}
       </div>
+      </div>}
     </section>
   );
 }

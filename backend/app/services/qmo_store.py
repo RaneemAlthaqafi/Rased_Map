@@ -27,6 +27,20 @@ QMO_FILES: dict[str, str] = {
     "wait": "recommend_wait_summary.csv",
 }
 
+PORT_NAME_ALIASES: dict[int, tuple[str, ...]] = {
+    95: ("Al-Haditha", "Al Haditha", "Haditha"),
+    90: ("Jadidat Arar", "Jadidah Arar", "Arar"),
+    54: ("Al-Durra", "Al Durra", "Durra"),
+    51: ("Halat Ammar", "Halet Ammar", "Hala Ammar"),
+    35: ("Al-Raqi", "Al-Raq'i", "Al Raqi", "Raqi"),
+    44: ("Al-Khafji", "Al Khafji", "Khafji"),
+    83: ("King Fahd Causeway", "King Fahad Causeway", "Causeway"),
+    41: ("Salwa",),
+    31: ("Al-Batha", "Al Batha", "Batha"),
+    48: ("Rub al Khali", "Rub' al Khali", "Empty Quarter"),
+    66: ("Al-Wadiah", "Al Wadiah", "Wadiah"),
+}
+
 PORT_CODE_KEYS = ("PORT_CD", "PORT_CODE", "PORTCODE", "PORT_ID", "PORTID")
 PORT_NAME_KEYS = (
     "PORT_NAME",
@@ -533,7 +547,7 @@ def _filter_rows(
     if not rows:
         return []
 
-    port_rows = [row for row in rows if _row_port_cd(row) == port_cd]
+    port_rows = [row for row in rows if _row_matches_port(row, port_cd)]
     if not port_rows:
         return []
 
@@ -541,10 +555,11 @@ def _filter_rows(
     if not has_any_date:
         return port_rows if keep_undated else []
 
+    selected_date = _nearest_available_date(port_rows, target_date) or target_date
     filtered: list[dict[str, str]] = []
     for row in port_rows:
         row_date = _row_date(row)
-        if row_date == target_date or (keep_undated and row_date is None):
+        if row_date == selected_date or (keep_undated and row_date is None):
             filtered.append(row)
     return filtered
 
@@ -622,6 +637,37 @@ def _row_port_cd(row: dict[str, str]) -> int | None:
         if value is not None:
             return value
     return None
+
+
+def _name_key(value: object) -> str:
+    text = _clean_cell(value)
+    text = re.sub(r"\bAL\b", "", text.upper())
+    return _NON_KEY_RE.sub("", text)
+
+
+def _row_matches_port(row: dict[str, str], port_cd: int) -> bool:
+    explicit_code = _row_port_cd(row)
+    if explicit_code is not None:
+        return explicit_code == port_cd
+
+    row_name = _pick_text([row], PORT_NAME_KEYS)
+    if not row_name:
+        return False
+    row_key = _name_key(row_name)
+    aliases = PORT_NAME_ALIASES.get(port_cd, ())
+    return any(row_key == _name_key(alias) or row_key.endswith(_name_key(alias)) for alias in aliases)
+
+
+def _nearest_available_date(rows: list[dict[str, str]], target_date: str) -> str | None:
+    dates = sorted({date for row in rows if (date := _row_date(row)) is not None})
+    if not dates:
+        return None
+    if target_date in dates:
+        return target_date
+    past_dates = [date for date in dates if date <= target_date]
+    if past_dates:
+        return past_dates[-1]
+    return dates[0]
 
 
 def _parse_date(value: object) -> str | None:

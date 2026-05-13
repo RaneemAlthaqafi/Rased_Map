@@ -32,6 +32,16 @@ export function congestionScoreFromDemand(
   return clampScore(normalScore * 0.75 + peakScore * 0.25);
 }
 
+export function congestionScoreFromCapacityUtilization(utilizationPct: number | null | undefined): number | null {
+  if (utilizationPct == null || !Number.isFinite(utilizationPct)) return null;
+  const utilization = Math.max(0, Number(utilizationPct));
+
+  if (utilization <= 55) return clampScore(utilization * 0.55);
+  if (utilization <= 75) return clampScore(35 + (utilization - 55) * 1.2);
+  if (utilization <= 90) return clampScore(60 + (utilization - 75) * 1.6);
+  return clampScore(85 + (utilization - 90) * 1.5);
+}
+
 export interface CongestionDemandPoint {
   demand: number;
   normalDailyDemand: number;
@@ -40,27 +50,9 @@ export interface CongestionDemandPoint {
 
 export function congestionScoresFromDemandSeries(points: CongestionDemandPoint[]): number[] {
   if (points.length === 0) return [];
-
-  const ownLoadScores = points.map((p) =>
+  return points.map((p) =>
     congestionScoreFromDemand(p.demand, p.normalDailyDemand, p.peakDailyDemand)
   );
-  const demands = points.map((p) => Math.max(0, Number.isFinite(p.demand) ? p.demand : 0));
-  const minDemand = Math.min(...demands);
-  const maxDemand = Math.max(...demands);
-  const spread = maxDemand - minDemand;
-
-  if (spread <= 0) return ownLoadScores;
-
-  return points.map((point, index) => {
-    const relativeDemandScore = ((demands[index] - minDemand) / spread) * 100;
-    const ownLoadScore = ownLoadScores[index];
-
-    // The map-level filter should reflect what is busiest among the ports
-    // currently loaded on the page, while still respecting each port's normal
-    // and peak history. This prevents big ports from being hidden as "low" just
-    // because their own long-run average is also big.
-    return clampScore(relativeDemandScore * 0.8 + ownLoadScore * 0.2);
-  });
 }
 
 export function congestionLevelFromScore(score: number): CongestionLevel {

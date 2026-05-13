@@ -120,6 +120,25 @@ def test_qmo_resource_board_filters_by_port(monkeypatch, tmp_path):
     assert board["riskLevel"] == "high"
 
 
+def test_qmo_resource_board_matches_port_name_and_latest_available_date(monkeypatch, tmp_path):
+    monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
+    _write(
+        tmp_path / "out_daily_metrics.csv",
+        """
+        Port Name,date,READINESS_SCORE,RISK_LEVEL,UTILIZATION_PCT
+        Al Batha,2026-05-12,72,medium,88
+        King Fahd Causeway,2026-05-12,41,high,97
+        """,
+    )
+
+    board = qmo_store.get_resource_board(port_cd=31, date="2026-05-13")
+
+    assert board["hasQmoData"] is True
+    assert board["portName"] == "Al Batha"
+    assert board["readinessScore"] == 72
+    assert board["utilizationPct"] == 88
+
+
 def test_qmo_endpoint_works_with_sample_files(monkeypatch, tmp_path):
     monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
     _write(

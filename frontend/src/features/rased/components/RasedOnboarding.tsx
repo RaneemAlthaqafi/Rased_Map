@@ -270,7 +270,7 @@ function elementRect(node: HTMLElement): Rect {
 }
 
 function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
+  return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
 function prefersReducedMotion(): boolean {
@@ -345,14 +345,19 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
     const target = visibleElement(currentStep.selector);
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
-    const margin = 16;
-    const cardWidth = Math.min(380, viewportW - margin * 2);
-    const cardHeight = cardRef.current?.getBoundingClientRect().height ?? 320;
+    const margin = 18;
+    const bottomReserve = 62;
+    const cardWidth = Math.min(320, viewportW - margin * 2);
+    const measuredHeight = cardRef.current?.getBoundingClientRect().height ?? 280;
+    const availableHeight = Math.max(180, viewportH - margin - bottomReserve);
+    const cardHeight = Math.min(measuredHeight, availableHeight);
+    const maxTop = Math.max(margin, viewportH - cardHeight - bottomReserve);
+    const maxLeft = Math.max(margin, viewportW - cardWidth - margin);
 
     if (!target) {
       setTargetRect(null);
       setCardPosition({
-        top: Math.max(margin, Math.round((viewportH - cardHeight) / 2)),
+        top: clamp(Math.round((viewportH - cardHeight) / 2), margin, maxTop),
         left: Math.max(margin, Math.round((viewportW - cardWidth) / 2)),
         centered: true,
       });
@@ -369,21 +374,35 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
 
     const rectBottom = rect.top + rect.height;
     const rectRight = rect.left + rect.width;
-    const rawTop = rectBottom + margin;
-    const top =
-      rawTop + cardHeight <= viewportH - margin
-        ? rawTop
-        : rect.top - cardHeight - margin >= margin
-          ? rect.top - cardHeight - margin
-          : viewportH - cardHeight - margin;
+    const candidates = [
+      { top: rectBottom + margin, left: isAr ? rectRight - cardWidth : rect.left },
+      { top: rect.top - cardHeight - margin, left: isAr ? rectRight - cardWidth : rect.left },
+      { top: rect.top, left: isAr ? rect.left - cardWidth - margin : rectRight + margin },
+      { top: rect.top, left: isAr ? rectRight + margin : rect.left - cardWidth - margin },
+      { top: margin, left: isAr ? margin : viewportW - cardWidth - margin },
+    ].map((candidate) => ({
+      top: clamp(candidate.top, margin, maxTop),
+      left: clamp(candidate.left, margin, maxLeft),
+    }));
 
-    const preferredLeft = isAr ? rectRight - cardWidth : rect.left;
-    const left = clamp(preferredLeft, margin, viewportW - cardWidth - margin);
+    const overlapScore = (candidate: { top: number; left: number }) => {
+      const overlapX = Math.max(0, Math.min(candidate.left + cardWidth, rectRight) - Math.max(candidate.left, rect.left));
+      const overlapY = Math.max(0, Math.min(candidate.top + cardHeight, rectBottom) - Math.max(candidate.top, rect.top));
+      const targetOverlap = overlapX * overlapY;
+      const edgePenalty =
+        (candidate.top <= margin + 1 ? 800 : 0) +
+        (candidate.top + cardHeight >= viewportH - bottomReserve - 1 ? 900 : 0) +
+        (candidate.left <= margin + 1 || candidate.left + cardWidth >= viewportW - margin - 1 ? 250 : 0);
+      return targetOverlap + edgePenalty;
+    };
+    const best = candidates.reduce((bestCandidate, candidate) =>
+      overlapScore(candidate) < overlapScore(bestCandidate) ? candidate : bestCandidate,
+    candidates[0]);
 
     setTargetRect(padded);
     setCardPosition({
-      top: Math.max(margin, Math.round(top)),
-      left: Math.round(left),
+      top: Math.round(best.top),
+      left: Math.round(best.left),
       centered: false,
     });
   }, [currentStep.selector, isAr, open]);
@@ -441,7 +460,7 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
       "--accent": currentStep.accent,
       top: cardPosition.top,
       left: cardPosition.left,
-      maxWidth: "min(380px, calc(100vw - 32px))",
+      maxWidth: "min(320px, calc(100vw - 36px))",
     } as CSSProperties),
     [cardPosition.left, cardPosition.top, currentStep.accent],
   );
@@ -465,7 +484,10 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
         <div className={styles.layer} dir={isAr ? "rtl" : "ltr"}>
           {targetRect && <div className={styles.spotlight} style={spotlightStyle} aria-hidden="true" />}
           <div
-            ref={dialogRef}
+            ref={(node) => {
+              dialogRef.current = node;
+              cardRef.current = node;
+            }}
             className={`${styles.card} ${cardPosition.centered ? styles.cardCentered : ""}`}
             style={cardStyle}
             role="dialog"
@@ -569,18 +591,6 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
         </div>
       )}
 
-      {!open && completed && (
-        <button
-          type="button"
-          className={styles.replay}
-          onClick={() => launch(0)}
-          aria-label={isAr ? "إعادة جولة راصد" : "Replay Rased tour"}
-          title={isAr ? "إعادة الجولة" : "Replay tour"}
-        >
-          <span className={styles.replayIcon} aria-hidden="true" />
-          <span>{isAr ? "الجولة" : "Tour"}</span>
-        </button>
-      )}
     </>
   );
 }
