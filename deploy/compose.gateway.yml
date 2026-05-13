@@ -109,6 +109,7 @@ services:
       RASED_ADMIN_EMAIL: ${RASED_ADMIN_EMAIL:-admin@rasid.com}
       RASED_ADMIN_PASSWORD: ${RASED_ADMIN_PASSWORD:-Admin@123}
       RASED_AUTH_SECRET: ${RASED_AUTH_SECRET:-rased-staging-auth-secret-change-me}
+      RASED_AUTH_HOURS: ${RASED_AUTH_HOURS:-8}
     volumes:
       - rased-staging-data:/app/data
     expose:

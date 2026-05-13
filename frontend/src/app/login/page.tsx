@@ -4,7 +4,6 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import { PORT_SEEDS } from "@/features/rased/data/ports";
 import { loginToRased } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
@@ -17,13 +16,16 @@ const RasedLoginHolographicMap = dynamic(
   }
 );
 
+const RASED_EMAIL_DOMAIN = "rasid.com";
+const RASED_LOGO_SRC = `${process.env.NEXT_PUBLIC_RASED_BASE_PATH || ""}/logos/zatca-logo-dark.png`;
+
 const copy = {
   ar: {
     title: "حياك الله في منصَّة راصد",
     brand: "منصة راصد لهيئة الزكاة والضريبة والجمارك",
     brandAlt: "شعار هيئة الزكاة والضريبة والجمارك",
     email: "البريد الإلكتروني",
-    emailPlaceholder: "name@zatca.gov.sa",
+    emailPlaceholder: "admin",
     password: "رمز الدخول",
     passwordPlaceholder: "••••••••••",
     cta: "تسجيل",
@@ -40,7 +42,7 @@ const copy = {
     brand: "Rased Platform for Zakat, Tax and Customs Authority",
     brandAlt: "Zakat, Tax and Customs Authority logo",
     email: "Work email",
-    emailPlaceholder: "name@zatca.gov.sa",
+    emailPlaceholder: "admin",
     password: "Access code",
     passwordPlaceholder: "••••••••••",
     cta: "Sign in",
@@ -117,6 +119,13 @@ function ArrowIcon() {
   );
 }
 
+function toRasedEmail(value: string) {
+  const trimmed = value.trim().toLowerCase();
+  const localPart = trimmed.includes("@") ? trimmed.split("@")[0] : trimmed;
+  if (!localPart) return "";
+  return `${localPart}@${RASED_EMAIL_DOMAIN}`;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { lang, setLang } = useI18n();
@@ -135,8 +144,13 @@ export default function LoginPage() {
     setError(null);
     setIsUnlocking(true);
     const form = new FormData(event.currentTarget);
-    const email = String(form.get("email") ?? "");
+    const email = toRasedEmail(String(form.get("email") ?? ""));
     const password = String(form.get("password") ?? "");
+    if (!email) {
+      setError(loginError);
+      setIsUnlocking(false);
+      return;
+    }
     try {
       await loginToRased(email, password);
       window.setTimeout(() => router.push("/rased"), 420);
@@ -156,13 +170,12 @@ export default function LoginPage() {
       <section className="rased-login__stage" aria-label="Rased">
         <div className="rased-login__brandRail">
           <div className="rased-login__brand" aria-label={t.brand}>
-            <Image
+            <img
               className="rased-login__brandLogo"
-              src="/logos/zatca-logo-dark.png"
+              src={RASED_LOGO_SRC}
               alt={t.brandAlt}
               width={198}
               height={60}
-              priority
             />
             <span className="rased-login__brandDivider" aria-hidden="true" />
             <p className="rased-login__brandText">{t.brand}</p>
@@ -214,18 +227,23 @@ export default function LoginPage() {
               <div className="rased-login__fields">
                 <label>
                   <span>{t.email}</span>
-                  <div className="rased-login__fieldShell">
+                  <div className="rased-login__fieldShell rased-login__emailShell">
                     <span className="rased-login__fieldIcon" aria-hidden="true">
                       <MailIcon />
                     </span>
                     <input
-                      type="email"
+                      type="text"
                       name="email"
+                      inputMode="email"
                       autoComplete="email"
                       required
                       placeholder={t.emailPlaceholder}
-                      dir={lang === "ar" ? "rtl" : "ltr"}
+                      defaultValue="admin"
+                      dir="ltr"
                     />
+                    <span className="rased-login__emailDomain" aria-hidden="true">
+                      @{RASED_EMAIL_DOMAIN}
+                    </span>
                   </div>
                 </label>
 
