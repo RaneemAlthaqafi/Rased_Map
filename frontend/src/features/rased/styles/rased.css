@@ -56,7 +56,7 @@
 .rased-header-titles { display: flex; flex-direction: column; gap: 2px; }
 .rased-header-title { font-size: 20px; font-weight: 700; color: #f4f7fd; letter-spacing: 0.2px; }
 .rased-header-subtitle { font-size: 14.5px; color: #d0dae8; }
-.rased-header-nav { flex-shrink: 0; }
+.rased-header-nav { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
 .rased-lang-toggle {
   display: flex; background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 2px;
@@ -67,6 +67,65 @@
   transition: all 0.15s ease;
 }
 .rased-lang-btn.is-active { background: #4fbbbd; color: #04252a; box-shadow: 0 2px 6px rgba(79, 187, 189, 0.35); }
+.rased-logout-btn {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid rgba(232, 74, 65, 0.34);
+  border-radius: 8px;
+  background: rgba(232, 74, 65, 0.08);
+  color: #ffd8d5;
+  font-family: var(--font-somar);
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.rased-logout-btn:hover {
+  background: rgba(232, 74, 65, 0.16);
+  border-color: rgba(232, 74, 65, 0.58);
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(232, 74, 65, 0.16);
+}
+.rased-logout-btn:focus-visible {
+  outline: 2px solid rgba(79, 187, 189, 0.9);
+  outline-offset: 3px;
+}
+.rased-logout-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+@media (max-width: 860px) {
+  .rased-header-inner { padding: 12px 14px; gap: 12px; }
+  .rased-header-nav { gap: 8px; }
+  .rased-logout-btn {
+    width: 36px;
+    padding: 0;
+  }
+  .rased-logout-btn span { display: none; }
+}
+@media (max-width: 640px) {
+  .rased-header-inner { flex-wrap: wrap; }
+  .rased-header-brand { min-width: 0; flex: 1 1 auto; }
+  .rased-header-nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .rased-lang-toggle { flex: 1 1 auto; }
+  .rased-lang-btn { flex: 1 1 0; }
+  .rased-logout-btn { width: 38px; }
+}
 
 /* Two-panel forecast (Actual on top, Predicted below) per group */
 .rased-dual-chart-wrap { display: flex; flex-direction: column; gap: 10px; }
@@ -2023,6 +2082,16 @@
 .rased-shell-light .rased-lang-toggle {
   background: rgba(10, 18, 36, 0.04);
   border-color: rgba(10, 18, 36, 0.08);
+}
+.rased-shell-light .rased-logout-btn {
+  background: rgba(232, 74, 65, 0.08);
+  border-color: rgba(181, 48, 40, 0.24);
+  color: #9c2c25;
+}
+.rased-shell-light .rased-logout-btn:hover {
+  background: rgba(232, 74, 65, 0.14);
+  border-color: rgba(181, 48, 40, 0.42);
+  color: #721f1a;
 }
 
 .rased-shell-light .rased-kpi-bar {
