@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   fetchQmoResourceTable,
   type QmoResourceTableResponse,
@@ -43,6 +43,9 @@ const LABELS = {
     searchPlaceholder: "\u0627\u0628\u062d\u062b \u0639\u0646 \u0625\u062c\u0631\u0627\u0621",
     clear: "\u0645\u0633\u062d",
     noMatches: "\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u062a\u0627\u0626\u062c \u0645\u0637\u0627\u0628\u0642\u0629 \u0644\u0644\u0641\u0644\u0627\u062a\u0631 \u0627\u0644\u062d\u0627\u0644\u064a\u0629",
+    procedures: "\u0625\u062c\u0631\u0627\u0621\u0627\u062a",
+    plan: "\u062e\u0637\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f",
+    stableRows: "\u0645\u0633\u062a\u0642\u0631\u0629",
   },
   en: {
     loading: "Loading resource status...",
@@ -68,6 +71,9 @@ const LABELS = {
     searchPlaceholder: "Search procedure",
     clear: "Clear",
     noMatches: "No results match the current filters",
+    procedures: "Procedures",
+    plan: "Resource plan",
+    stableRows: "Stable",
   },
 } as const;
 
@@ -137,25 +143,6 @@ function normaliseSearch(value: string | null | undefined): string {
   return (value ?? "").toLocaleLowerCase();
 }
 
-function ResourceValue({
-  cell,
-  field,
-  lang,
-}: {
-  cell: QmoResourceShiftCell;
-  field: "recommendedLanes" | "recommendedEmployees";
-  lang: Lang;
-}) {
-  return (
-    <td className={`rased-qmo-number-cell ${cellTone(cell)}`}>
-      <strong>{formatNumber(cell[field], lang)}</strong>
-      {cell.utilizationPct != null ? (
-        <span>{formatNumber(cell.utilizationPct, lang)}%</span>
-      ) : null}
-    </td>
-  );
-}
-
 export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
   const labels = LABELS[lang];
   const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
@@ -223,6 +210,25 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
   }, [directionFilter, pressureFilter, search, shiftFilter, table?.rows]);
   const hasActiveFilters =
     directionFilter !== "all" || shiftFilter !== "all" || pressureFilter !== "all" || search.trim().length > 0;
+  const matrixRows = useMemo(() => (
+    filteredRows.map((row) => {
+      const cells = visibleShifts.map((shift) => (
+        row.shifts.find((item) => item.shiftId === shift.shiftId) ?? {
+          ...shift,
+          recommendedLanes: null,
+          recommendedEmployees: null,
+          utilizationPct: null,
+          status: null,
+        }
+      ));
+      return {
+        row,
+        cells,
+        needsAttention: cells.some(cellNeedsAttention),
+      };
+    })
+  ), [filteredRows, visibleShifts]);
+  const attentionCount = matrixRows.filter((item) => item.needsAttention).length;
 
   if (loading) {
     return <div className="rased-qmo-table-loading">{labels.loading}</div>;
@@ -357,55 +363,68 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
           <strong>{labels.noMatches}</strong>
         </div>
       ) : (
-        <div className="rased-qmo-table-scroll">
-          <table className="rased-qmo-resource-table">
-            <thead>
-              <tr>
-                <th rowSpan={2}>{labels.direction}</th>
-                <th rowSpan={2}>{labels.procedure}</th>
-                {visibleShifts.map((shift) => (
-                  <th key={shift.shiftId} colSpan={2} className="rased-qmo-shift-head">
-                    <span>{shiftLabel(shift, lang)}</span>
-                    <small>{shift.timeRange}</small>
-                  </th>
-                ))}
-              </tr>
-              <tr>
-                {visibleShifts.map((shift) => (
-                  <Fragment key={`${shift.shiftId}-subhead`}>
-                    <th className="rased-qmo-subhead">{labels.lanes}</th>
-                    <th className="rased-qmo-subhead">{labels.employees}</th>
-                  </Fragment>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRows.map((row) => (
-                <tr key={`${row.direction}-${row.procedure}-${row.laneType ?? ""}`}>
-                  <td className="rased-qmo-direction-cell">{directionLabel(row, lang)}</td>
-                  <td className="rased-qmo-procedure-cell">
-                    <strong>{row.procedureAr || row.procedure}</strong>
-                    {row.laneType ? <span>{row.laneType}</span> : null}
-                  </td>
-                  {visibleShifts.map((shift) => {
-                    const cell = row.shifts.find((item) => item.shiftId === shift.shiftId) ?? {
-                      ...shift,
-                      recommendedLanes: null,
-                      recommendedEmployees: null,
-                      utilizationPct: null,
-                      status: null,
-                    };
+        <div className="rased-qmo-matrix-wrap">
+          <div className="rased-qmo-matrix-summary" aria-live="polite">
+            <span>
+              <strong>{formatNumber(matrixRows.length, lang)}</strong>
+              {labels.procedures}
+            </span>
+            <span className={attentionCount > 0 ? "is-attention" : "is-stable"}>
+              <strong>{formatNumber(attentionCount, lang)}</strong>
+              {attentionCount > 0 ? labels.needsAttention : labels.stableRows}
+            </span>
+          </div>
+
+          <div className="rased-qmo-matrix" role="table" aria-label={labels.plan}>
+            <div className="rased-qmo-matrix-head" role="row">
+              <span role="columnheader">{labels.procedure}</span>
+              <span role="columnheader">{labels.plan}</span>
+            </div>
+
+            {matrixRows.map(({ row, cells, needsAttention }) => (
+              <article
+                key={`${row.direction}-${row.procedure}-${row.laneType ?? ""}`}
+                className={`rased-qmo-matrix-row ${needsAttention ? "has-attention" : "is-stable"}`}
+                role="row"
+              >
+                <div className="rased-qmo-row-info" role="cell">
+                  <span className={`rased-qmo-direction-pill is-${directionKind(row) ?? "neutral"}`}>
+                    {directionLabel(row, lang)}
+                  </span>
+                  <strong>{row.procedureAr || row.procedure}</strong>
+                  {row.laneType ? <span>{row.laneType}</span> : null}
+                </div>
+
+                <div className="rased-qmo-shift-card-grid" role="cell">
+                  {cells.map((cell) => {
+                    const tone = cellTone(cell);
+                    const needsAttentionCell = cellNeedsAttention(cell);
                     return (
-                      <Fragment key={`${row.direction}-${row.procedure}-${shift.shiftId}`}>
-                        <ResourceValue cell={cell} field="recommendedLanes" lang={lang} />
-                        <ResourceValue cell={cell} field="recommendedEmployees" lang={lang} />
-                      </Fragment>
+                      <div
+                        key={`${row.direction}-${row.procedure}-${cell.shiftId}`}
+                        className={`rased-qmo-shift-card ${tone}`}
+                      >
+                        <div className="rased-qmo-shift-card-head">
+                          <span>{shiftLabel(cell, lang)}</span>
+                          <em>{needsAttentionCell ? labels.needsAttention : labels.ok}</em>
+                        </div>
+                        <div className="rased-qmo-resource-pair">
+                          <span>
+                            <small>{labels.lanes}</small>
+                            <strong>{formatNumber(cell.recommendedLanes, lang)}</strong>
+                          </span>
+                          <span>
+                            <small>{labels.employees}</small>
+                            <strong>{formatNumber(cell.recommendedEmployees, lang)}</strong>
+                          </span>
+                        </div>
+                      </div>
                     );
                   })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       )}
     </div>
