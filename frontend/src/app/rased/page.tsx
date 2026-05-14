@@ -30,14 +30,21 @@ type RasedUiDensity = "standard" | "wide" | "executive";
 function getRasedUiDensity(): RasedUiDensity {
   if (typeof window === "undefined") return "standard";
   const width = window.innerWidth;
-  const height = window.innerHeight;
+  // Browser chrome reduces innerHeight on real Edge/Windows devices. Use the
+  // physical screen height as a floor so a 2560x1440 monitor keeps the approved
+  // enlarged baseline even when the tab bar is visible.
+  const screenHeight = window.screen?.height ?? 0;
+  const height = Math.max(window.innerHeight, screenHeight);
   const area = width * height;
 
-  if (width >= 3300 || height >= 1700 || area >= 4_600_000) {
+  // 2560x1440 is the approved enlarged baseline. Wider screens with the same
+  // height keep that baseline instead of switching into a layout that squeezes
+  // the map. True executive density is reserved for taller 4K-style canvases.
+  if (height >= 1600 && (width >= 3300 || area >= 5_200_000)) {
     return "executive";
   }
 
-  if (width >= 2700 || height >= 1450 || area >= 3_850_000) {
+  if (height >= 1400 && (width >= 2560 || area >= 3_600_000)) {
     return "wide";
   }
 

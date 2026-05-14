@@ -43,10 +43,10 @@ export function QmoResourceDetailsPanel({
         </div>
         <h2 className="rased-day-panel-title">
           <span className="rased-day-panel-day">
-            {isAr ? "\u062a\u0648\u0632\u064a\u0639 \u0627\u0644\u0645\u0633\u0627\u0631\u0627\u062a \u0648\u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646" : "Lane and staff allocation"}
+            {isAr ? "\u0627\u0644\u062e\u0637\u0629 \u0627\u0644\u0645\u0642\u062a\u0631\u062d\u0629 \u0644\u0644\u0645\u0633\u0627\u0631\u0627\u062a \u0648\u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646" : "Recommended lanes and staff"}
           </span>
           <span className="rased-day-panel-date">
-            {isAr ? "\u062d\u0633\u0628 \u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629 \u0648\u0627\u0644\u0625\u062c\u0631\u0627\u0621" : "By shift and procedure"}
+            {isAr ? "\u0645\u0639 \u0625\u0628\u0631\u0627\u0632 \u0627\u0644\u0641\u062c\u0648\u0627\u062a \u062d\u0633\u0628 \u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629" : "Gaps highlighted by shift"}
           </span>
         </h2>
         <button

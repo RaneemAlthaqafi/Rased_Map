@@ -369,8 +369,12 @@ def get_resource_table(port_cd: int, date: str) -> dict:
             shifts.append(
                 {
                     **shift,
+                    "currentLanes": _first_int([peak], CURRENT_LANES_KEYS) if peak else None,
                     "recommendedLanes": _first_int([peak], NEEDED_LANES_KEYS) if peak else None,
+                    "extraLanes": _first_int([peak], EXTRA_LANES_KEYS) if peak else None,
+                    "currentEmployees": _first_int([peak], CURRENT_EMPLOYEE_KEYS) if peak else None,
                     "recommendedEmployees": _first_int([peak], NEEDED_EMPLOYEE_KEYS) if peak else None,
+                    "extraEmployees": _first_int([peak], EXTRA_EMPLOYEE_KEYS) if peak else None,
                     "utilizationPct": _round(_row_utilization(peak), 1) if peak else None,
                     "status": _pick_text([peak], RISK_KEYS) if peak else None,
                 }

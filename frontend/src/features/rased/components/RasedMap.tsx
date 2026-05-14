@@ -43,25 +43,37 @@ const MAP_CONTROL_SIDE_PADDING = 88;
 const MAP_EDGE_GUTTER = 24;
 const SIDE_PANEL_SELECTOR = ".rased-panel-slot, .rased-day-panel";
 
+function isWideFrame(width: number, height: number): boolean {
+  return (width >= 2400 && height >= 900) || width * height >= 2_700_000;
+}
+
+function isExecutiveFrame(width: number, height: number): boolean {
+  return height >= 1500 && (width >= 3300 || width * height >= 5_200_000);
+}
+
 function nationalMaxZoomForSize(width: number, height: number): number {
-  const shortSide = Math.min(width, height);
-  if (shortSide >= 1800) return 7.1;
-  if (width >= 3000 && height >= 1200) return 6.95;
-  if (width >= 2400 && height >= 1100) return 6.85;
+  if (isExecutiveFrame(width, height)) return 7.05;
+  if (isWideFrame(width, height)) return 6.95;
   if (width >= 1800 && height >= 900) return 6.7;
   return 6.45;
 }
 
+function nationalMinZoomForSize(width: number, height: number): number {
+  if (isExecutiveFrame(width, height)) return 5.75;
+  if (isWideFrame(width, height)) return 5.58;
+  if (width >= 1800 && height >= 900) return 5.35;
+  return 5.05;
+}
+
 function selectedPortMinZoomForSize(width: number, height: number): number {
-  const area = width * height;
-  if (width >= 3300 || height >= 1700 || area >= 4_600_000) return 6.55;
-  if (width >= 2700 || height >= 1450 || area >= 3_850_000) return 6.4;
+  if (isExecutiveFrame(width, height)) return 6.55;
+  if (isWideFrame(width, height)) return 6.4;
   if (width >= 2100 && height >= 1000) return 6.2;
   return 5.95;
 }
 
 function selectedPortMaxZoomForSize(width: number, height: number): number {
-  if (width >= 2700 || height >= 1450) return 7.35;
+  if (isWideFrame(width, height)) return 7.35;
   if (width >= 2100 && height >= 1000) return 7.15;
   return 7;
 }
@@ -596,6 +608,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
 
     const mapRect = containerRef.current?.getBoundingClientRect();
     const maxZoom = mapRect ? nationalMaxZoomForSize(mapRect.width, mapRect.height) : 6.7;
+    const minVisualZoom = mapRect ? nationalMinZoomForSize(mapRect.width, mapRect.height) : 5.2;
     const bounds = getOperationalPortBounds();
 
     if (!bounds) {
@@ -623,6 +636,22 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       maxZoom,
       animate: false,
     });
+
+    // fitBounds is excellent for keeping all ports visible, but on wide
+    // executive screens it can settle too far out and make the dashboard feel
+    // tiny. Keep a modest visual zoom floor, then pan back toward the port
+    // bounds so the national view stays operational rather than decorative.
+    const currentZoom = map.getZoom();
+    const targetZoom = Math.min(maxZoom, Math.max(currentZoom, minVisualZoom));
+    if (targetZoom > currentZoom + 0.02) {
+      map.setView(bounds.getCenter(), targetZoom, { animate: false });
+      if (typeof map.panInsideBounds === "function") {
+        map.panInsideBounds(bounds, {
+          ...padding,
+          animate: false,
+        });
+      }
+    }
   }, [getOperationalPortBounds, measureMapPadding, scheduleInvalidate]);
 
   const clearNationalFramePasses = useCallback(() => {

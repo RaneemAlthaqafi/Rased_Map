@@ -244,8 +244,12 @@ export interface QmoResourceShiftCell {
   shiftName: string;
   shiftNameEn: string;
   timeRange: string;
+  currentLanes?: number | null;
   recommendedLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
   recommendedEmployees?: number | null;
+  extraEmployees?: number | null;
   utilizationPct?: number | null;
   status?: string | null;
 }

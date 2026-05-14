@@ -237,8 +237,12 @@ class QmoResourceShiftCell(BaseModel):
     shiftName: str
     shiftNameEn: str
     timeRange: str
+    currentLanes: int | None = None
     recommendedLanes: int | None = None
+    extraLanes: int | None = None
+    currentEmployees: int | None = None
     recommendedEmployees: int | None = None
+    extraEmployees: int | None = None
     utilizationPct: float | None = None
     status: str | None = None
 
