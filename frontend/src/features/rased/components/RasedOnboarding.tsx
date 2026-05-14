@@ -27,6 +27,7 @@ type TourStep = {
   objective: Localized;
   targetLabel: Localized;
   action?: "openPort";
+  requiresPort?: boolean;
 };
 
 type Rect = {
@@ -153,49 +154,53 @@ const TOUR_STEPS: TourStep[] = [
       en: "Interactive map",
     },
     action: "openPort",
+    requiresPort: true,
   },
   {
-    id: "qmo",
-    selector: ".rased-qmo-board, .rased-panel, .rased-panel-slot.is-open, .rased-panel-slot",
+    id: "panel-nav",
+    selector: ".rased-panel-tabbar, .rased-panel",
     accent: "#34B27C",
     title: {
-      ar: "لوحة موارد QMO",
-      en: "QMO resource board",
+      ar: "التنقل داخل لوحة المنفذ",
+      en: "Port panel navigation",
     },
     body: {
-      ar: "بعد اختيار منفذ، تتحول اللوحة إلى مساحة قرارات للورديات والمسارات والموارد.",
-      en: "After a port is selected, this panel becomes the decision board for shifts, lanes, and resources.",
+      ar: "بعد فتح المنفذ، استخدم هذه الأزرار للتبديل بين العام والقدوم والمغادرة والشحن بدون ضياع.",
+      en: "After a port is open, use these buttons to switch between general, arrivals, departures, and cargo without losing context.",
     },
     objective: {
-      ar: "اربط الطلب بالموارد.",
-      en: "Connect demand to resources.",
+      ar: "ثبّت سياق العرض قبل قراءة التفاصيل.",
+      en: "Keep the view context clear before reading details.",
     },
     targetLabel: {
-      ar: "لوحة المنفذ",
-      en: "Port panel",
+      ar: "شريط التنقل",
+      en: "Navigation bar",
     },
     action: "openPort",
+    requiresPort: true,
   },
   {
-    id: "bottlenecks",
-    selector: ".rased-qmo-pipeline, .rased-qmo-board, .rased-flow, .rased-panel",
-    accent: "#E84A41",
+    id: "resource-status",
+    selector: ".rased-resource-status-button, .rased-qmo-board, .rased-panel",
+    accent: "#34B27C",
     title: {
-      ar: "قراءة الاختناقات بصرياً",
-      en: "Reading bottlenecks visually",
+      ar: "حالة الموارد",
+      en: "Resource status",
     },
     body: {
-      ar: "اقرأ مسار المراحل، وفجوات الموارد، وبطاقات الإجراءات؛ اللون المتكرر يربط الضغط بالقرار المناسب.",
-      en: "Read the stage pipeline, resource gaps, and action deck; repeated color connects pressure to the recommended move.",
+      ar: "هذا الزر يفتح جدول توصيات المسارات والموظفين للمنفذ عند ربط ملف الموارد.",
+      en: "This button opens the lane and staffing recommendations table once the resource file is connected.",
     },
     objective: {
-      ar: "حوّل اللون والشكل إلى إجراء.",
-      en: "Turn color and shape into action.",
+      ar: "افتح حالة الموارد عند الحاجة فقط.",
+      en: "Open resource status only when needed.",
     },
     targetLabel: {
-      ar: "إشارات الضغط",
-      en: "Pressure signals",
+      ar: "حالة الموارد",
+      en: "Resource status",
     },
+    action: "openPort",
+    requiresPort: true,
   },
   {
     id: "logout",
@@ -267,6 +272,36 @@ function elementRect(node: HTMLElement): Rect {
     width: rect.width,
     height: rect.height,
   };
+}
+
+function rectArea(rect: Rect): number {
+  return Math.max(0, rect.width) * Math.max(0, rect.height);
+}
+
+function overlapArea(a: Rect, b: Rect): number {
+  const overlapX = Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left));
+  const overlapY = Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+  return overlapX * overlapY;
+}
+
+function avoidanceRects(target: HTMLElement | null): Rect[] {
+  if (typeof document === "undefined") return [];
+  const selectors = [
+    ".rased-panel-tabbar",
+    ".rased-strip",
+    ".rased-header",
+    ".rased-kpi-bar",
+  ];
+  return selectors.flatMap((selector) =>
+    Array.from(document.querySelectorAll<HTMLElement>(selector))
+      .filter((node) => node !== target)
+      .filter((node) => {
+        const rect = node.getBoundingClientRect();
+        const style = window.getComputedStyle(node);
+        return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+      })
+      .map(elementRect),
+  );
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -346,7 +381,13 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
     const margin = 18;
-    const bottomReserve = 62;
+    const avoidRects = avoidanceRects(target);
+    const bottomReservedRect = avoidRects
+      .filter((rect) => rect.top > viewportH * 0.58)
+      .sort((a, b) => a.top - b.top)[0];
+    const bottomReserve = bottomReservedRect
+      ? Math.max(62, viewportH - bottomReservedRect.top + 14)
+      : 76;
     const cardWidth = Math.min(320, viewportW - margin * 2);
     const measuredHeight = cardRef.current?.getBoundingClientRect().height ?? 280;
     const availableHeight = Math.max(180, viewportH - margin - bottomReserve);
@@ -386,14 +427,17 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
     }));
 
     const overlapScore = (candidate: { top: number; left: number }) => {
-      const overlapX = Math.max(0, Math.min(candidate.left + cardWidth, rectRight) - Math.max(candidate.left, rect.left));
-      const overlapY = Math.max(0, Math.min(candidate.top + cardHeight, rectBottom) - Math.max(candidate.top, rect.top));
-      const targetOverlap = overlapX * overlapY;
+      const cardRect = { top: candidate.top, left: candidate.left, width: cardWidth, height: cardHeight };
+      const targetOverlap = overlapArea(cardRect, rect) * 6;
+      const blockedOverlap = avoidRects.reduce((score, avoidRect) => {
+        const severity = rectArea(avoidRect) > 0 ? 4 : 0;
+        return score + overlapArea(cardRect, avoidRect) * severity;
+      }, 0);
       const edgePenalty =
         (candidate.top <= margin + 1 ? 800 : 0) +
         (candidate.top + cardHeight >= viewportH - bottomReserve - 1 ? 900 : 0) +
         (candidate.left <= margin + 1 || candidate.left + cardWidth >= viewportW - margin - 1 ? 250 : 0);
-      return targetOverlap + edgePenalty;
+      return targetOverlap + blockedOverlap + edgePenalty;
     };
     const best = candidates.reduce((bestCandidate, candidate) =>
       overlapScore(candidate) < overlapScore(bestCandidate) ? candidate : bestCandidate,
@@ -451,7 +495,7 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
   const canGoBack = stepIndex > 0;
   const canAdvance = stepIndex < totalSteps - 1;
   const needsPort =
-    currentStep.action === "openPort" &&
+    currentStep.requiresPort &&
     !hasSelectedPort &&
     typeof onOpenSamplePort === "function";
 
@@ -576,6 +620,11 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
                   type="button"
                   className={styles.primary}
                   onClick={() => {
+                    if (needsPort) {
+                      onOpenSamplePort?.();
+                      window.setTimeout(measure, 140);
+                      return;
+                    }
                     if (canAdvance) {
                       setStepIndex((value) => Math.min(totalSteps - 1, value + 1));
                     } else {
@@ -583,7 +632,9 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
                     }
                   }}
                 >
-                  {canAdvance ? (isAr ? "التالي" : "Next") : (isAr ? "إنهاء" : "Finish")}
+                  {needsPort
+                    ? (isAr ? "فتح منفذ تجريبي" : "Open sample port")
+                    : canAdvance ? (isAr ? "التالي" : "Next") : (isAr ? "إنهاء" : "Finish")}
                 </button>
               </div>
             </div>

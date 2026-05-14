@@ -50,8 +50,10 @@ function RasedPageContent() {
   // remembers which chart was clicked so the panel only shows that family
   // (passenger groups 1+2 or cargo groups 3+4), not all four.
   type DayDetailKind = "passenger" | "cargo" | "all";
+  type DayDetailGroup = 1 | 2 | 3 | 4;
   const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
   const [dayDetailKind, setDayDetailKind] = useState<DayDetailKind>("all");
+  const [dayDetailGroup, setDayDetailGroup] = useState<DayDetailGroup | null>(null);
   const [forecastRowsForPort, setForecastRowsForPort] = useState<ForecastPoint[]>([]);
 
   useEffect(() => {
@@ -178,7 +180,7 @@ function RasedPageContent() {
               segment={panelSegment}
               onSegmentChange={setPanelSegment}
               dateRange={dateRange}
-              onDayClick={(d, k) => { setDayDetailDate(d); setDayDetailKind(k ?? "all"); }}
+              onDayClick={(d, k, g) => { setDayDetailDate(d); setDayDetailKind(k ?? "all"); setDayDetailGroup(g ?? null); }}
               onResetView={() => {
                 setSelectedPortCd(null);
                 setCongestionFilter("all");
@@ -199,8 +201,9 @@ function RasedPageContent() {
             date={dayDetailDate}
             forecastRows={forecastRowsForPort}
             kind={dayDetailKind}
+            activeGroup={dayDetailGroup}
             lang={lang}
-            onClose={() => setDayDetailDate(null)}
+            onClose={() => { setDayDetailDate(null); setDayDetailGroup(null); }}
           />
         )}
 

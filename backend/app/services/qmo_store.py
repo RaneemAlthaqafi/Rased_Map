@@ -21,10 +21,6 @@ from ..config import QMO_DATA_DIR
 
 QMO_FILES: dict[str, str] = {
     "lanes": "out_lanes.csv",
-    "shifts": "out_shift_summary.csv",
-    "daily": "out_daily_metrics.csv",
-    "recommendations": "recommendations.csv",
-    "wait": "recommend_wait_summary.csv",
 }
 
 PORT_NAME_ALIASES: dict[int, tuple[str, ...]] = {
@@ -75,14 +71,16 @@ RISK_KEYS = ("RISK_LEVEL", "RISK", "SEVERITY", "STATUS", "RAG", "STATUS_COLOR")
 LANE_TYPE_KEYS = (
     "PEAK_LANE_TYPE",
     "LANE_TYPE",
+    "LANE_TYPE_TRUCKS_PASSENGER_VEHICLES",
     "LANE_CATEGORY",
     "LANE_CLASS",
     "TYPE",
     "SEGMENT",
 )
-DIRECTION_KEYS = ("PEAK_DIRECTION", "DIRECTION", "DIR", "FLOW", "IN_OUT")
+DIRECTION_KEYS = ("PEAK_DIRECTION", "JOURNEY_DIRECTION", "DIRECTION", "DIR", "FLOW", "IN_OUT")
 STAGE_KEYS = (
     "BOTTLENECK_STAGE",
+    "STAGE_IN_CORRECT_ORDER",
     "STAGE",
     "STAGE_NAME",
     "PROCESS_STAGE",
@@ -104,9 +102,11 @@ CURRENT_LANES_KEYS = (
     "LANES_OPEN",
     "LANE_COUNT",
     "CURRENT_LANE_COUNT",
+    "NUMBER_OF_LANES",
 )
 NEEDED_LANES_KEYS = (
     "NEEDED_LANES",
+    "IDEAL_LANES",
     "NEEDED_LANES_TOTAL",
     "REQUIRED_LANES",
     "TARGET_LANES",
@@ -129,9 +129,14 @@ CURRENT_EMPLOYEE_KEYS = (
     "STAFF_COUNT",
     "HEADCOUNT",
     "CURRENT_EMPLOYEE_COUNT",
+    "EMPLOYEES_ASSIGNED",
+    "AVAILABLE_MANPOWER",
 )
 NEEDED_EMPLOYEE_KEYS = (
     "NEEDED_EMPLOYEES",
+    "IDEAL_EMP_NEEDED",
+    "IDEAL_EMPLOYEE_NEEDED",
+    "IDEAL_EMPLOYEES_NEEDED",
     "REQUIRED_EMPLOYEES",
     "NEEDED_STAFF",
     "REQUIRED_STAFF",
@@ -181,6 +186,9 @@ DEMAND_KEYS = (
     "FORECAST_LOAD",
     "ARRIVALS",
     "COUNT",
+    "TOTAL_VOLUME",
+    "STAGE_VOLUME",
+    "EFFECTIVE_VOLUME",
 )
 CAPACITY_KEYS = (
     "CAPACITY",
@@ -255,47 +263,32 @@ _csv_cache: dict[Path, _CsvCacheEntry] = {}
 def get_resource_board(port_cd: int, date: str) -> dict:
     """Return the QMO resource board for one port/date.
 
-    The function never raises for missing QMO files. It only uses the five
-    resource-board exports and intentionally avoids vehicle/stage-level detail
-    files unless a future endpoint opts into them.
+    The function never raises for missing QMO files. For the current staging
+    UI, the QMO signal is intentionally scoped to out_lanes.csv only; heavier
+    vehicle and stage-level files remain out of the dashboard path.
     """
     tables, freshness = _load_tables()
-    daily_rows = _filter_rows(tables.get("daily", []), port_cd, date)
     lane_rows = _filter_rows(tables.get("lanes", []), port_cd, date)
-    shift_rows = _filter_rows(tables.get("shifts", []), port_cd, date)
-    wait_rows = _filter_rows(tables.get("wait", []), port_cd, date)
-    recommendation_rows = _filter_rows(
-        tables.get("recommendations", []),
-        port_cd,
-        date,
-        keep_undated=True,
-    )
-
-    relevant_rows = daily_rows + lane_rows + shift_rows + wait_rows + recommendation_rows
+    relevant_rows = lane_rows
     if not relevant_rows:
         return _empty_board(port_cd=port_cd, freshness=freshness)
 
-    peak_row = _select_peak_row(lane_rows or daily_rows or wait_rows)
-    peak_hour = _first_int(daily_rows, HOUR_KEYS)
-    if peak_hour is None and peak_row is not None:
-        peak_hour = _row_hour(peak_row)
+    peak_row = _select_peak_row(lane_rows)
+    peak_hour = _row_hour(peak_row) if peak_row is not None else None
 
     rows_at_peak = _rows_for_hour(lane_rows, peak_hour) if lane_rows else []
-    capacity_rows = daily_rows or rows_at_peak or lane_rows
+    capacity_rows = rows_at_peak or lane_rows
 
     current_lanes = _sum_group_max(capacity_rows, CURRENT_LANES_KEYS)
     needed_lanes = _sum_group_max(capacity_rows, NEEDED_LANES_KEYS)
     extra_lanes = _sum_group_max(capacity_rows, EXTRA_LANES_KEYS)
-    current_employees = _sum_group_max(daily_rows, CURRENT_EMPLOYEE_KEYS)
-    needed_employees = _sum_group_max(daily_rows, NEEDED_EMPLOYEE_KEYS)
-    extra_employees = _sum_group_max(daily_rows, EXTRA_EMPLOYEE_KEYS)
-
-    if current_employees is None:
-        current_employees = _sum_shift_employees(shift_rows)
+    current_employees = _sum_group_max(capacity_rows, CURRENT_EMPLOYEE_KEYS)
+    needed_employees = _sum_group_max(capacity_rows, NEEDED_EMPLOYEE_KEYS)
+    extra_employees = _sum_group_max(capacity_rows, EXTRA_EMPLOYEE_KEYS)
     if needed_employees is None:
         needed_employees = _sum_group_max(lane_rows, NEEDED_EMPLOYEE_KEYS)
     if extra_employees is None:
-        extra_employees = _sum_group_max(lane_rows + recommendation_rows, EXTRA_EMPLOYEE_KEYS)
+        extra_employees = _sum_group_max(lane_rows, EXTRA_EMPLOYEE_KEYS)
 
     current_lanes, needed_lanes, extra_lanes = _fill_gap(
         current_lanes,
@@ -308,22 +301,14 @@ def get_resource_board(port_cd: int, date: str) -> dict:
         extra_employees,
     )
 
-    utilization_pct = _first_number(daily_rows, UTILIZATION_KEYS, percent=True)
+    utilization_pct = _first_number(capacity_rows, UTILIZATION_KEYS, percent=True)
     if utilization_pct is None:
         utilization_pct = _derive_utilization(capacity_rows or lane_rows, date)
 
-    wait_p90_min = (
-        _max_number(wait_rows, WAIT_P90_KEYS)
-        or _max_number(daily_rows, WAIT_P90_KEYS)
-        or _max_number(lane_rows, WAIT_P90_KEYS)
-    )
-    pct_with_wait = (
-        _max_number(wait_rows, PCT_WITH_WAIT_KEYS, percent=True)
-        or _max_number(daily_rows, PCT_WITH_WAIT_KEYS, percent=True)
-        or _max_number(lane_rows, PCT_WITH_WAIT_KEYS, percent=True)
-    )
+    wait_p90_min = _max_number(capacity_rows, WAIT_P90_KEYS)
+    pct_with_wait = _max_number(capacity_rows, PCT_WITH_WAIT_KEYS, percent=True)
 
-    readiness_score = _first_number(daily_rows, READINESS_KEYS, percent=True)
+    readiness_score = _first_number(capacity_rows, READINESS_KEYS, percent=True)
     if readiness_score is None:
         readiness_score = _compute_readiness(
             utilization_pct=utilization_pct,
@@ -332,8 +317,8 @@ def get_resource_board(port_cd: int, date: str) -> dict:
             extra_employees=extra_employees,
         )
 
-    top_recommendations = _build_recommendations(recommendation_rows)
-    explicit_risk = _pick_text(daily_rows + wait_rows, RISK_KEYS)
+    top_recommendations: list[dict] = []
+    explicit_risk = _pick_text(capacity_rows, RISK_KEYS)
     risk_level = _risk_level(
         explicit_risk,
         readiness_score=readiness_score,
@@ -342,13 +327,10 @@ def get_resource_board(port_cd: int, date: str) -> dict:
         extra_lanes=extra_lanes,
         extra_employees=extra_employees,
     )
-    rec_risk = _max_risk([r["riskLevel"] for r in top_recommendations])
-    risk_level = _max_risk([risk_level, rec_risk])
-
-    bottleneck_stage = _pick_text(daily_rows, STAGE_KEYS)
-    bottleneck_type = _pick_text(daily_rows, BOTTLENECK_TYPE_KEYS)
-    peak_lane_type = _pick_text(daily_rows, LANE_TYPE_KEYS)
-    peak_direction = _pick_text(daily_rows, DIRECTION_KEYS)
+    bottleneck_stage = _pick_text(capacity_rows, STAGE_KEYS)
+    bottleneck_type = _pick_text(capacity_rows, BOTTLENECK_TYPE_KEYS)
+    peak_lane_type = _pick_text(capacity_rows, LANE_TYPE_KEYS)
+    peak_direction = _pick_text(capacity_rows, DIRECTION_KEYS)
     if peak_row is not None:
         bottleneck_stage = bottleneck_stage or _pick_text([peak_row], STAGE_KEYS)
         bottleneck_type = bottleneck_type or _pick_text([peak_row], BOTTLENECK_TYPE_KEYS)
@@ -375,8 +357,8 @@ def get_resource_board(port_cd: int, date: str) -> dict:
         "utilizationPct": _round(utilization_pct),
         "waitP90Min": _round(wait_p90_min),
         "pctWithWait": _round(pct_with_wait),
-        "shiftSummary": _build_shift_summary(shift_rows),
-        "stagePipeline": _build_stage_pipeline(daily_rows, wait_rows, lane_rows),
+        "shiftSummary": [],
+        "stagePipeline": _build_stage_pipeline([], [], lane_rows),
         "topRecommendations": top_recommendations,
     }
 

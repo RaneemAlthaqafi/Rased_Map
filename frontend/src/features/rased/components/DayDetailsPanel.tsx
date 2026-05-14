@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { ForecastPoint, EventInfo } from "@/lib/api/rased-api";
 import { fetchHourlyForecast, fetchEvents, type HourlyForecastPoint } from "@/lib/api/rased-api";
 import type { PortSeed } from "../data/ports";
@@ -16,6 +16,8 @@ interface Props {
    *  - "cargo":     only show استيراد + تصدير (groups 3 + 4)
    *  - "all":       show all four (legacy behaviour) */
   kind?: "passenger" | "cargo" | "all";
+  /** The exact chart filter active when the day was opened. */
+  activeGroup?: 1 | 2 | 3 | 4 | null;
   lang: "ar" | "en";
   onClose: () => void;
 }
@@ -30,13 +32,20 @@ const GROUP_META: Record<number, { ar: string; en: string; accent: string; class
   4: { ar: "تصدير الشحن", en: "Cargo Export", accent: colorForGroup(4), class: "cargo" },
 };
 
+const GROUP_FILTER_LABELS: Record<number, { ar: string; en: string }> = {
+  1: { ar: "قدوم", en: "Arrival" },
+  2: { ar: "مغادرة", en: "Departure" },
+  3: { ar: "استيراد", en: "Import" },
+  4: { ar: "تصدير", en: "Export" },
+};
+
 /**
  * Glassmorphic day-details side panel — opens when the user clicks a date in
  * the General-tab chart. Sits on the opposite side of the operational panel
  * and shows that day's complete picture: per-group predicted/actual/CI plus a
  * 24-hour breakdown for each group.
  */
-export function DayDetailsPanel({ port, date, forecastRows, kind = "all", lang, onClose }: Props) {
+export function DayDetailsPanel({ port, date, forecastRows, kind = "all", activeGroup = null, lang, onClose }: Props) {
   const isAr = lang === "ar";
   const portCdNum = parseInt(port.portCd, 10);
 
@@ -145,6 +154,25 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", lang, 
                 : "Predicted vs. actual per direction — with forecast accuracy"}
             </span>
           </header>
+          <div className="rased-day-active-filters" aria-label={isAr ? "الفلاتر النشطة" : "Active filters"}>
+            {visibleGroups.map((g) => {
+              const meta = GROUP_META[g];
+              const label = GROUP_FILTER_LABELS[g];
+              const isActive = activeGroup === g;
+              return (
+                <span
+                  key={g}
+                  className={`rased-day-active-filter ${isActive ? "is-active" : ""}`}
+                  style={{
+                    "--filter-accent": meta.accent,
+                  } as CSSProperties}
+                >
+                  <span className="rased-day-active-filter-dot" aria-hidden />
+                  {isAr ? label.ar : label.en}
+                </span>
+              );
+            })}
+          </div>
           <div className={`rased-day-summary-grid ${visibleGroups.length === 2 ? "is-pair" : ""}`}>
             {visibleGroups.map((g) => {
               const r = dayRows.find((x) => x.group === g);

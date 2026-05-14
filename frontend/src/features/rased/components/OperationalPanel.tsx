@@ -35,13 +35,13 @@ interface Props {
   onSegmentChange: (s: PanelSegment) => void;
   dateRange: DateRange | null;
   /** Open the day-details side panel for this date. */
-  onDayClick?: (date: string, kind?: "passenger" | "cargo") => void;
+  onDayClick?: (date: string, kind?: "passenger" | "cargo", group?: 1 | 2 | 3 | 4) => void;
   /** Deselect port + fit map to the whole country. */
   onResetView: () => void;
   onClose: () => void;
 }
 
-type View = "list" | "day";
+type View = "list" | "day" | "resources";
 type GroupStat = { avgPred: number; totalPred: number; latestActual: number | null };
 type GroupStats = Record<number, GroupStat>;
 
@@ -454,7 +454,7 @@ export function OperationalPanel({
       {/* HEADER */}
       <div className="rased-panel-head">
         <div className="rased-panel-head-top">
-          {view === "day" ? (
+          {view !== "list" ? (
             <button
               type="button"
               className="rased-panel-back"
@@ -498,6 +498,15 @@ export function OperationalPanel({
               {portName} · {isAr ? selectedCard.weekdayLabel : selectedCard.weekdayLabelEn}
             </div>
             <div className="rased-panel-day-title">{formatDateFull(selectedCard.date, lang)}</div>
+          </div>
+        ) : view === "resources" ? (
+          <div className="rased-panel-day-head rased-resource-view-head">
+            <div className="rased-panel-day-eyebrow">
+              {portName} · out_lanes.csv
+            </div>
+            <div className="rased-panel-day-title">
+              {isAr ? "حالة الموارد" : "Resource Status"}
+            </div>
           </div>
         ) : (
           <>
@@ -689,7 +698,7 @@ export function OperationalPanel({
                     ) : (
                       <ForecastMiniChart
                         series={windowSeries(mergedSeries([paxDir]))} lang={lang} accent={paxAccent}
-                        onPointClick={(d) => onDayClick?.(d, "passenger")}
+                        onPointClick={(d) => onDayClick?.(d, "passenger", paxDir)}
                       />
                     )}
                   </div>
@@ -728,7 +737,7 @@ export function OperationalPanel({
                     ) : (
                       <ForecastMiniChart
                         series={windowSeries(mergedSeries([cargoDir]))} lang={lang} accent={cargoAccent}
-                        onPointClick={(d) => onDayClick?.(d, "cargo")}
+                        onPointClick={(d) => onDayClick?.(d, "cargo", cargoDir)}
                       />
                     )}
                   </div>
@@ -763,11 +772,9 @@ export function OperationalPanel({
             <section className="rased-sec">
               <QmoResourceBoard
                 port={port}
-                state={state}
-                forecastRows={forecastRows}
                 selectedDate={selectedDate}
                 lang={lang}
-                onStageSelect={onSegmentChange}
+                onOpenResourceStatus={() => setView("resources")}
               />
             </section>
           </>
@@ -858,6 +865,34 @@ export function OperationalPanel({
               )}
             </section>
           </>
+        )}
+
+        {(forecastLoading || hasPredictions) && view === "resources" && (
+          <section className="rased-sec rased-resource-table-sec">
+            <div className="rased-resource-table-shell">
+              <div className="rased-resource-table-top">
+                <span className="rased-resource-table-kicker">
+                  {isAr ? "مصدر البيانات" : "Data source"}
+                </span>
+                <strong>out_lanes.csv</strong>
+              </div>
+              <div className="rased-resource-empty-state" role="status" aria-live="polite">
+                <span className="rased-resource-empty-icon" aria-hidden>
+                  <svg viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="18" height="16" rx="3" />
+                    <path d="M3 9h18M8 9v11M14 9v11" />
+                    <path d="M6 14h2M11 14h2M17 14h1M6 17h2M11 17h2M17 17h1" />
+                  </svg>
+                </span>
+                <strong>{isAr ? "جدول حالة الموارد" : "Resource status table"}</strong>
+                <span>
+                  {isAr
+                    ? "سيظهر هنا جدول المسارات والموظفين بعد اعتماد شكل العرض."
+                    : "Lane and staffing recommendations will appear here after the table view is approved."}
+                </span>
+              </div>
+            </div>
+          </section>
         )}
       </div>
 
