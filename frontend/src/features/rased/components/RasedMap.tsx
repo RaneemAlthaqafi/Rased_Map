@@ -52,6 +52,20 @@ function nationalMaxZoomForSize(width: number, height: number): number {
   return 6.45;
 }
 
+function selectedPortMinZoomForSize(width: number, height: number): number {
+  const area = width * height;
+  if (width >= 3300 || height >= 1700 || area >= 4_600_000) return 6.55;
+  if (width >= 2700 || height >= 1450 || area >= 3_850_000) return 6.4;
+  if (width >= 2100 && height >= 1000) return 6.2;
+  return 5.95;
+}
+
+function selectedPortMaxZoomForSize(width: number, height: number): number {
+  if (width >= 2700 || height >= 1450) return 7.35;
+  if (width >= 2100 && height >= 1000) return 7.15;
+  return 7;
+}
+
 const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribution: string }> = {
   dark: {
     url: "https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png",
@@ -1211,9 +1225,14 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     if (!p) return;
     detachHeatLayer();
     scheduleInvalidate(true);
-    // Keep the current zoom unless user is way out (<5.8). Never exceed 7.
+    // Keep the user's current zoom unless it is too far out for the current
+    // display density. Large executive monitors and zoomed-out browser sessions
+    // otherwise make the selected-port experience look like a tiny overview.
     const currentZoom = map.getZoom();
-    const targetZoom = Math.min(Math.max(currentZoom, 5.8), 7);
+    const mapRect = containerRef.current?.getBoundingClientRect();
+    const minZoom = mapRect ? selectedPortMinZoomForSize(mapRect.width, mapRect.height) : 6.05;
+    const maxZoom = mapRect ? selectedPortMaxZoomForSize(mapRect.width, mapRect.height) : 7;
+    const targetZoom = Math.min(Math.max(currentZoom, minZoom), maxZoom);
     const selectedLatLng: [number, number] = [p.latitude, p.longitude];
     map.flyTo(selectedLatLng, targetZoom, {
       duration: 0.4,

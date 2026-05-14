@@ -25,6 +25,25 @@ function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+type RasedUiDensity = "standard" | "wide" | "executive";
+
+function getRasedUiDensity(): RasedUiDensity {
+  if (typeof window === "undefined") return "standard";
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const area = width * height;
+
+  if (width >= 3300 || height >= 1700 || area >= 4_600_000) {
+    return "executive";
+  }
+
+  if (width >= 2700 || height >= 1450 || area >= 3_850_000) {
+    return "wide";
+  }
+
+  return "standard";
+}
+
 export default function RasedPage() {
   return (
     <RasedAuthGate>
@@ -48,6 +67,7 @@ function RasedPageContent() {
   const [cargoDirection, setCargoDirection] = useState<3 | 4>(3);
   const [resetToken, setResetToken] = useState(0);
   const [shellTheme, setShellTheme] = useState<"dark" | "light">("dark");
+  const [uiDensity, setUiDensity] = useState<RasedUiDensity>("standard");
 
   // Day-details side panel — opens on chart click in General tab. The `kind`
   // remembers which chart was clicked so the panel only shows that family
@@ -62,6 +82,20 @@ function RasedPageContent() {
 
   useEffect(() => {
     setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    const updateDensity = () => {
+      setUiDensity(getRasedUiDensity());
+    };
+
+    updateDensity();
+    window.addEventListener("resize", updateDensity);
+    window.visualViewport?.addEventListener("resize", updateDensity);
+    return () => {
+      window.removeEventListener("resize", updateDensity);
+      window.visualViewport?.removeEventListener("resize", updateDensity);
+    };
   }, []);
 
   // Mirror the OperationalPanel's forecast fetch so the day-details panel can
@@ -141,7 +175,7 @@ function RasedPageContent() {
 
   if (!mounted) {
     return (
-      <div className={`rased-shell rased-shell-${shellTheme}`}>
+      <div className={`rased-shell rased-shell-${shellTheme} rased-density-${uiDensity}`}>
         <RasedHeader />
         <main className="rased-main">
           <div className="rased-hydration-loading" aria-hidden="true">
@@ -153,7 +187,7 @@ function RasedPageContent() {
   }
 
   return (
-    <div className={`rased-shell rased-shell-${shellTheme}`}>
+    <div className={`rased-shell rased-shell-${shellTheme} rased-density-${uiDensity}`}>
       <RasedHeader />
       <NationwideKpiBar
         snapshots={snapshots}

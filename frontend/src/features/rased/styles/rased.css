@@ -4,6 +4,32 @@
    ========================================================================= */
 
 .rased-shell {
+  --rased-header-pad: 14px 24px;
+  --rased-header-logo-wrap-height: 62px;
+  --rased-header-logo-height: 50px;
+  --rased-header-logo-max-width: 220px;
+  --rased-header-title-size: 20px;
+  --rased-header-subtitle-size: 14.5px;
+  --rased-lang-min-width: 64px;
+  --rased-lang-pad: 7px 12px;
+  --rased-lang-font-size: 15px;
+  --rased-logout-min-height: 36px;
+  --rased-logout-pad: 7px 12px;
+  --rased-logout-font-size: 14.5px;
+  --rased-kpi-bar-pad: 12px 28px;
+  --rased-kpi-bar-min-height: 72px;
+  --rased-kpi-item-pad: 0 20px;
+  --rased-kpi-value-size: 20px;
+  --rased-kpi-label-size: 12px;
+  --rased-panel-width: 448px;
+  --rased-day-panel-width: 420px;
+  --rased-strip-height: 40px;
+  --rased-map-control-size: 32px;
+  --rased-map-control-offset: 14px;
+  --rased-map-clock-bottom: 52px;
+  --rased-map-clock-pad: 10px 14px;
+  --rased-map-clock-min-width: 150px;
+  --rased-map-clock-time-size: 24px;
   width: 100vw;
   height: 100vh;
   min-height: 100dvh;
@@ -17,6 +43,64 @@
   overflow: hidden;
 }
 
+.rased-density-wide {
+  --rased-header-pad: 16px 30px;
+  --rased-header-logo-wrap-height: 70px;
+  --rased-header-logo-height: 56px;
+  --rased-header-logo-max-width: 250px;
+  --rased-header-title-size: 22px;
+  --rased-header-subtitle-size: 16px;
+  --rased-lang-min-width: 74px;
+  --rased-lang-pad: 9px 15px;
+  --rased-lang-font-size: 16px;
+  --rased-logout-min-height: 42px;
+  --rased-logout-pad: 9px 15px;
+  --rased-logout-font-size: 16px;
+  --rased-kpi-bar-pad: 15px 34px;
+  --rased-kpi-bar-min-height: 84px;
+  --rased-kpi-item-pad: 0 24px;
+  --rased-kpi-value-size: 23px;
+  --rased-kpi-label-size: 13.5px;
+  --rased-panel-width: 520px;
+  --rased-day-panel-width: 486px;
+  --rased-strip-height: 46px;
+  --rased-map-control-size: 38px;
+  --rased-map-control-offset: 18px;
+  --rased-map-clock-bottom: 60px;
+  --rased-map-clock-pad: 12px 17px;
+  --rased-map-clock-min-width: 170px;
+  --rased-map-clock-time-size: 27px;
+}
+
+.rased-density-executive {
+  --rased-header-pad: 18px 36px;
+  --rased-header-logo-wrap-height: 76px;
+  --rased-header-logo-height: 62px;
+  --rased-header-logo-max-width: 280px;
+  --rased-header-title-size: 24px;
+  --rased-header-subtitle-size: 17px;
+  --rased-lang-min-width: 82px;
+  --rased-lang-pad: 10px 17px;
+  --rased-lang-font-size: 17px;
+  --rased-logout-min-height: 46px;
+  --rased-logout-pad: 10px 17px;
+  --rased-logout-font-size: 17px;
+  --rased-kpi-bar-pad: 17px 40px;
+  --rased-kpi-bar-min-height: 94px;
+  --rased-kpi-item-pad: 0 28px;
+  --rased-kpi-value-size: 26px;
+  --rased-kpi-label-size: 15px;
+  --rased-panel-width: 584px;
+  --rased-day-panel-width: 540px;
+  --rased-strip-height: 52px;
+  --rased-map-control-size: 42px;
+  --rased-map-control-offset: 22px;
+  --rased-map-clock-bottom: 68px;
+  --rased-map-clock-pad: 14px 19px;
+  --rased-map-clock-min-width: 190px;
+  --rased-map-clock-time-size: 30px;
+}
+
 /* Header — frosted glass over the teal backdrop. */
 .rased-header {
   background: linear-gradient(180deg, rgba(0, 124, 138, 0.22) 0%, rgba(0, 124, 138, 0.08) 100%);
@@ -27,12 +111,12 @@
   position: relative;
   z-index: 30;
 }
-.rased-header-inner { padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.rased-header-inner { padding: var(--rased-header-pad); display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .rased-header-brand { display: flex; align-items: center; gap: 14px; }
 /* ZATCA logo pops on a soft white pill so it's readable on the dark teal header. */
 .rased-header-logo-wrap {
   display: inline-flex; align-items: center; justify-content: center;
-  height: 62px; padding: 7px 14px;
+  height: var(--rased-header-logo-wrap-height); padding: 7px 14px;
   /* No background plate in dark mode — the dark-variant logo PNG already
      carries its own teal field, so wrapping it in another tint creates a
      boxed look. Light mode keeps a faint plate so the dark-on-white logo
@@ -46,7 +130,7 @@
   background: rgba(10, 18, 36, 0.05);
   border: 1px solid rgba(10, 18, 36, 0.08);
 }
-.rased-header-logo { height: 50px; width: auto; max-width: 220px; object-fit: contain; }
+.rased-header-logo { height: var(--rased-header-logo-height); width: auto; max-width: var(--rased-header-logo-max-width); object-fit: contain; }
 /* Theme-aware ZATCA mark — both PNGs ship in the DOM and CSS picks the
    correct one based on the shell theme. The unused mark stays display:none
    so it doesn't reserve layout space. */
@@ -54,32 +138,32 @@
 .rased-shell-light .rased-header-logo-dark  { display: none; }
 .rased-header-sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.12); }
 .rased-header-titles { display: flex; flex-direction: column; gap: 2px; }
-.rased-header-title { font-size: 20px; font-weight: 700; color: #f4f7fd; letter-spacing: 0.2px; }
-.rased-header-subtitle { font-size: 14.5px; color: #d0dae8; }
+.rased-header-title { font-size: var(--rased-header-title-size); font-weight: 700; color: #f4f7fd; letter-spacing: 0.2px; }
+.rased-header-subtitle { font-size: var(--rased-header-subtitle-size); color: #d0dae8; }
 .rased-header-nav { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
 .rased-lang-toggle {
   display: flex; background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 2px;
 }
 .rased-lang-btn {
-  min-width: 64px; padding: 7px 12px; font-size: 15px; font-weight: 500;
+  min-width: var(--rased-lang-min-width); padding: var(--rased-lang-pad); font-size: var(--rased-lang-font-size); font-weight: 500;
   color: #a9b6ce; background: transparent; border: none; border-radius: 6px; cursor: pointer;
   transition: all 0.15s ease;
 }
 .rased-lang-btn.is-active { background: #4fbbbd; color: #04252a; box-shadow: 0 2px 6px rgba(79, 187, 189, 0.35); }
 .rased-logout-btn {
-  min-height: 36px;
+  min-height: var(--rased-logout-min-height);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 7px 12px;
+  padding: var(--rased-logout-pad);
   border: 1px solid rgba(232, 74, 65, 0.34);
   border-radius: 8px;
   background: rgba(232, 74, 65, 0.08);
   color: #ffd8d5;
   font-family: var(--font-somar);
-  font-size: 14.5px;
+  font-size: var(--rased-logout-font-size);
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -200,8 +284,8 @@
 
 /* Nationwide KPI bar — frosted glass */
 .rased-kpi-bar {
-  display: flex; align-items: center; gap: 0; padding: 12px 28px;
-  min-height: 72px;
+  display: flex; align-items: center; gap: 0; padding: var(--rased-kpi-bar-pad);
+  min-height: var(--rased-kpi-bar-min-height);
   background: rgba(0, 124, 138, 0.12);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
@@ -209,11 +293,11 @@
   flex-shrink: 0;
 }
 .rased-kpi-bar-item {
-  display: flex; flex-direction: column; gap: 4px; padding: 0 20px;
+  display: flex; flex-direction: column; gap: 4px; padding: var(--rased-kpi-item-pad);
   min-width: 0;
 }
 .rased-kpi-bar-val {
-  font-size: 20px; font-weight: 700; color: #f4f7fd; line-height: 1.1;
+  font-size: var(--rased-kpi-value-size); font-weight: 700; color: #f4f7fd; line-height: 1.1;
   font-feature-settings: "tnum" 1;
   letter-spacing: 0.2px;
 }
@@ -221,7 +305,7 @@
   font-size: 11px; color: #d0dae8; font-weight: 500; margin-inline-start: 3px;
 }
 .rased-kpi-bar-lbl {
-  font-size: 12px; color: #bfdfe3; font-weight: 500; letter-spacing: 0.3px;
+  font-size: var(--rased-kpi-label-size); color: #bfdfe3; font-weight: 500; letter-spacing: 0.3px;
   white-space: nowrap;
   text-transform: none;
 }
@@ -261,10 +345,10 @@
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
 }
-.rased-zoom-ar { left: 14px; right: auto; }
-.rased-zoom-en { right: 14px; left: auto; }
+.rased-zoom-ar { left: var(--rased-map-control-offset); right: auto; }
+.rased-zoom-en { right: var(--rased-map-control-offset); left: auto; }
 .rased-zoom-btn {
-  width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+  width: var(--rased-map-control-size); height: var(--rased-map-control-size); display: flex; align-items: center; justify-content: center;
   background: transparent; border: none; color: #e7edf7; cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -284,11 +368,11 @@
 
 /* Top-right action buttons (theme toggle + reset) */
 .rased-map-controls {
-  position: absolute; top: 14px; inset-inline-end: 14px; z-index: 500;
+  position: absolute; top: var(--rased-map-control-offset); inset-inline-end: var(--rased-map-control-offset); z-index: 500;
   display: flex; flex-direction: column; gap: 6px;
 }
 .rased-map-btn {
-  width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  width: var(--rased-map-control-size); height: var(--rased-map-control-size); border-radius: 8px; display: flex; align-items: center; justify-content: center;
   background: rgba(0, 124, 138, 0.28); border: 1px solid rgba(255, 255, 255, 0.08); color: #e7edf7; cursor: pointer;
   transition: all 0.15s ease;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
@@ -299,18 +383,18 @@
 
 /* Map clock widget — Apple-style date/time overlay on the map */
 .rased-map-clock {
-  position: absolute; bottom: 52px; inset-inline-end: 14px; z-index: 450;
+  position: absolute; bottom: var(--rased-map-clock-bottom); inset-inline-end: var(--rased-map-control-offset); z-index: 450;
   display: flex; flex-direction: column; gap: 2px;
   background: rgba(15, 27, 53, 0.38);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px; padding: 10px 14px; min-width: 150px;
+  border-radius: 12px; padding: var(--rased-map-clock-pad); min-width: var(--rased-map-clock-min-width);
   backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
   color: #f4f7fd;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
 }
 .rased-map-clock-time {
-  font-size: 24px; font-weight: 700; line-height: 1.05;
+  font-size: var(--rased-map-clock-time-size); font-weight: 700; line-height: 1.05;
   letter-spacing: 0.4px; font-feature-settings: "tnum" 1;
 }
 .rased-map-clock-sub { font-size: 12px; font-weight: 600; color: #d8e2f0; margin-top: 3px; }
@@ -585,8 +669,8 @@
 
 /* Left sliding panel */
 .rased-panel-slot {
-  position: absolute; top: 0; bottom: 40px; inset-inline-start: 0;
-  width: 448px; max-width: 92vw;
+  position: absolute; top: 0; bottom: var(--rased-strip-height); inset-inline-start: 0;
+  width: var(--rased-panel-width); max-width: 92vw;
   transition: transform 0.32s cubic-bezier(0.2, 0.85, 0.25, 1);
   z-index: 700; pointer-events: none;
 }
@@ -676,6 +760,40 @@
   transition: all 0.15s ease; font-weight: 500;
 }
 .rased-panel-tab.is-active { background: #4fbbbd; color: #04252a; font-weight: 600; box-shadow: 0 2px 6px rgba(79, 187, 189, 0.35); }
+
+.rased-density-wide .rased-panel-head { padding: 12px 18px 10px; }
+.rased-density-wide .rased-panel-eyebrow { font-size: 11px; }
+.rased-density-wide .rased-panel-title { font-size: 21px; }
+.rased-density-wide .rased-panel-close { width: 28px; height: 28px; font-size: 12px; }
+.rased-density-wide .rased-panel-back,
+.rased-density-wide .rased-panel-tab { font-size: 13px; }
+.rased-density-wide .rased-panel-chip { font-size: 12.4px; }
+.rased-density-wide .rased-panel-timestamp { font-size: 11.8px; }
+.rased-density-wide .rased-kpi-val { font-size: 17.2px; }
+.rased-density-wide .rased-kpi-lbl { font-size: 11.8px; }
+.rased-density-wide .rased-sec-head h3 { font-size: 14.5px; }
+.rased-density-wide .rased-sec-hint { font-size: 11.8px; }
+.rased-density-wide .rased-daily-weekday { font-size: 15px; }
+.rased-density-wide .rased-daily-date { font-size: 11.8px; }
+.rased-density-wide .rased-daily-metric-lbl { font-size: 11.8px; }
+.rased-density-wide .rased-daily-metric-val { font-size: 15px; }
+
+.rased-density-executive .rased-panel-head { padding: 14px 20px 12px; }
+.rased-density-executive .rased-panel-eyebrow { font-size: 12px; }
+.rased-density-executive .rased-panel-title { font-size: 23px; }
+.rased-density-executive .rased-panel-close { width: 32px; height: 32px; font-size: 13px; }
+.rased-density-executive .rased-panel-back,
+.rased-density-executive .rased-panel-tab { font-size: 14px; }
+.rased-density-executive .rased-panel-chip { font-size: 13px; }
+.rased-density-executive .rased-panel-timestamp { font-size: 12.5px; }
+.rased-density-executive .rased-kpi-val { font-size: 19px; }
+.rased-density-executive .rased-kpi-lbl { font-size: 12.8px; }
+.rased-density-executive .rased-sec-head h3 { font-size: 15.5px; }
+.rased-density-executive .rased-sec-hint { font-size: 12.5px; }
+.rased-density-executive .rased-daily-weekday { font-size: 16.5px; }
+.rased-density-executive .rased-daily-date { font-size: 13px; }
+.rased-density-executive .rased-daily-metric-lbl { font-size: 12.5px; }
+.rased-density-executive .rased-daily-metric-val { font-size: 16.5px; }
 
 .rased-panel-body {
   flex: 1; overflow-y: auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 12px;
@@ -784,10 +902,10 @@
    two surfaces feel like one design language instead of competing themes.
    ========================================================================= */
 .rased-day-panel {
-  position: absolute; top: 14px; bottom: 80px;
-  inset-inline-end: clamp(48px, calc(50vw - 420px), 340px);
+  position: absolute; top: 14px; bottom: calc(var(--rased-strip-height) + 40px);
+  inset-inline-end: clamp(48px, calc(50vw - var(--rased-day-panel-width)), 340px);
   inset-inline-start: auto;
-  width: 420px; max-width: calc(100vw - 32px);
+  width: var(--rased-day-panel-width); max-width: calc(100vw - 32px);
   z-index: 720;
   display: flex; flex-direction: column;
   background:
@@ -2986,7 +3104,7 @@
 
 /* Bottom timeframe strip */
 .rased-strip {
-  position: absolute; bottom: 0; left: 0; right: 0; height: 40px;
+  position: absolute; bottom: 0; left: 0; right: 0; height: var(--rased-strip-height);
   /* Solid, opaque teal — same visual tone as the header over the shell,
      but without the glassy see-through effect over the map. */
   background: linear-gradient(0deg, #0b3840 0%, #083036 100%);
@@ -3018,6 +3136,35 @@
 .rased-strip-meta-lbl { color: #d0dae8; }
 .rased-strip-meta-val { color: #e7edf7; font-weight: 700; }
 .rased-strip-meta-cadence { color: #d0dae8; font-size: 12.6px; }
+
+.rased-density-wide .rased-strip {
+  padding-inline: 24px;
+}
+.rased-density-wide .rased-strip-live,
+.rased-density-wide .rased-strip-meta {
+  font-size: 14.5px;
+}
+.rased-density-wide .rased-strip-tab {
+  font-size: 15.5px;
+  padding: 7px 14px;
+}
+.rased-density-wide .rased-strip-meta-cadence {
+  font-size: 13.5px;
+}
+.rased-density-executive .rased-strip {
+  padding-inline: 30px;
+}
+.rased-density-executive .rased-strip-live,
+.rased-density-executive .rased-strip-meta {
+  font-size: 16px;
+}
+.rased-density-executive .rased-strip-tab {
+  font-size: 16.5px;
+  padding: 8px 16px;
+}
+.rased-density-executive .rased-strip-meta-cadence {
+  font-size: 14.5px;
+}
 
 /* =========================================================================
    KPI bar — metrics + filters layout
@@ -3059,6 +3206,11 @@
   background: #4fbbbd; color: #04252a; font-weight: 700;
   box-shadow: 0 2px 6px rgba(79, 187, 189, 0.35);
 }
+
+.rased-density-wide .rased-kpi-bar-filter-lbl { font-size: 12.4px; }
+.rased-density-wide .rased-segment-btn { font-size: 14.2px; padding: 7px 14px; }
+.rased-density-executive .rased-kpi-bar-filter-lbl { font-size: 13px; }
+.rased-density-executive .rased-segment-btn { font-size: 15.2px; padding: 8px 16px; }
 .rased-segment-cong .rased-segment-label { font-size: 12.5px; }
 .rased-segment-dot {
   width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
