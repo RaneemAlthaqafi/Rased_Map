@@ -19,7 +19,7 @@ from typing import Iterable
 
 import pandas as pd
 
-from ..config import QMO_DATA_DIR
+from ..config import DATA_DIR, QMO_DATA_DIR, QMO_UPLOAD_DIR
 
 QMO_LANES_FILENAME = "out_lanes.csv"
 QMO_FILES: dict[str, str] = {
@@ -285,7 +285,7 @@ SHIFT_DEFS = (
 
 
 def qmo_lanes_status() -> dict:
-    rows = _read_csv_cached(_qmo_data_dir() / QMO_LANES_FILENAME)
+    rows, path = _read_qmo_file(QMO_LANES_FILENAME)
     dates = sorted({date for row in rows if (date := _row_date(row)) is not None})
     ports = {
         _pick_text([row], PORT_NAME_KEYS) or str(_row_port_cd(row) or "")
@@ -298,12 +298,13 @@ def qmo_lanes_status() -> dict:
         "ports_found": len(ports),
         "date_range": f"{dates[0]} to {dates[-1]}" if dates else "-",
         "source_file": QMO_LANES_FILENAME,
+        "storage_path": str(path) if path else None,
     }
 
 
 def publish_lanes_upload(upload_path: Path) -> dict:
     """Validate and publish an uploaded QMO out_lanes file as canonical CSV."""
-    data_dir = _qmo_data_dir()
+    data_dir = _qmo_upload_dir()
     data_dir.mkdir(parents=True, exist_ok=True)
 
     df = _read_upload_dataframe(upload_path)
@@ -571,31 +572,67 @@ def compute_utilization(demand: float | int | None, capacity: float | int | None
 
 
 def _load_tables() -> tuple[dict[str, list[dict[str, str]]], dict[str, str | None]]:
-    data_dir = _qmo_data_dir()
-    freshness = _source_freshness(data_dir)
-    if not data_dir.is_dir():
-        return {}, freshness
-    return {
-        key: _read_csv_cached(data_dir / filename)
-        for key, filename in QMO_FILES.items()
-    }, freshness
+    tables: dict[str, list[dict[str, str]]] = {}
+    freshness: dict[str, str | None] = {}
+    for key, filename in QMO_FILES.items():
+        rows, path = _read_qmo_file(filename)
+        tables[key] = rows
+        freshness[filename] = _file_freshness(path) if path else None
+    return tables, freshness
 
 
 def _qmo_data_dir() -> Path:
     return Path(os.getenv("RASED_QMO_DATA_DIR", str(QMO_DATA_DIR)))
 
 
-def _source_freshness(data_dir: Path) -> dict[str, str | None]:
-    freshness: dict[str, str | None] = {}
-    for filename in QMO_FILES.values():
+def _qmo_upload_dir() -> Path:
+    env_upload = os.getenv("RASED_QMO_UPLOAD_DIR")
+    if env_upload:
+        return Path(env_upload)
+
+    env_data = os.getenv("RASED_QMO_DATA_DIR")
+    if env_data and env_data != "/app/qmo-data":
+        return Path(env_data)
+
+    return Path(os.getenv("RASED_QMO_UPLOAD_DIR", str(QMO_UPLOAD_DIR)))
+
+
+def qmo_upload_dir() -> Path:
+    return _qmo_upload_dir()
+
+
+def _qmo_read_dirs() -> list[Path]:
+    dirs = [_qmo_upload_dir(), _qmo_data_dir()]
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for path in dirs:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(path)
+    return unique
+
+
+def _read_qmo_file(filename: str) -> tuple[list[dict[str, str]], Path | None]:
+    first_path: Path | None = None
+    for data_dir in _qmo_read_dirs():
         path = data_dir / filename
-        try:
-            freshness[filename] = datetime.fromtimestamp(path.stat().st_mtime).isoformat(
-                timespec="seconds"
-            )
-        except OSError:
-            freshness[filename] = None
-    return freshness
+        if first_path is None:
+            first_path = path
+        rows = _read_csv_cached(path)
+        if rows:
+            return rows, path
+    return [], first_path
+
+
+def _file_freshness(path: Path | None) -> str | None:
+    if path is None:
+        return None
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
+    except OSError:
+        return None
 
 
 def _read_csv_cached(path: Path) -> list[dict[str, str]]:

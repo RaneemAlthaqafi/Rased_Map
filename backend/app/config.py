@@ -14,6 +14,11 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 # empty QMO responses instead of failing the app boot.
 QMO_DATA_DIR = Path(os.getenv("RASED_QMO_DATA_DIR", "/app/qmo-data"))
 
+# Admin-uploaded QMO data lives with the normal persistent app data so it
+# survives staging container recreates the same way traffic/actual/event uploads
+# do. The mounted QMO directory above remains a read fallback for shared exports.
+QMO_UPLOAD_DIR = Path(os.getenv("RASED_QMO_UPLOAD_DIR", str(DATA_DIR / "qmo-data")))
+
 # Where the latest uploaded Excel is stored (overwritten on each upload).
 EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"
 

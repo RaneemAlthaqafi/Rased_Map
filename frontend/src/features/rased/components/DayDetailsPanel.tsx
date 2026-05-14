@@ -97,6 +97,13 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
     () => forecastRows.filter((r) => r.date === date),
     [forecastRows, date]
   );
+  const activeRow = activeVisibleGroup
+    ? dayRows.find((row) => row.group === activeVisibleGroup)
+    : null;
+  const activeGap =
+    activeRow?.predicted != null && activeRow?.actual != null
+      ? activeRow.actual - activeRow.predicted
+      : null;
 
   const dow = new Date(date + "T00:00:00Z").getUTCDay();
   const dayName = isAr ? AR_DAY[dow] : EN_DAY[dow];
@@ -174,6 +181,22 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
               >
                 <span className="rased-day-active-filter-dot" aria-hidden />
                 {isAr ? activeLabel.ar : activeLabel.en}
+              </span>
+              <span className="rased-day-filter-context" aria-label={isAr ? "ملخص الفلتر المعروض" : "Visible filter summary"}>
+                <span>
+                  <b>{isAr ? "المتوقع" : "Forecast"}</b>
+                  {activeRow?.predicted != null ? formatNum(activeRow.predicted, lang) : "-"}
+                </span>
+                <span>
+                  <b>{isAr ? "الفعلي" : "Actual"}</b>
+                  {activeRow?.actual != null ? formatNum(activeRow.actual, lang) : "-"}
+                </span>
+                <span className={activeGap != null && activeGap > 0 ? "is-up" : activeGap != null && activeGap < 0 ? "is-down" : ""}>
+                  <b>{isAr ? "الفرق" : "Gap"}</b>
+                  {activeGap != null
+                    ? `${activeGap > 0 ? "+" : ""}${formatNum(activeGap, lang)}`
+                    : "-"}
+                </span>
               </span>
             </div>
           ) : null}

@@ -132,6 +132,36 @@ def test_qmo_endpoint_works_with_sample_files(monkeypatch, tmp_path):
     assert payload["riskLevel"] == "low"
 
 
+def test_qmo_uploaded_lanes_take_priority_over_mounted_exports(monkeypatch, tmp_path):
+    mounted_dir = tmp_path / "mounted"
+    upload_dir = tmp_path / "uploaded"
+    mounted_dir.mkdir()
+    upload_dir.mkdir()
+    monkeypatch.setenv("RASED_QMO_DATA_DIR", str(mounted_dir))
+    monkeypatch.setenv("RASED_QMO_UPLOAD_DIR", str(upload_dir))
+
+    _write(
+        mounted_dir / "out_lanes.csv",
+        """
+        PORT_CODE,PORT_NAME,DATE,HOUR,STAGE,UTILIZATION_PCT,IDEAL_LANES,IDEAL_EMP_NEEDED
+        31,Al Batha,2026-05-13,7,Mounted Plan,50,2,4
+        """,
+    )
+    _write(
+        upload_dir / "out_lanes.csv",
+        """
+        PORT_CODE,PORT_NAME,DATE,HOUR,STAGE,UTILIZATION_PCT,IDEAL_LANES,IDEAL_EMP_NEEDED
+        31,Al Batha,2026-05-13,7,Uploaded Plan,91,6,14
+        """,
+    )
+
+    board = qmo_store.get_resource_board(port_cd=31, date="2026-05-13")
+
+    assert board["hasQmoData"] is True
+    assert board["bottleneckStage"] == "Uploaded Plan"
+    assert board["neededLanes"] == 6
+
+
 def test_qmo_resource_table_reads_out_lanes_by_shift(monkeypatch, tmp_path):
     monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
     _write(

@@ -162,6 +162,24 @@ function RasedPageContent() {
     }
   }, []);
 
+  const handlePassengerDirectionChange = useCallback((direction: 1 | 2) => {
+    setPassengerDirection(direction);
+    if (dayDetailDate) {
+      setResourceDetailOpen(false);
+      setDayDetailKind("passenger");
+      setDayDetailGroup(direction);
+    }
+  }, [dayDetailDate]);
+
+  const handleCargoDirectionChange = useCallback((direction: 3 | 4) => {
+    setCargoDirection(direction);
+    if (dayDetailDate) {
+      setResourceDetailOpen(false);
+      setDayDetailKind("cargo");
+      setDayDetailGroup(direction);
+    }
+  }, [dayDetailDate]);
+
   // Close day panel when port deselected, segment changes, or port changes.
   useEffect(() => {
     setDayDetailDate(null);
@@ -224,9 +242,9 @@ function RasedPageContent() {
               segment={panelSegment}
               onSegmentChange={setPanelSegment}
               passengerDirection={passengerDirection}
-              onPassengerDirectionChange={setPassengerDirection}
+              onPassengerDirectionChange={handlePassengerDirectionChange}
               cargoDirection={cargoDirection}
-              onCargoDirectionChange={setCargoDirection}
+              onCargoDirectionChange={handleCargoDirectionChange}
               dateRange={dateRange}
               onDayClick={(d, k, g) => {
                 setResourceDetailOpen(false);

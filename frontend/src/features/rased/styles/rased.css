@@ -1067,6 +1067,44 @@
   background: #04252a;
   opacity: 1;
 }
+.rased-day-filter-context {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.rased-day-filter-context > span {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  color: #d8e2f0;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  font-size: 10.5px;
+  font-weight: 850;
+  font-feature-settings: "tnum" 1;
+}
+.rased-day-filter-context b {
+  color: #9bb5cc;
+  font-size: 9px;
+  font-weight: 800;
+}
+.rased-day-filter-context .is-up {
+  color: #fabb33;
+  border-color: rgba(250, 187, 51, 0.26);
+  background: rgba(250, 187, 51, 0.055);
+}
+.rased-day-filter-context .is-down {
+  color: #4fbbbd;
+  border-color: rgba(79, 187, 189, 0.24);
+  background: rgba(79, 187, 189, 0.055);
+}
 
 /* Summary cards (passenger / cargo) */
 .rased-day-summary-grid {
@@ -1290,6 +1328,7 @@
 @media (max-width: 720px) {
   .rased-day-panel { width: calc(100vw - 28px); }
   .rased-day-summary-grid { grid-template-columns: 1fr; }
+  .rased-day-filter-context { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── Glass overlay shown when a port has zero data in any source ───────── */
@@ -3757,6 +3796,22 @@
 }
 .rased-shell-light .rased-day-active-filter.is-active .rased-day-active-filter-dot {
   background: #fff;
+}
+.rased-shell-light .rased-day-filter-context > span {
+  color: #0d1b2a;
+  background: rgba(10,18,36,0.045);
+  border-color: rgba(10,18,36,0.08);
+}
+.rased-shell-light .rased-day-filter-context b { color: #5a7090; }
+.rased-shell-light .rased-day-filter-context .is-up {
+  color: #8b5e00;
+  background: rgba(250, 187, 51, 0.14);
+  border-color: rgba(250, 187, 51, 0.34);
+}
+.rased-shell-light .rased-day-filter-context .is-down {
+  color: #007c8a;
+  background: rgba(79, 187, 189, 0.13);
+  border-color: rgba(79, 187, 189, 0.3);
 }
 
 .rased-shell-light .rased-day-metric-lbl { color: #5a7090; }

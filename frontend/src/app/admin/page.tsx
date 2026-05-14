@@ -264,7 +264,7 @@ function AdminPageContent() {
 
   const handleQmoFile = useCallback(async (file: File) => {
     if (!file.name.match(/\.(xlsx?|csv)$/i)) {
-      setQmoError("Please upload the QMO out_lanes file as .csv, .xlsx, or .xls.");
+      setQmoError("Please upload the QMO resource plan as .csv, .xlsx, or .xls.");
       return;
     }
     setQmoStatus("uploading");
@@ -695,10 +695,9 @@ function AdminPageContent() {
         <section className="rased-admin-section">
           <h2>5. Upload QMO Resource Status</h2>
           <p className="rased-admin-desc">
-            Upload the actual <code>out_lanes.csv</code> export from QMO. This powers the
-            <strong> Resource Status </strong>
-            table in staging with recommended open lanes and assigned employees by shift,
-            direction, and procedure.
+            Upload the latest QMO resource plan. It will be saved in staging storage and
+            reused automatically after container restarts, so you only upload again when
+            the resource plan changes.
           </p>
 
           <div
@@ -717,7 +716,7 @@ function AdminPageContent() {
               accept=".xlsx,.xls,.csv"
               onChange={onQmoFileChange}
               className="rased-admin-file-input"
-              aria-label="Upload QMO out_lanes file"
+              aria-label="Upload QMO resource plan"
             />
 
             {qmoStatus === "uploading" ? (
@@ -730,10 +729,10 @@ function AdminPageContent() {
                   <line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
                 <span className="rased-admin-drop-label">
-                  Drag &amp; drop QMO out_lanes.csv — or click to browse
+                  Drag &amp; drop QMO resource plan — or click to browse
                 </span>
                 <span className="rased-admin-drop-hint">
-                  Output_V1 / out_lanes.csv · .csv / .xlsx
+                  Saved for future staging sessions · .csv / .xlsx
                 </span>
               </>
             )}
@@ -756,8 +755,8 @@ function AdminPageContent() {
                   <span className="rased-admin-result-lbl">Date range</span>
                 </div>
                 <div className="rased-admin-result-item">
-                  <span className="rased-admin-result-val">{qmoResult.source_file}</span>
-                  <span className="rased-admin-result-lbl">Stored as</span>
+                  <span className="rased-admin-result-val">Saved</span>
+                  <span className="rased-admin-result-lbl">Persistence</span>
                 </div>
               </div>
             </div>
@@ -774,7 +773,7 @@ function AdminPageContent() {
             <div className="rased-admin-alert is-success">
               <strong>✓ QMO Resource Status already loaded</strong>
               <p>
-                {health.qmo_lanes_rows?.toLocaleString() ?? 0} rows · {health.qmo_lanes_date_range ?? "-"}
+                {health.qmo_lanes_rows?.toLocaleString() ?? 0} rows · {health.qmo_lanes_date_range ?? "-"} · saved in staging storage
               </p>
             </div>
           )}

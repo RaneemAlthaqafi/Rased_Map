@@ -13,7 +13,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 
 from ..services.excel_parser import detect_schema
 
-from ..config import ACTUALS_PATH, ALIGNED_PATH, EVENTS_PATH, EXCEL_PATH, QMO_DATA_DIR
+from ..config import ACTUALS_PATH, ALIGNED_PATH, EVENTS_PATH, EXCEL_PATH
 from ..models.schemas import (
     ActualsUploadResult,
     AlignedUploadResult,
@@ -362,7 +362,7 @@ async def upload_qmo_lanes(file: UploadFile = File(...)):
     if suffix not in {".csv", ".xlsx", ".xls"}:
         raise HTTPException(status_code=400, detail="Please upload a QMO .csv, .xlsx, or .xls file.")
 
-    data_dir = Path(os.getenv("RASED_QMO_DATA_DIR", str(QMO_DATA_DIR)))
+    data_dir = qmo_store.qmo_upload_dir()
     data_dir.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=".qmo-lanes-upload-",
