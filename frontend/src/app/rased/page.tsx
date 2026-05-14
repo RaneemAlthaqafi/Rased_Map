@@ -44,6 +44,8 @@ function RasedPageContent() {
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [congestionFilter, setCongestionFilter] = useState<CongestionFilter>("all");
   const [panelSegment, setPanelSegment] = useState<PanelSegment>("general");
+  const [passengerDirection, setPassengerDirection] = useState<1 | 2>(1);
+  const [cargoDirection, setCargoDirection] = useState<3 | 4>(3);
   const [resetToken, setResetToken] = useState(0);
   const [shellTheme, setShellTheme] = useState<"dark" | "light">("dark");
 
@@ -110,6 +112,10 @@ function RasedPageContent() {
     selectedPort && operationalState?.portCd === selectedPort.portCd
       ? operationalState
       : null;
+  const activeDayDetailGroup =
+    dayDetailKind === "passenger" ? passengerDirection :
+    dayDetailKind === "cargo" ? cargoDirection :
+    dayDetailGroup;
 
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
@@ -183,6 +189,10 @@ function RasedPageContent() {
               onSelectDate={setSelectedDate}
               segment={panelSegment}
               onSegmentChange={setPanelSegment}
+              passengerDirection={passengerDirection}
+              onPassengerDirectionChange={setPassengerDirection}
+              cargoDirection={cargoDirection}
+              onCargoDirectionChange={setCargoDirection}
               dateRange={dateRange}
               onDayClick={(d, k, g) => {
                 setResourceDetailOpen(false);
@@ -216,7 +226,7 @@ function RasedPageContent() {
             date={dayDetailDate}
             forecastRows={forecastRowsForPort}
             kind={dayDetailKind}
-            activeGroup={dayDetailGroup}
+            activeGroup={activeDayDetailGroup}
             lang={lang}
             onClose={() => { setDayDetailDate(null); setDayDetailGroup(null); }}
           />

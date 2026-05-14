@@ -930,6 +930,25 @@
   background: #04252a;
   opacity: 1;
 }
+.rased-day-passive-filter {
+  --filter-accent: #4fbbbd;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 11px;
+  color: #04252a;
+  background: var(--filter-accent);
+  border: 1px solid var(--filter-accent);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1), 0 0 18px color-mix(in srgb, var(--filter-accent) 28%, transparent);
+}
+.rased-day-passive-filter .rased-day-active-filter-dot {
+  background: #04252a;
+  opacity: 1;
+}
 
 /* Summary cards (passenger / cargo) */
 .rased-day-summary-grid {
@@ -1286,6 +1305,10 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
 }
 .rased-dir-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   background: transparent; border: 0;
   min-width: 70px;
   padding: 6px 13px;
@@ -1295,6 +1318,21 @@
   font-family: inherit;
 }
 .rased-dir-toggle-btn:hover { color: #f4f7fd; }
+.rased-dir-toggle-btn:focus-visible {
+  outline: 2px solid #75ece5;
+  outline-offset: 2px;
+}
+.rased-dir-toggle-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.55;
+}
 .rased-dir-toggle-btn.is-active {
   background: linear-gradient(135deg, #4fbbbd, #75ece5);
   color: #04252a;
@@ -1302,6 +1340,10 @@
     0 0 0 1px rgba(79, 187, 189, 0.58),
     0 8px 20px rgba(79, 187, 189, 0.22);
   transform: translateY(-1px);
+}
+.rased-dir-toggle-btn.is-active .rased-dir-toggle-mark {
+  opacity: 1;
+  background: rgba(4, 37, 42, 0.12);
 }
 
 .rased-shell-light .rased-general-chart-block { background: rgba(9, 150, 212, 0.04); border-color: rgba(9, 150, 212, 0.14); }
@@ -1819,11 +1861,8 @@
 .rased-resource-table-sec {
   min-height: 100%;
 }
-.rased-resource-details-panel {
-  width: min(760px, calc(100vw - 48px));
-}
 .rased-resource-details-body {
-  padding: 12px;
+  padding: 14px 18px 18px;
 }
 .rased-resource-table-shell {
   display: grid;
@@ -1839,6 +1878,17 @@
 .rased-resource-details-table {
   grid-template-rows: minmax(0, 1fr);
   min-height: 100%;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .rased-resource-table-top {
   display: flex;
@@ -1901,7 +1951,7 @@
 }
 .rased-qmo-table-wrap {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
@@ -1921,17 +1971,96 @@
   color: #f4f7fd;
   font-weight: 950;
 }
+.rased-qmo-filterbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+}
+.rased-qmo-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
+}
+.rased-qmo-filter-chip,
+.rased-qmo-clear {
+  border: 0;
+  font-family: inherit;
+  font-weight: 900;
+  cursor: pointer;
+}
+.rased-qmo-filter-chip {
+  min-height: 28px;
+  padding: 5px 9px;
+  color: #9bb5cc;
+  background: transparent;
+  border-radius: 999px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.rased-qmo-filter-chip:hover {
+  color: #f4f7fd;
+}
+.rased-qmo-filter-chip:focus-visible,
+.rased-qmo-clear:focus-visible,
+.rased-qmo-search input:focus-visible {
+  outline: 2px solid #75ece5;
+  outline-offset: 2px;
+}
+.rased-qmo-filter-chip.is-active {
+  color: #04252a;
+  background: linear-gradient(135deg, #4fbbbd, #75ece5);
+  box-shadow: 0 0 0 1px rgba(79, 187, 189, 0.38), 0 6px 14px rgba(79, 187, 189, 0.16);
+}
+.rased-qmo-search {
+  flex: 1 1 150px;
+  min-width: 140px;
+}
+.rased-qmo-search input {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  color: #f4f7fd;
+  background: rgba(4, 24, 30, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+}
+.rased-qmo-search input::placeholder {
+  color: #86a8b8;
+}
+.rased-qmo-clear {
+  min-height: 30px;
+  padding: 6px 10px;
+  color: #fabb33;
+  background: rgba(250, 187, 51, 0.12);
+  border: 1px solid rgba(250, 187, 51, 0.24);
+  border-radius: 8px;
+  font-size: 10.5px;
+}
 .rased-qmo-table-scroll {
   min-width: 0;
   overflow: auto;
 }
 .rased-qmo-resource-table {
   width: 100%;
-  min-width: 680px;
+  min-width: 720px;
   border-collapse: separate;
   border-spacing: 0;
   color: #f4f7fd;
-  table-layout: fixed;
+  table-layout: auto;
 }
 .rased-qmo-resource-table th,
 .rased-qmo-resource-table td {
@@ -1954,10 +2083,17 @@
   top: 45px;
   background: rgba(6, 39, 47, 0.96);
 }
+.rased-qmo-resource-table tbody tr:nth-child(even) td {
+  background-color: rgba(255, 255, 255, 0.018);
+}
+.rased-qmo-resource-table tbody tr:hover td {
+  background-color: rgba(79, 187, 189, 0.055);
+}
 .rased-qmo-shift-head span,
 .rased-qmo-shift-head small {
   display: block;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
 }
 .rased-qmo-shift-head span {
   color: #68d9da;
@@ -3320,6 +3456,37 @@
 }
 .rased-shell-light .rased-qmo-table-loading {
   color: #50647a;
+}
+.rased-shell-light .rased-qmo-filterbar {
+  background: rgba(10, 18, 36, 0.025);
+  border-bottom-color: rgba(10, 18, 36, 0.08);
+}
+.rased-shell-light .rased-qmo-filter-group {
+  background: rgba(10, 18, 36, 0.04);
+  border-color: rgba(10, 18, 36, 0.1);
+}
+.rased-shell-light .rased-qmo-filter-chip {
+  color: #5a7090;
+}
+.rased-shell-light .rased-qmo-filter-chip:hover {
+  color: #0d1b2a;
+}
+.rased-shell-light .rased-qmo-filter-chip.is-active {
+  color: #fff;
+  background: linear-gradient(135deg, #0996d4, #4fbbbd);
+}
+.rased-shell-light .rased-qmo-search input {
+  color: #0d1b2a;
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(10, 18, 36, 0.12);
+}
+.rased-shell-light .rased-qmo-search input::placeholder {
+  color: #6e7f93;
+}
+.rased-shell-light .rased-qmo-clear {
+  color: #8a5b00;
+  background: rgba(250, 187, 51, 0.18);
+  border-color: rgba(250, 187, 51, 0.32);
 }
 .rased-shell-light .rased-day-active-filter {
   color: #334868;

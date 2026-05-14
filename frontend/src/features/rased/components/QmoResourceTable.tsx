@@ -9,6 +9,8 @@ import {
 } from "@/lib/api/rased-api";
 
 type Lang = "ar" | "en";
+type DirectionFilter = "all" | "arrival" | "departure";
+type PressureFilter = "all" | "attention" | "ok";
 
 interface Props {
   portCd: number;
@@ -33,6 +35,14 @@ const LABELS = {
     shift1: "\u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629 \u0627\u0644\u0623\u0648\u0644\u0649",
     shift2: "\u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629 \u0627\u0644\u062b\u0627\u0646\u064a\u0629",
     shift3: "\u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629 \u0627\u0644\u062b\u0627\u0644\u062b\u0629",
+    all: "\u0627\u0644\u0643\u0644",
+    allShifts: "\u0643\u0644 \u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0627\u062a",
+    pressure: "\u0627\u0644\u0636\u063a\u0637",
+    needsAttention: "\u062a\u062d\u062a\u0627\u062c \u0645\u062a\u0627\u0628\u0639\u0629",
+    ok: "\u0645\u0633\u062a\u0642\u0631",
+    searchPlaceholder: "\u0627\u0628\u062d\u062b \u0639\u0646 \u0625\u062c\u0631\u0627\u0621",
+    clear: "\u0645\u0633\u062d",
+    noMatches: "\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u062a\u0627\u0626\u062c \u0645\u0637\u0627\u0628\u0642\u0629 \u0644\u0644\u0641\u0644\u0627\u062a\u0631 \u0627\u0644\u062d\u0627\u0644\u064a\u0629",
   },
   en: {
     loading: "Loading resource status...",
@@ -50,6 +60,14 @@ const LABELS = {
     shift1: "Shift 1",
     shift2: "Shift 2",
     shift3: "Shift 3",
+    all: "All",
+    allShifts: "All shifts",
+    pressure: "Pressure",
+    needsAttention: "Needs attention",
+    ok: "OK",
+    searchPlaceholder: "Search procedure",
+    clear: "Clear",
+    noMatches: "No results match the current filters",
   },
 } as const;
 
@@ -73,6 +91,13 @@ function directionLabel(row: QmoResourceTableRow, lang: Lang): string {
   if (key.includes("depart") || key.includes("out") || key.includes("export")) return LABELS.en.departure;
   if (key.includes("arrival") || key.includes("in") || key.includes("import")) return LABELS.en.arrival;
   return row.direction || row.directionAr;
+}
+
+function directionKind(row: QmoResourceTableRow): Exclude<DirectionFilter, "all"> | null {
+  const key = `${row.direction} ${row.directionAr}`.toLowerCase();
+  if (key.includes("depart") || key.includes("out") || key.includes("export")) return "departure";
+  if (key.includes("arrival") || key.includes("in") || key.includes("import")) return "arrival";
+  return null;
 }
 
 function formatNumber(value: number | null | undefined, lang: Lang): string {
@@ -103,6 +128,15 @@ function cellTone(cell: QmoResourceShiftCell): string {
   return "is-ok";
 }
 
+function cellNeedsAttention(cell: QmoResourceShiftCell): boolean {
+  const tone = cellTone(cell);
+  return tone === "is-hot" || tone === "is-watch";
+}
+
+function normaliseSearch(value: string | null | undefined): string {
+  return (value ?? "").toLocaleLowerCase();
+}
+
 function ResourceValue({
   cell,
   field,
@@ -127,6 +161,10 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
   const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [directionFilter, setDirectionFilter] = useState<DirectionFilter>("all");
+  const [shiftFilter, setShiftFilter] = useState<string>("all");
+  const [pressureFilter, setPressureFilter] = useState<PressureFilter>("all");
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -158,6 +196,33 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
     if (!table?.sourceFreshness) return null;
     return Object.values(table.sourceFreshness).filter(Boolean).sort().at(-1) ?? null;
   }, [table]);
+  const visibleShifts = useMemo(() => {
+    if (shiftFilter === "all") return shifts;
+    return shifts.filter((shift) => shift.shiftId === shiftFilter);
+  }, [shiftFilter, shifts]);
+  const filteredRows = useMemo(() => {
+    const query = normaliseSearch(search.trim());
+    return (table?.rows ?? []).filter((row) => {
+      if (directionFilter !== "all" && directionKind(row) !== directionFilter) return false;
+      const rowCells = row.shifts.filter((cell) => shiftFilter === "all" || cell.shiftId === shiftFilter);
+      const hasAttention = rowCells.some(cellNeedsAttention);
+      if (pressureFilter === "attention" && !hasAttention) return false;
+      if (pressureFilter === "ok" && hasAttention) return false;
+      if (query) {
+        const haystack = [
+          row.direction,
+          row.directionAr,
+          row.procedure,
+          row.procedureAr,
+          row.laneType,
+        ].map(normaliseSearch).join(" ");
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [directionFilter, pressureFilter, search, shiftFilter, table?.rows]);
+  const hasActiveFilters =
+    directionFilter !== "all" || shiftFilter !== "all" || pressureFilter !== "all" || search.trim().length > 0;
 
   if (loading) {
     return <div className="rased-qmo-table-loading">{labels.loading}</div>;
@@ -199,47 +264,150 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
         </span>
       </div>
 
-      <div className="rased-qmo-table-scroll">
-        <table className="rased-qmo-resource-table">
-          <thead>
-            <tr>
-              <th rowSpan={2}>{labels.direction}</th>
-              <th rowSpan={2}>{labels.procedure}</th>
-              {shifts.map((shift) => (
-                <th key={shift.shiftId} colSpan={2} className="rased-qmo-shift-head">
-                  <span>{shiftLabel(shift, lang)}</span>
-                  <small>{shift.timeRange}</small>
-                </th>
-              ))}
-            </tr>
-            <tr>
-              {shifts.map((shift) => (
-                <Fragment key={`${shift.shiftId}-subhead`}>
-                  <th className="rased-qmo-subhead">{labels.lanes}</th>
-                  <th className="rased-qmo-subhead">{labels.employees}</th>
-                </Fragment>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {table.rows.map((row) => (
-              <tr key={`${row.direction}-${row.procedure}-${row.laneType ?? ""}`}>
-                <td className="rased-qmo-direction-cell">{directionLabel(row, lang)}</td>
-                <td className="rased-qmo-procedure-cell">
-                  <strong>{row.procedureAr || row.procedure}</strong>
-                  {row.laneType ? <span>{row.laneType}</span> : null}
-                </td>
-                {row.shifts.map((cell) => (
-                  <Fragment key={`${row.direction}-${row.procedure}-${cell.shiftId}`}>
-                    <ResourceValue cell={cell} field="recommendedLanes" lang={lang} />
-                    <ResourceValue cell={cell} field="recommendedEmployees" lang={lang} />
+      <div className="rased-qmo-filterbar" aria-label={lang === "ar" ? "\u0641\u0644\u0627\u062a\u0631 \u062c\u062f\u0648\u0644 \u0627\u0644\u0645\u0648\u0627\u0631\u062f" : "Resource table filters"}>
+        <div className="rased-qmo-filter-group" role="radiogroup" aria-label={labels.direction}>
+          {([
+            ["all", labels.all],
+            ["arrival", labels.arrival],
+            ["departure", labels.departure],
+          ] as Array<[DirectionFilter, string]>).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={directionFilter === value ? "true" : "false"}
+              className={`rased-qmo-filter-chip ${directionFilter === value ? "is-active" : ""}`}
+              onClick={() => setDirectionFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="rased-qmo-filter-group" role="radiogroup" aria-label={lang === "ar" ? "\u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629" : "Shift"}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={shiftFilter === "all" ? "true" : "false"}
+            className={`rased-qmo-filter-chip ${shiftFilter === "all" ? "is-active" : ""}`}
+            onClick={() => setShiftFilter("all")}
+          >
+            {labels.allShifts}
+          </button>
+          {shifts.map((shift) => (
+            <button
+              key={shift.shiftId}
+              type="button"
+              role="radio"
+              aria-checked={shiftFilter === shift.shiftId ? "true" : "false"}
+              className={`rased-qmo-filter-chip ${shiftFilter === shift.shiftId ? "is-active" : ""}`}
+              onClick={() => setShiftFilter(shift.shiftId)}
+            >
+              {shiftLabel(shift, lang)}
+            </button>
+          ))}
+        </div>
+
+        <div className="rased-qmo-filter-group" role="radiogroup" aria-label={labels.pressure}>
+          {([
+            ["all", labels.all],
+            ["attention", labels.needsAttention],
+            ["ok", labels.ok],
+          ] as Array<[PressureFilter, string]>).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={pressureFilter === value ? "true" : "false"}
+              className={`rased-qmo-filter-chip ${pressureFilter === value ? "is-active" : ""}`}
+              onClick={() => setPressureFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <label className="rased-qmo-search">
+          <span className="sr-only">{labels.searchPlaceholder}</span>
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={labels.searchPlaceholder}
+          />
+        </label>
+
+        {hasActiveFilters ? (
+          <button
+            type="button"
+            className="rased-qmo-clear"
+            onClick={() => {
+              setDirectionFilter("all");
+              setShiftFilter("all");
+              setPressureFilter("all");
+              setSearch("");
+            }}
+          >
+            {labels.clear}
+          </button>
+        ) : null}
+      </div>
+
+      {filteredRows.length === 0 ? (
+        <div className="rased-resource-empty-state rased-resource-empty-state-compact" role="status">
+          <strong>{labels.noMatches}</strong>
+        </div>
+      ) : (
+        <div className="rased-qmo-table-scroll">
+          <table className="rased-qmo-resource-table">
+            <thead>
+              <tr>
+                <th rowSpan={2}>{labels.direction}</th>
+                <th rowSpan={2}>{labels.procedure}</th>
+                {visibleShifts.map((shift) => (
+                  <th key={shift.shiftId} colSpan={2} className="rased-qmo-shift-head">
+                    <span>{shiftLabel(shift, lang)}</span>
+                    <small>{shift.timeRange}</small>
+                  </th>
+                ))}
+              </tr>
+              <tr>
+                {visibleShifts.map((shift) => (
+                  <Fragment key={`${shift.shiftId}-subhead`}>
+                    <th className="rased-qmo-subhead">{labels.lanes}</th>
+                    <th className="rased-qmo-subhead">{labels.employees}</th>
                   </Fragment>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {filteredRows.map((row) => (
+                <tr key={`${row.direction}-${row.procedure}-${row.laneType ?? ""}`}>
+                  <td className="rased-qmo-direction-cell">{directionLabel(row, lang)}</td>
+                  <td className="rased-qmo-procedure-cell">
+                    <strong>{row.procedureAr || row.procedure}</strong>
+                    {row.laneType ? <span>{row.laneType}</span> : null}
+                  </td>
+                  {visibleShifts.map((shift) => {
+                    const cell = row.shifts.find((item) => item.shiftId === shift.shiftId) ?? {
+                      ...shift,
+                      recommendedLanes: null,
+                      recommendedEmployees: null,
+                      utilizationPct: null,
+                      status: null,
+                    };
+                    return (
+                      <Fragment key={`${row.direction}-${row.procedure}-${shift.shiftId}`}>
+                        <ResourceValue cell={cell} field="recommendedLanes" lang={lang} />
+                        <ResourceValue cell={cell} field="recommendedEmployees" lang={lang} />
+                      </Fragment>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

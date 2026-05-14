@@ -51,8 +51,9 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
   const isAr = lang === "ar";
   const portCdNum = parseInt(port.portCd, 10);
 
-  // Pick the group ids available in this detail panel based on the chart the
-  // user clicked. If the user clicked a specific direction, start there.
+  // Pick the group ids available in this detail panel based on the direction
+  // selected in the operational panel. This panel reflects that selection; it
+  // does not own another interactive filter.
   const filterGroups = useMemo<ReadonlyArray<TrafficGroup>>(
     () => (
       kind === "passenger" ? [1, 2] :
@@ -61,18 +62,15 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
     ),
     [kind],
   );
-  const initialGroup = activeGroup && filterGroups.includes(activeGroup) ? activeGroup : null;
-  const [selectedGroup, setSelectedGroup] = useState<TrafficGroup | null>(initialGroup);
-  const visibleGroups: ReadonlyArray<TrafficGroup> = selectedGroup ? [selectedGroup] : filterGroups;
+  const activeVisibleGroup = activeGroup && filterGroups.includes(activeGroup) ? activeGroup : null;
+  const visibleGroups: ReadonlyArray<TrafficGroup> = activeVisibleGroup ? [activeVisibleGroup] : filterGroups;
+  const activeMeta = activeVisibleGroup ? GROUP_META[activeVisibleGroup] : null;
+  const activeLabel = activeVisibleGroup ? GROUP_FILTER_LABELS[activeVisibleGroup] : null;
 
   const sectionLabel =
     kind === "passenger" ? (isAr ? "حركة المسافرين" : "Passenger traffic") :
     kind === "cargo"     ? (isAr ? "حركة الشحن"   : "Cargo traffic") :
                            (isAr ? "أحجام الحركة لليوم" : "Daily traffic volumes");
-
-  useEffect(() => {
-    setSelectedGroup(activeGroup && filterGroups.includes(activeGroup) ? activeGroup : null);
-  }, [activeGroup, date, kind, filterGroups]);
 
   // Allow ESC to close — small UX detail that adds polish.
   useEffect(() => {
@@ -168,27 +166,17 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
                 : "Predicted vs. actual per direction — with forecast accuracy"}
             </span>
           </header>
-          <div className="rased-day-active-filters" aria-label={isAr ? "الفلاتر النشطة" : "Active filters"}>
-            {filterGroups.map((g) => {
-              const meta = GROUP_META[g];
-              const label = GROUP_FILTER_LABELS[g];
-              const isActive = selectedGroup === g;
-              return (
-                <button
-                  type="button"
-                  key={g}
-                  className={`rased-day-active-filter ${isActive ? "is-active" : ""}`}
-                  onClick={() => setSelectedGroup(g)}
-                  style={{
-                    "--filter-accent": meta.accent,
-                  } as CSSProperties}
-                >
-                  <span className="rased-day-active-filter-dot" aria-hidden />
-                  {isAr ? label.ar : label.en}
-                </button>
-              );
-            })}
-          </div>
+          {activeMeta && activeLabel ? (
+            <div className="rased-day-active-filters" aria-label={isAr ? "الاتجاه المعروض" : "Visible direction"}>
+              <span
+                className="rased-day-passive-filter"
+                style={{ "--filter-accent": activeMeta.accent } as CSSProperties}
+              >
+                <span className="rased-day-active-filter-dot" aria-hidden />
+                {isAr ? activeLabel.ar : activeLabel.en}
+              </span>
+            </div>
+          ) : null}
           <div className={`rased-day-summary-grid ${visibleGroups.length === 2 ? "is-pair" : ""}`}>
             {visibleGroups.map((g) => {
               const r = dayRows.find((x) => x.group === g);

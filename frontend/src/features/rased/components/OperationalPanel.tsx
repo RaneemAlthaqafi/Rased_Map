@@ -33,6 +33,10 @@ interface Props {
   onSelectDate: (d: string) => void;
   segment: PanelSegment;
   onSegmentChange: (s: PanelSegment) => void;
+  passengerDirection: 1 | 2;
+  onPassengerDirectionChange: (group: 1 | 2) => void;
+  cargoDirection: 3 | 4;
+  onCargoDirectionChange: (group: 3 | 4) => void;
   dateRange: DateRange | null;
   /** Open the day-details side panel for this date. */
   onDayClick?: (date: string, kind?: "passenger" | "cargo", group?: 1 | 2 | 3 | 4) => void;
@@ -110,6 +114,10 @@ export function OperationalPanel({
   onSelectDate,
   segment,
   onSegmentChange,
+  passengerDirection,
+  onPassengerDirectionChange,
+  cargoDirection,
+  onCargoDirectionChange,
   dateRange,
   onDayClick,
   onOpenResourceStatus,
@@ -165,11 +173,9 @@ export function OperationalPanel({
   const [view, setView] = useState<View>("list");
   const [showShifts, setShowShifts] = useState(false);
   const [showLanes, setShowLanes] = useState(false);
-  // Toggles on the General tab: pick which direction to display per traffic class.
-  // Passengers: 1 = قدوم (Arrival), 2 = مغادرة (Departure).
-  // Cargo:      3 = استيراد (Import), 4 = تصدير (Export).
-  const [paxDir, setPaxDir] = useState<1 | 2>(1);
-  const [cargoDir, setCargoDir] = useState<3 | 4>(3);
+  // Toggles on the General tab: page-owned so open detail panels update live.
+  const paxDir = passengerDirection;
+  const cargoDir = cargoDirection;
   // Forecast rows for this port from the backend (empty when offline or no data).
   const [forecastRows, setForecastRows] = useState<ForecastPoint[]>([]);
   const [forecastLoading, setForecastLoading] = useState(true);
@@ -667,20 +673,22 @@ export function OperationalPanel({
                         <span className="rased-general-chart-dot" style={{ background: paxAccent }} />
                         {isAr ? "المسافرون" : "Passengers"}
                       </div>
-                      <div className="rased-dir-toggle" role="tablist">
+                      <div className="rased-dir-toggle" role="radiogroup" aria-label={isAr ? "اتجاه المسافرين" : "Passenger direction"}>
                         <button
-                          type="button" role="tab" aria-selected={paxDir === 1 ? "true" : "false"}
+                          type="button" role="radio" aria-checked={paxDir === 1 ? "true" : "false"}
                           className={`rased-dir-toggle-btn ${paxDir === 1 ? "is-active" : ""}`}
-                          onClick={() => setPaxDir(1)}
+                          onClick={() => onPassengerDirectionChange(1)}
                         >
-                          {isAr ? "قدوم" : "Arrival"}
+                          <span className="rased-dir-toggle-mark" aria-hidden>{paxDir === 1 ? "✓" : ""}</span>
+                          <span>{isAr ? "قدوم" : "Arrival"}</span>
                         </button>
                         <button
-                          type="button" role="tab" aria-selected={paxDir === 2 ? "true" : "false"}
+                          type="button" role="radio" aria-checked={paxDir === 2 ? "true" : "false"}
                           className={`rased-dir-toggle-btn ${paxDir === 2 ? "is-active" : ""}`}
-                          onClick={() => setPaxDir(2)}
+                          onClick={() => onPassengerDirectionChange(2)}
                         >
-                          {isAr ? "مغادرة" : "Departure"}
+                          <span className="rased-dir-toggle-mark" aria-hidden>{paxDir === 2 ? "✓" : ""}</span>
+                          <span>{isAr ? "مغادرة" : "Departure"}</span>
                         </button>
                       </div>
                     </div>
@@ -706,20 +714,22 @@ export function OperationalPanel({
                         <span className="rased-general-chart-dot" style={{ background: cargoAccent }} />
                         {isAr ? "الشحن" : "Cargo"}
                       </div>
-                      <div className="rased-dir-toggle" role="tablist">
+                      <div className="rased-dir-toggle" role="radiogroup" aria-label={isAr ? "اتجاه الشحن" : "Cargo direction"}>
                         <button
-                          type="button" role="tab" aria-selected={cargoDir === 3 ? "true" : "false"}
+                          type="button" role="radio" aria-checked={cargoDir === 3 ? "true" : "false"}
                           className={`rased-dir-toggle-btn ${cargoDir === 3 ? "is-active" : ""}`}
-                          onClick={() => setCargoDir(3)}
+                          onClick={() => onCargoDirectionChange(3)}
                         >
-                          {isAr ? "استيراد" : "Import"}
+                          <span className="rased-dir-toggle-mark" aria-hidden>{cargoDir === 3 ? "✓" : ""}</span>
+                          <span>{isAr ? "استيراد" : "Import"}</span>
                         </button>
                         <button
-                          type="button" role="tab" aria-selected={cargoDir === 4 ? "true" : "false"}
+                          type="button" role="radio" aria-checked={cargoDir === 4 ? "true" : "false"}
                           className={`rased-dir-toggle-btn ${cargoDir === 4 ? "is-active" : ""}`}
-                          onClick={() => setCargoDir(4)}
+                          onClick={() => onCargoDirectionChange(4)}
                         >
-                          {isAr ? "تصدير" : "Export"}
+                          <span className="rased-dir-toggle-mark" aria-hidden>{cargoDir === 4 ? "✓" : ""}</span>
+                          <span>{isAr ? "تصدير" : "Export"}</span>
                         </button>
                       </div>
                     </div>
