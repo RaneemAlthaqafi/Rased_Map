@@ -188,8 +188,8 @@ const TOUR_STEPS: TourStep[] = [
       en: "Resource status",
     },
     body: {
-      ar: "هذا الزر يفتح جدول توصيات المسارات والموظفين للمنفذ عند ربط ملف الموارد.",
-      en: "This button opens the lane and staffing recommendations table once the resource file is connected.",
+      ar: "\u0647\u0630\u0627 \u0627\u0644\u0632\u0631 \u064a\u0641\u062a\u062d \u062a\u0648\u0635\u064a\u0627\u062a \u0627\u0644\u0645\u0633\u0627\u0631\u0627\u062a \u0648\u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646 \u0644\u0644\u0645\u0646\u0641\u0630 \u0639\u0646\u062f \u062a\u062d\u062f\u064a\u062b \u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0645\u0648\u0627\u0631\u062f.",
+      en: "This button opens the lane and staffing recommendations after resource data is updated.",
     },
     objective: {
       ar: "افتح حالة الموارد عند الحاجة فقط.",

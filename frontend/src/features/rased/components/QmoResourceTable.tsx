@@ -19,8 +19,8 @@ interface Props {
 const LABELS = {
   ar: {
     loading: "\u062c\u0627\u0631\u064a \u062a\u062d\u0645\u064a\u0644 \u062d\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f...",
-    missingTitle: "\u0644\u0627 \u062a\u0648\u062c\u062f \u0628\u064a\u0627\u0646\u0627\u062a QMO \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0646\u0641\u0630",
-    missingBody: "\u0627\u0631\u0641\u0639 \u0645\u0644\u0641 out_lanes.csv \u0645\u0646 \u0635\u0641\u062d\u0629 \u0627\u0644\u0623\u062f\u0645\u0646\u060c \u062b\u0645 \u0627\u0639\u062f \u0641\u062a\u062d \u062d\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f.",
+    missingTitle: "\u0644\u0627 \u062a\u0648\u062c\u062f \u0628\u064a\u0627\u0646\u0627\u062a \u0645\u0648\u0627\u0631\u062f \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0646\u0641\u0630",
+    missingBody: "\u0628\u064a\u0627\u0646\u0627\u062a \u062d\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f \u063a\u064a\u0631 \u0645\u0631\u0641\u0648\u0639\u0629 \u0628\u0639\u062f. \u062d\u062f\u062b \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a \u0645\u0646 \u0628\u0648\u0627\u0628\u0629 \u0627\u0644\u0625\u062f\u0627\u0631\u0629 \u062b\u0645 \u0623\u0639\u062f \u0641\u062a\u062d \u062d\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f.",
     failedTitle: "\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u062c\u062f\u0648\u0644 \u0627\u0644\u0645\u0648\u0627\u0631\u062f",
     direction: "\u0627\u062a\u062c\u0627\u0647 \u0627\u0644\u062d\u0631\u0643\u0629",
     procedure: "\u0627\u0644\u0625\u062c\u0631\u0627\u0621",
@@ -36,8 +36,8 @@ const LABELS = {
   },
   en: {
     loading: "Loading resource status...",
-    missingTitle: "No QMO data for this port",
-    missingBody: "Upload out_lanes.csv from the admin page, then reopen Resource Status.",
+    missingTitle: "No resource status data for this port",
+    missingBody: "Resource status data has not been uploaded yet. Update the data from the admin portal, then reopen Resource Status.",
     failedTitle: "Could not load Resource Status table",
     direction: "Direction",
     procedure: "Procedure",
@@ -154,6 +154,10 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
     const firstRow = table?.rows[0];
     return firstRow?.shifts ?? [];
   }, [table]);
+  const updatedAt = useMemo(() => {
+    if (!table?.sourceFreshness) return null;
+    return Object.values(table.sourceFreshness).filter(Boolean).sort().at(-1) ?? null;
+  }, [table]);
 
   if (loading) {
     return <div className="rased-qmo-table-loading">{labels.loading}</div>;
@@ -191,7 +195,7 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
           {labels.date}: <strong>{table.date}</strong>
         </span>
         <span>
-          {labels.freshness}: <strong>{formatFreshness(table.sourceFreshness["out_lanes.csv"], lang)}</strong>
+          {labels.freshness}: <strong>{formatFreshness(updatedAt, lang)}</strong>
         </span>
       </div>
 

@@ -74,8 +74,8 @@ export function QmoResourceBoard({
 
   const title = isAr ? "حالة الموارد" : "Resource Status";
   const subtitle = isAr
-    ? "جدول المسارات والموظفين من ملف out_lanes.csv"
-    : "Lane and staffing table from out_lanes.csv";
+    ? "\u062a\u0648\u0635\u064a\u0627\u062a \u0627\u0644\u0645\u0633\u0627\u0631\u0627\u062a \u0648\u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646 \u062d\u0633\u0628 \u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629"
+    : "Lane and staffing recommendations by shift";
   const statusLabel =
     resourceState === "loading"
       ? (isAr ? "تحديث" : "Syncing")
@@ -101,7 +101,7 @@ export function QmoResourceBoard({
         </span>
         <span className="rased-resource-status-copy">
           <span className="rased-resource-eyebrow">
-            {isAr ? "إدارة موارد المنفذ" : "Port Resource Management"}
+            {isAr ? "\u0625\u062f\u0627\u0631\u0629 \u0645\u0648\u0627\u0631\u062f \u0627\u0644\u0645\u0646\u0641\u0630" : "Port Resource Management"}
           </span>
           <strong>{title}</strong>
           <span>{freshnessLabel}</span>

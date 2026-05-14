@@ -900,6 +900,18 @@
   border-radius: 999px;
   font-size: 11px;
   font-weight: 850;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.rased-day-active-filter:hover {
+  color: #f4f7fd;
+  border-color: color-mix(in srgb, var(--filter-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--filter-accent) 14%, transparent);
+}
+.rased-day-active-filter:focus-visible {
+  outline: 2px solid var(--filter-accent);
+  outline-offset: 2px;
 }
 .rased-day-active-filter-dot {
   width: 7px;
@@ -1807,6 +1819,12 @@
 .rased-resource-table-sec {
   min-height: 100%;
 }
+.rased-resource-details-panel {
+  width: min(760px, calc(100vw - 48px));
+}
+.rased-resource-details-body {
+  padding: 12px;
+}
 .rased-resource-table-shell {
   display: grid;
   grid-template-rows: auto minmax(260px, 1fr);
@@ -1817,6 +1835,10 @@
   background:
     linear-gradient(180deg, rgba(5, 43, 48, 0.76), rgba(4, 28, 34, 0.74)),
     rgba(255, 255, 255, 0.02);
+}
+.rased-resource-details-table {
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 100%;
 }
 .rased-resource-table-top {
   display: flex;

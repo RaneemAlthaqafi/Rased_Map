@@ -6,6 +6,7 @@ import { NationwideKpiBar } from "@/features/rased/components/NationwideKpiBar";
 import { RasedMap } from "@/features/rased/components/RasedMap";
 import { OperationalPanel } from "@/features/rased/components/OperationalPanel";
 import { DayDetailsPanel } from "@/features/rased/components/DayDetailsPanel";
+import { QmoResourceDetailsPanel } from "@/features/rased/components/QmoResourceDetailsPanel";
 import { TimeframeStrip } from "@/features/rased/components/TimeframeStrip";
 import { RasedOnboarding } from "@/features/rased/components/RasedOnboarding";
 import { useRealData } from "@/features/rased/api/useRealData";
@@ -54,6 +55,7 @@ function RasedPageContent() {
   const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
   const [dayDetailKind, setDayDetailKind] = useState<DayDetailKind>("all");
   const [dayDetailGroup, setDayDetailGroup] = useState<DayDetailGroup | null>(null);
+  const [resourceDetailOpen, setResourceDetailOpen] = useState(false);
   const [forecastRowsForPort, setForecastRowsForPort] = useState<ForecastPoint[]>([]);
 
   useEffect(() => {
@@ -116,12 +118,14 @@ function RasedPageContent() {
       setPanelSegment("general");
     } else {
       setDayDetailDate(null);
+      setResourceDetailOpen(false);
     }
   }, []);
 
   // Close day panel when port deselected, segment changes, or port changes.
   useEffect(() => {
     setDayDetailDate(null);
+    setResourceDetailOpen(false);
   }, [selectedPortCd, panelSegment]);
 
   const lastUpdatedAt = useMemo(
@@ -180,12 +184,23 @@ function RasedPageContent() {
               segment={panelSegment}
               onSegmentChange={setPanelSegment}
               dateRange={dateRange}
-              onDayClick={(d, k, g) => { setDayDetailDate(d); setDayDetailKind(k ?? "all"); setDayDetailGroup(g ?? null); }}
+              onDayClick={(d, k, g) => {
+                setResourceDetailOpen(false);
+                setDayDetailDate(d);
+                setDayDetailKind(k ?? "all");
+                setDayDetailGroup(g ?? null);
+              }}
+              onOpenResourceStatus={() => {
+                setDayDetailDate(null);
+                setDayDetailGroup(null);
+                setResourceDetailOpen(true);
+              }}
               onResetView={() => {
                 setSelectedPortCd(null);
                 setCongestionFilter("all");
                 setDateRange(null);
                 setPanelSegment("general");
+                setResourceDetailOpen(false);
                 setResetToken((n) => n + 1);
               }}
               onClose={() => setSelectedPortCd(null)}
@@ -204,6 +219,15 @@ function RasedPageContent() {
             activeGroup={dayDetailGroup}
             lang={lang}
             onClose={() => { setDayDetailDate(null); setDayDetailGroup(null); }}
+          />
+        )}
+
+        {selectedPort && resourceDetailOpen && (
+          <QmoResourceDetailsPanel
+            port={selectedPort}
+            selectedDate={selectedDate}
+            lang={lang}
+            onClose={() => setResourceDetailOpen(false)}
           />
         )}
 

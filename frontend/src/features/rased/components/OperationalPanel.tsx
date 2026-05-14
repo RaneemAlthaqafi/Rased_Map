@@ -17,7 +17,6 @@ import {
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceBoard } from "./QmoResourceBoard";
-import { QmoResourceTable } from "./QmoResourceTable";
 import { colorForGroup } from "../lib/colors";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
@@ -37,12 +36,14 @@ interface Props {
   dateRange: DateRange | null;
   /** Open the day-details side panel for this date. */
   onDayClick?: (date: string, kind?: "passenger" | "cargo", group?: 1 | 2 | 3 | 4) => void;
+  /** Open resource-status side panel. */
+  onOpenResourceStatus?: () => void;
   /** Deselect port + fit map to the whole country. */
   onResetView: () => void;
   onClose: () => void;
 }
 
-type View = "list" | "day" | "resources";
+type View = "list" | "day";
 type GroupStat = { avgPred: number; totalPred: number; latestActual: number | null };
 type GroupStats = Record<number, GroupStat>;
 
@@ -111,6 +112,7 @@ export function OperationalPanel({
   onSegmentChange,
   dateRange,
   onDayClick,
+  onOpenResourceStatus,
   onResetView,
   onClose,
 }: Props) {
@@ -500,15 +502,6 @@ export function OperationalPanel({
             </div>
             <div className="rased-panel-day-title">{formatDateFull(selectedCard.date, lang)}</div>
           </div>
-        ) : view === "resources" ? (
-          <div className="rased-panel-day-head rased-resource-view-head">
-            <div className="rased-panel-day-eyebrow">
-              {portName} · out_lanes.csv
-            </div>
-            <div className="rased-panel-day-title">
-              {isAr ? "حالة الموارد" : "Resource Status"}
-            </div>
-          </div>
         ) : (
           <>
             {/* KPIs + flow: hidden from header on General (moved under the
@@ -775,7 +768,7 @@ export function OperationalPanel({
                 port={port}
                 selectedDate={selectedDate}
                 lang={lang}
-                onOpenResourceStatus={() => setView("resources")}
+                onOpenResourceStatus={onOpenResourceStatus}
               />
             </section>
           </>
@@ -868,23 +861,6 @@ export function OperationalPanel({
           </>
         )}
 
-        {(forecastLoading || hasPredictions) && view === "resources" && (
-          <section className="rased-sec rased-resource-table-sec">
-            <div className="rased-resource-table-shell">
-              <div className="rased-resource-table-top">
-                <span className="rased-resource-table-kicker">
-                  {isAr ? "مصدر البيانات" : "Data source"}
-                </span>
-                <strong>out_lanes.csv</strong>
-              </div>
-              <QmoResourceTable
-                portCd={Number(port.portCd)}
-                selectedDate={selectedDate}
-                lang={lang}
-              />
-            </div>
-          </section>
-        )}
       </div>
 
       {/* BOTTOM SEGMENT TAB BAR (Flightradar-style) */}
