@@ -17,10 +17,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
+import pandas as pd
+
 from ..config import QMO_DATA_DIR
 
+QMO_LANES_FILENAME = "out_lanes.csv"
 QMO_FILES: dict[str, str] = {
-    "lanes": "out_lanes.csv",
+    "lanes": QMO_LANES_FILENAME,
 }
 
 PORT_NAME_ALIASES: dict[int, tuple[str, ...]] = {
@@ -233,18 +236,18 @@ _NON_KEY_RE = re.compile(r"[^0-9A-Za-z]+")
 _NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 _ARABIC_DIGITS = str.maketrans(
     {
-        "٠": "0",
-        "١": "1",
-        "٢": "2",
-        "٣": "3",
-        "٤": "4",
-        "٥": "5",
-        "٦": "6",
-        "٧": "7",
-        "٨": "8",
-        "٩": "9",
-        "٬": ",",
-        "٫": ".",
+        "\u0660": "0",
+        "\u0661": "1",
+        "\u0662": "2",
+        "\u0663": "3",
+        "\u0664": "4",
+        "\u0665": "5",
+        "\u0666": "6",
+        "\u0667": "7",
+        "\u0668": "8",
+        "\u0669": "9",
+        "\u066c": ",",
+        "\u066b": ".",
     }
 )
 
@@ -258,6 +261,129 @@ class _CsvCacheEntry:
 
 _cache_lock = threading.Lock()
 _csv_cache: dict[Path, _CsvCacheEntry] = {}
+
+SHIFT_DEFS = (
+    {
+        "shiftId": "1",
+        "shiftName": "\u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629 \u0627\u0644\u0623\u0648\u0644\u0649",
+        "shiftNameEn": "Shift 1",
+        "timeRange": "07:00 - 15:00",
+    },
+    {
+        "shiftId": "2",
+        "shiftName": "\u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629 \u0627\u0644\u062b\u0627\u0646\u064a\u0629",
+        "shiftNameEn": "Shift 2",
+        "timeRange": "15:00 - 23:00",
+    },
+    {
+        "shiftId": "3",
+        "shiftName": "\u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629 \u0627\u0644\u062b\u0627\u0644\u062b\u0629",
+        "shiftNameEn": "Shift 3",
+        "timeRange": "23:00 - 07:00",
+    },
+)
+
+
+def qmo_lanes_status() -> dict:
+    rows = _read_csv_cached(_qmo_data_dir() / QMO_LANES_FILENAME)
+    dates = sorted({date for row in rows if (date := _row_date(row)) is not None})
+    ports = {
+        _pick_text([row], PORT_NAME_KEYS) or str(_row_port_cd(row) or "")
+        for row in rows
+    }
+    ports.discard("")
+    return {
+        "loaded": bool(rows),
+        "rows": len(rows),
+        "ports_found": len(ports),
+        "date_range": f"{dates[0]} to {dates[-1]}" if dates else "-",
+        "source_file": QMO_LANES_FILENAME,
+    }
+
+
+def publish_lanes_upload(upload_path: Path) -> dict:
+    """Validate and publish an uploaded QMO out_lanes file as canonical CSV."""
+    data_dir = _qmo_data_dir()
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    df = _read_upload_dataframe(upload_path)
+    df = df.dropna(how="all").dropna(axis=1, how="all")
+    if df.empty:
+        raise ValueError("QMO lanes file is empty.")
+
+    df.columns = [str(col).strip() for col in df.columns]
+    tmp_path = data_dir / f".{QMO_LANES_FILENAME}.uploading"
+    final_path = data_dir / QMO_LANES_FILENAME
+    df.to_csv(tmp_path, index=False, encoding="utf-8-sig")
+    rows = _read_csv(tmp_path)
+    _validate_lanes_rows(rows)
+    tmp_path.replace(final_path)
+
+    with _cache_lock:
+        _csv_cache.pop(final_path, None)
+
+    return qmo_lanes_status()
+
+
+def get_resource_table(port_cd: int, date: str) -> dict:
+    tables, freshness = _load_tables()
+    lane_rows = _filter_rows(tables.get("lanes", []), port_cd, date)
+    if not lane_rows:
+        return {
+            "portName": str(port_cd),
+            "sourceFreshness": freshness,
+            "hasQmoData": False,
+            "date": date,
+            "rows": [],
+        }
+
+    grouped: dict[tuple[str, str, str], dict[str, object]] = {}
+    for row in lane_rows:
+        direction_raw = _pick_text([row], DIRECTION_KEYS) or "—"
+        direction_en, direction_ar = _direction_labels(direction_raw)
+        procedure = _pick_text([row], STAGE_KEYS) or "—"
+        lane_type = _pick_text([row], LANE_TYPE_KEYS)
+        key = (direction_en, procedure, lane_type or "")
+        entry = grouped.setdefault(
+            key,
+            {
+                "direction": direction_en,
+                "directionAr": direction_ar,
+                "procedure": procedure,
+                "procedureAr": procedure,
+                "laneType": lane_type,
+                "shiftRows": {shift["shiftId"]: [] for shift in SHIFT_DEFS},
+            },
+        )
+        shift_id = _row_shift_id(row)
+        entry["shiftRows"][shift_id].append(row)  # type: ignore[index,union-attr]
+
+    table_rows: list[dict] = []
+    for entry in grouped.values():
+        shift_rows = entry.pop("shiftRows")  # type: ignore[assignment]
+        shifts = []
+        for shift in SHIFT_DEFS:
+            rows = shift_rows.get(shift["shiftId"], [])  # type: ignore[union-attr]
+            peak = _select_peak_row(rows)
+            shifts.append(
+                {
+                    **shift,
+                    "recommendedLanes": _first_int([peak], NEEDED_LANES_KEYS) if peak else None,
+                    "recommendedEmployees": _first_int([peak], NEEDED_EMPLOYEE_KEYS) if peak else None,
+                    "utilizationPct": _round(_row_utilization(peak), 1) if peak else None,
+                    "status": _pick_text([peak], RISK_KEYS) if peak else None,
+                }
+            )
+        table_rows.append({**entry, "shifts": shifts})
+
+    table_rows.sort(key=lambda item: (_direction_sort(str(item["direction"])), str(item["procedure"])))
+    return {
+        "portName": _port_name(lane_rows, port_cd),
+        "sourceFreshness": freshness,
+        "hasQmoData": True,
+        "date": _nearest_available_date(lane_rows, date) or date,
+        "rows": table_rows,
+    }
 
 
 def get_resource_board(port_cd: int, date: str) -> dict:
@@ -517,6 +643,139 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
         except (csv.Error, OSError):
             return []
     return []
+
+
+def _read_upload_dataframe(path: Path) -> pd.DataFrame:
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+        for encoding in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
+            try:
+                return pd.read_csv(path, encoding=encoding)
+            except UnicodeDecodeError:
+                continue
+        raise ValueError("Could not decode the QMO CSV with any known encoding.")
+    if suffix in {".xlsx", ".xls"}:
+        return pd.read_excel(path)
+    raise ValueError("Please upload a QMO .csv, .xlsx, or .xls file.")
+
+
+def _validate_lanes_rows(rows: list[dict[str, str]]) -> None:
+    if not rows:
+        raise ValueError("QMO lanes file has no readable rows.")
+
+    has_port = any(_row_port_cd(row) is not None or _pick_text([row], PORT_NAME_KEYS) for row in rows)
+    has_date = any(_row_date(row) is not None for row in rows)
+    has_stage = any(_pick_text([row], STAGE_KEYS) for row in rows)
+    has_lane_signal = any(
+        _first_number([row], NEEDED_LANES_KEYS + CURRENT_LANES_KEYS) is not None
+        for row in rows
+    )
+    has_employee_signal = any(
+        _first_number([row], NEEDED_EMPLOYEE_KEYS + CURRENT_EMPLOYEE_KEYS) is not None
+        for row in rows
+    )
+
+    missing: list[str] = []
+    if not has_port:
+        missing.append("Port Name or PORT_CD")
+    if not has_date:
+        missing.append("date")
+    if not has_stage:
+        missing.append("Stage in correct order")
+    if not has_lane_signal:
+        missing.append("ideal_lanes or Number of Lanes")
+    if not has_employee_signal:
+        missing.append("ideal_emp_needed or employees_assigned")
+    if missing:
+        raise ValueError(f"QMO lanes file missing required signals: {', '.join(missing)}.")
+
+
+def _row_shift_id(row: dict[str, str]) -> str:
+    raw = _pick_text([row], SHIFT_ID_KEYS)
+    raw_key = _normalize_label(raw).lower()
+    raw_num = _to_int(raw)
+    if raw_num in (1, 2, 3):
+        return str(raw_num)
+    first_tokens = (
+        "shift 1",
+        "shift_1",
+        "first",
+        "morning",
+        "\u0635\u0628\u0627\u062d",
+        "\u0627\u0644\u0623\u0648\u0644\u0649",
+        "\u0627\u0648\u0644\u0649",
+        "1",
+    )
+    second_tokens = (
+        "shift 2",
+        "shift_2",
+        "second",
+        "evening",
+        "\u0645\u0633\u0627\u0621",
+        "\u0627\u0644\u062b\u0627\u0646\u064a\u0629",
+        "2",
+    )
+    third_tokens = (
+        "shift 3",
+        "shift_3",
+        "third",
+        "night",
+        "\u0644\u064a\u0644",
+        "\u0627\u0644\u062b\u0627\u0644\u062b\u0629",
+        "3",
+    )
+    if any(token in raw_key for token in first_tokens):
+        return "1"
+    if any(token in raw_key for token in second_tokens):
+        return "2"
+    if any(token in raw_key for token in third_tokens):
+        return "3"
+
+    hour = _row_hour(row)
+    if hour is None:
+        return "1"
+    if 7 <= hour < 15:
+        return "1"
+    if 15 <= hour < 23:
+        return "2"
+    return "3"
+
+
+def _direction_labels(value: str) -> tuple[str, str]:
+    text = _normalize_label(value)
+    key = text.lower()
+    departure_tokens = (
+        "depart",
+        "outbound",
+        "out",
+        "export",
+        "\u0645\u063a\u0627\u062f\u0631\u0629",
+        "\u062e\u0631\u0648\u062c",
+        "\u062a\u0635\u062f\u064a\u0631",
+    )
+    arrival_tokens = (
+        "arrival",
+        "inbound",
+        "in",
+        "import",
+        "\u0642\u062f\u0648\u0645",
+        "\u062f\u062e\u0648\u0644",
+        "\u0627\u0633\u062a\u064a\u0631\u0627\u062f",
+    )
+    if any(token in key for token in departure_tokens):
+        return "Departure", "\u0645\u063a\u0627\u062f\u0631\u0629"
+    if any(token in key for token in arrival_tokens):
+        return "Arrival", "\u0642\u062f\u0648\u0645"
+    return text or "-", text or "-"
+
+
+def _direction_sort(value: str) -> int:
+    key = value.lower()
+    if key == "arrival":
+        return 0
+    if key == "departure":
+        return 1
+    return 2
 
 
 def _filter_rows(

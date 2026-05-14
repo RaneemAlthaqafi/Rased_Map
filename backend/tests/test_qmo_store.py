@@ -130,3 +130,58 @@ def test_qmo_endpoint_works_with_sample_files(monkeypatch, tmp_path):
     assert payload["hasQmoData"] is True
     assert payload["portName"] == "Al Batha"
     assert payload["riskLevel"] == "low"
+
+
+def test_qmo_resource_table_reads_out_lanes_by_shift(monkeypatch, tmp_path):
+    monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
+    _write(
+        tmp_path / "out_lanes.csv",
+        """
+        Port Name,date,shift,hour,Lane Type,Journey Direction,Stage in correct order,ideal_lanes,ideal_emp_needed,employees_assigned,available_manpower,utilization_pct,status
+        Al Batha,2026-05-13,1,8,Passenger Vehicles,Arrival,Passport Registration,4,11,9,13,72,ok
+        Al Batha,2026-05-13,1,13,Passenger Vehicles,Arrival,Passport Registration,6,14,10,13,91,critical
+        Al Batha,2026-05-13,2,17,Passenger Vehicles,Arrival,Passport Registration,5,12,10,13,81,warning
+        Al Batha,2026-05-13,3,23,Trucks,Departure,Vehicle Registration,2,5,5,8,51,ok
+        """,
+    )
+
+    table = qmo_store.get_resource_table(port_cd=31, date="2026-05-13")
+
+    assert table["hasQmoData"] is True
+    assert table["portName"] == "Al Batha"
+    first = table["rows"][0]
+    assert first["direction"] == "Arrival"
+    assert first["procedure"] == "Passport Registration"
+    assert first["shifts"][0]["recommendedLanes"] == 6
+    assert first["shifts"][0]["recommendedEmployees"] == 14
+    assert first["shifts"][1]["recommendedLanes"] == 5
+    assert first["shifts"][2]["recommendedLanes"] is None
+
+
+def test_qmo_lanes_upload_endpoint_publishes_csv(monkeypatch, tmp_path):
+    monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    csv_body = (
+        "PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,"
+        "STAGE_IN_CORRECT_ORDER,IDEAL_LANES,IDEAL_EMP_NEEDED,UTILIZATION_PCT\n"
+        "31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport Registration,4,9,70\n"
+    )
+
+    response = client.post(
+        "/api/upload/qmo-lanes",
+        files={"file": ("out_lanes.csv", csv_body.encode("utf-8"), "text/csv")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["rows_parsed"] == 1
+    assert payload["ports_found"] == 1
+    assert (tmp_path / "out_lanes.csv").exists()
+
+    table_response = client.get("/api/qmo/resource-table?port_cd=31&date=2026-05-13")
+    assert table_response.status_code == 200
+    table = table_response.json()
+    assert table["hasQmoData"] is True
+    assert table["rows"][0]["shifts"][0]["recommendedLanes"] == 4

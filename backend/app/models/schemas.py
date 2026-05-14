@@ -155,6 +155,14 @@ class EventsUploadResult(BaseModel):
     date_range: str
 
 
+class QmoLanesUploadResult(BaseModel):
+    status: str
+    rows_parsed: int
+    ports_found: int
+    date_range: str
+    source_file: str = "out_lanes.csv"
+
+
 class QmoShiftSummary(BaseModel):
     shiftId: str
     shiftName: str
@@ -222,6 +230,34 @@ class QmoResourceBoardResponse(BaseModel):
     shiftSummary: list[QmoShiftSummary] = Field(default_factory=list)
     stagePipeline: list[QmoStagePipelineItem] = Field(default_factory=list)
     topRecommendations: list[QmoRecommendation] = Field(default_factory=list)
+
+
+class QmoResourceShiftCell(BaseModel):
+    shiftId: str
+    shiftName: str
+    shiftNameEn: str
+    timeRange: str
+    recommendedLanes: int | None = None
+    recommendedEmployees: int | None = None
+    utilizationPct: float | None = None
+    status: str | None = None
+
+
+class QmoResourceTableRow(BaseModel):
+    direction: str
+    directionAr: str
+    procedure: str
+    procedureAr: str
+    laneType: str | None = None
+    shifts: list[QmoResourceShiftCell] = Field(default_factory=list)
+
+
+class QmoResourceTableResponse(BaseModel):
+    portName: str
+    sourceFreshness: dict[str, str | None]
+    hasQmoData: bool
+    date: str
+    rows: list[QmoResourceTableRow] = Field(default_factory=list)
 
 
 class LoginRequest(BaseModel):

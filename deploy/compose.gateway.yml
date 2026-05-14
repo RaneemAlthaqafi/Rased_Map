@@ -87,9 +87,12 @@ services:
     container_name: rased-staging-data-permissions
     user: "0:0"
     entrypoint: ["/bin/sh"]
-    command: ["-lc", "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"]
+    command: ["-lc", "mkdir -p /app/data /app/qmo-data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data && (chown -R 10001:10001 /app/qmo-data && chmod -R u+rwX,g+rwX /app/qmo-data || true)"]
     volumes:
       - rased-staging-data:/app/data
+      - type: volume
+        source: rased-staging-qmo-data
+        target: /app/qmo-data
     networks:
       - staging-internal
     restart: "no"
@@ -116,7 +119,6 @@ services:
       - type: volume
         source: rased-staging-qmo-data
         target: /app/qmo-data
-        read_only: true
     expose:
       - "8000"
     healthcheck:

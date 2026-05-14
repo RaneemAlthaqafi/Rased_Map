@@ -10,6 +10,7 @@ import {
   uploadActuals,
   uploadAligned,
   uploadEvents,
+  uploadQmoLanes,
   fetchPortSummaries,
   fetchDataQuality,
   fetchDataDump,
@@ -17,6 +18,7 @@ import {
   type AlignedUploadResult,
   type EventsUploadResult,
   type HealthStatus,
+  type QmoLanesUploadResult,
   type PortSummary,
   type UploadResult,
 } from "@/lib/api/rased-api";
@@ -79,6 +81,13 @@ function AdminPageContent() {
   const [evError, setEvError] = useState<string | null>(null);
   const [evDragOver, setEvDragOver] = useState(false);
   const evFileRef = useRef<HTMLInputElement>(null);
+
+  // QMO out_lanes upload state (staging Resource Status table)
+  const [qmoStatus, setQmoStatus] = useState<Status>("idle");
+  const [qmoResult, setQmoResult] = useState<QmoLanesUploadResult | null>(null);
+  const [qmoError, setQmoError] = useState<string | null>(null);
+  const [qmoDragOver, setQmoDragOver] = useState(false);
+  const qmoFileRef = useRef<HTMLInputElement>(null);
 
   // Check backend health on mount.
   useEffect(() => {
@@ -251,6 +260,44 @@ function AdminPageContent() {
       if (file) handleEventsFile(file);
     },
     [handleEventsFile]
+  );
+
+  const handleQmoFile = useCallback(async (file: File) => {
+    if (!file.name.match(/\.(xlsx?|csv)$/i)) {
+      setQmoError("Please upload the QMO out_lanes file as .csv, .xlsx, or .xls.");
+      return;
+    }
+    setQmoStatus("uploading");
+    setQmoError(null);
+    setQmoResult(null);
+    try {
+      const res = await uploadQmoLanes(file);
+      setQmoResult(res);
+      setQmoStatus("success");
+      const h = await checkHealth();
+      setHealth(h);
+    } catch (e: unknown) {
+      setQmoError(String(e));
+      setQmoStatus("error");
+    }
+  }, []);
+
+  const onQmoDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setQmoDragOver(false);
+      const file = e.dataTransfer.files?.[0];
+      if (file) handleQmoFile(file);
+    },
+    [handleQmoFile]
+  );
+
+  const onQmoFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) handleQmoFile(file);
+    },
+    [handleQmoFile]
   );
 
   return (
@@ -644,9 +691,98 @@ function AdminPageContent() {
           )}
         </section>
 
+        {/* Upload area — QMO lanes and staffing recommendations */}
+        <section className="rased-admin-section">
+          <h2>5. Upload QMO Resource Status</h2>
+          <p className="rased-admin-desc">
+            Upload the actual <code>out_lanes.csv</code> export from QMO. This powers the
+            <strong> Resource Status </strong>
+            table in staging with recommended open lanes and assigned employees by shift,
+            direction, and procedure.
+          </p>
+
+          <div
+            className={`rased-admin-dropzone ${qmoDragOver ? "is-dragover" : ""} ${qmoStatus === "uploading" ? "is-loading" : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setQmoDragOver(true); }}
+            onDragLeave={() => setQmoDragOver(false)}
+            onDrop={onQmoDrop}
+            onClick={() => qmoFileRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter") qmoFileRef.current?.click(); }}
+          >
+            <input
+              ref={qmoFileRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={onQmoFileChange}
+              className="rased-admin-file-input"
+              aria-label="Upload QMO out_lanes file"
+            />
+
+            {qmoStatus === "uploading" ? (
+              <div className="rased-admin-spinner" />
+            ) : (
+              <>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span className="rased-admin-drop-label">
+                  Drag &amp; drop QMO out_lanes.csv — or click to browse
+                </span>
+                <span className="rased-admin-drop-hint">
+                  Output_V1 / out_lanes.csv · .csv / .xlsx
+                </span>
+              </>
+            )}
+          </div>
+
+          {qmoStatus === "success" && qmoResult && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ QMO Resource Status uploaded</strong>
+              <div className="rased-admin-result-grid">
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{qmoResult.rows_parsed.toLocaleString()}</span>
+                  <span className="rased-admin-result-lbl">Rows parsed</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{qmoResult.ports_found}</span>
+                  <span className="rased-admin-result-lbl">Ports found</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{qmoResult.date_range}</span>
+                  <span className="rased-admin-result-lbl">Date range</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{qmoResult.source_file}</span>
+                  <span className="rased-admin-result-lbl">Stored as</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {qmoStatus === "error" && qmoError && (
+            <div className="rased-admin-alert is-error">
+              <strong>✕ QMO upload failed</strong>
+              <p>{qmoError}</p>
+            </div>
+          )}
+
+          {health?.qmo_lanes_loaded && qmoStatus !== "success" && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ QMO Resource Status already loaded</strong>
+              <p>
+                {health.qmo_lanes_rows?.toLocaleString() ?? 0} rows · {health.qmo_lanes_date_range ?? "-"}
+              </p>
+            </div>
+          )}
+        </section>
+
         {/* Diagnostics — data audit + raw dump downloads */}
         <section className="rased-admin-section">
-          <h2>5. Diagnostics</h2>
+          <h2>6. Diagnostics</h2>
           <p className="rased-admin-desc">
             Verify how the three uploaded files line up: date ranges, port and group
             coverage, and join gaps between predictions and actuals. Download these

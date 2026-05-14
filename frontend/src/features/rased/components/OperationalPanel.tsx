@@ -17,6 +17,7 @@ import {
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceBoard } from "./QmoResourceBoard";
+import { QmoResourceTable } from "./QmoResourceTable";
 import { colorForGroup } from "../lib/colors";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
@@ -876,21 +877,11 @@ export function OperationalPanel({
                 </span>
                 <strong>out_lanes.csv</strong>
               </div>
-              <div className="rased-resource-empty-state" role="status" aria-live="polite">
-                <span className="rased-resource-empty-icon" aria-hidden>
-                  <svg viewBox="0 0 24 24">
-                    <rect x="3" y="4" width="18" height="16" rx="3" />
-                    <path d="M3 9h18M8 9v11M14 9v11" />
-                    <path d="M6 14h2M11 14h2M17 14h1M6 17h2M11 17h2M17 17h1" />
-                  </svg>
-                </span>
-                <strong>{isAr ? "جدول حالة الموارد" : "Resource status table"}</strong>
-                <span>
-                  {isAr
-                    ? "سيظهر هنا جدول المسارات والموظفين بعد اعتماد شكل العرض."
-                    : "Lane and staffing recommendations will appear here after the table view is approved."}
-                </span>
-              </div>
+              <QmoResourceTable
+                portCd={Number(port.portCd)}
+                selectedDate={selectedDate}
+                lang={lang}
+              />
             </div>
           </section>
         )}

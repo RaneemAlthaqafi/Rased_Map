@@ -96,6 +96,9 @@ export interface HealthStatus {
   aligned_rows?: number;
   events_loaded?: boolean;
   events_rows?: number;
+  qmo_lanes_loaded?: boolean;
+  qmo_lanes_rows?: number;
+  qmo_lanes_date_range?: string;
 }
 
 export interface ActualsUploadResult {
@@ -129,6 +132,14 @@ export interface EventsUploadResult {
   rows_parsed: number;
   countries_found: string[];
   date_range: string;
+}
+
+export interface QmoLanesUploadResult {
+  status: string;
+  rows_parsed: number;
+  ports_found: number;
+  date_range: string;
+  source_file: string;
 }
 
 export interface HourlyForecastPoint {
@@ -226,6 +237,34 @@ export interface QmoResourceBoardResponse {
   shiftSummary: QmoShiftSummary[];
   stagePipeline: QmoStagePipelineItem[];
   topRecommendations: QmoRecommendation[];
+}
+
+export interface QmoResourceShiftCell {
+  shiftId: string;
+  shiftName: string;
+  shiftNameEn: string;
+  timeRange: string;
+  recommendedLanes?: number | null;
+  recommendedEmployees?: number | null;
+  utilizationPct?: number | null;
+  status?: string | null;
+}
+
+export interface QmoResourceTableRow {
+  direction: string;
+  directionAr: string;
+  procedure: string;
+  procedureAr: string;
+  laneType?: string | null;
+  shifts: QmoResourceShiftCell[];
+}
+
+export interface QmoResourceTableResponse {
+  portName: string;
+  sourceFreshness: Record<string, string | null>;
+  hasQmoData: boolean;
+  date: string;
+  rows: QmoResourceTableRow[];
 }
 
 // ── API Functions ────────────────────────────────────────────────────────────
@@ -326,6 +365,15 @@ export async function fetchQmoResourceBoard(params: {
   return fetchJson<QmoResourceBoardResponse>(`${API_BASE}/api/qmo/resource-board?${sp.toString()}`);
 }
 
+export async function fetchQmoResourceTable(params: {
+  port_cd: number;
+  date?: string;
+}): Promise<QmoResourceTableResponse> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
+  if (params.date) sp.set("date", params.date);
+  return fetchJson<QmoResourceTableResponse>(`${API_BASE}/api/qmo/resource-table?${sp.toString()}`);
+}
+
 // Tiny in-flight cache for hourly forecasts. Multiple components (the segment
 // tab, the day-details panel, sparklines inside it) often fetch the same
 // (port, group, date) within milliseconds of each other; this dedupes them
@@ -396,6 +444,17 @@ export async function uploadEvents(file: File): Promise<EventsUploadResult> {
     const body = await res.text().catch(() => res.statusText);
     throw new Error(`Events upload failed (${res.status}): ${body}`);
   }
+  return res.json();
+}
+
+export async function uploadQmoLanes(file: File): Promise<QmoLanesUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await rasedFetch(`${API_BASE}/api/upload/qmo-lanes`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) throw new Error(`upload failed (${res.status}): ${await res.text()}`);
   return res.json();
 }
 

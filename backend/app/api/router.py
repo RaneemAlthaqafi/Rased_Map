@@ -13,7 +13,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 
 from ..services.excel_parser import detect_schema
 
-from ..config import ACTUALS_PATH, ALIGNED_PATH, EVENTS_PATH, EXCEL_PATH
+from ..config import ACTUALS_PATH, ALIGNED_PATH, EVENTS_PATH, EXCEL_PATH, QMO_DATA_DIR
 from ..models.schemas import (
     ActualsUploadResult,
     AlignedUploadResult,
@@ -28,6 +28,8 @@ from ..models.schemas import (
     PortMeta,
     PortSummary,
     QmoResourceBoardResponse,
+    QmoLanesUploadResult,
+    QmoResourceTableResponse,
     UploadResult,
 )
 from ..services import auth_store, data_store, qmo_store
@@ -103,6 +105,7 @@ async def _validated_upload_replace(
 
 @router.get("/health")
 def health():
+    qmo_status = qmo_store.qmo_lanes_status()
     return {
         "status": "ok",
         "app": "rased-backend",
@@ -118,6 +121,9 @@ def health():
         "aligned_rows": data_store.get_aligned_row_count(),
         "events_loaded": data_store.has_events(),
         "events_rows": data_store.get_events_row_count(),
+        "qmo_lanes_loaded": qmo_status["loaded"],
+        "qmo_lanes_rows": qmo_status["rows"],
+        "qmo_lanes_date_range": qmo_status["date_range"],
     }
 
 
@@ -346,6 +352,45 @@ async def upload_events(file: UploadFile = File(...)):
     )
 
 
+# ─── QMO lanes upload (out_lanes.csv) ────────────────────────────────────────
+
+@router.post("/upload/qmo-lanes", response_model=QmoLanesUploadResult)
+async def upload_qmo_lanes(file: UploadFile = File(...)):
+    """Upload the QMO out_lanes export used by the Resource Status table."""
+    filename = file.filename or ""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".csv", ".xlsx", ".xls"}:
+        raise HTTPException(status_code=400, detail="Please upload a QMO .csv, .xlsx, or .xls file.")
+
+    data_dir = Path(os.getenv("RASED_QMO_DATA_DIR", str(QMO_DATA_DIR)))
+    data_dir.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".qmo-lanes-upload-",
+        suffix=suffix,
+        dir=data_dir,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with open(fd, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        status = qmo_store.publish_lanes_upload(tmp_path)
+        return QmoLanesUploadResult(
+            status="ok",
+            rows_parsed=int(status["rows"]),
+            ports_found=int(status["ports_found"]),
+            date_range=str(status["date_range"]),
+            source_file=str(status["source_file"]),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"QMO upload rejected: {exc}") from exc
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 # ─── Events query — what's happening for a port on a date / range ─────────────
 
 @router.get("/events", response_model=list[EventInfo])
@@ -374,6 +419,15 @@ def qmo_resource_board(
 ):
     """QMO resource-board intelligence for a single port and date."""
     return qmo_store.get_resource_board(port_cd=port_cd, date=date)
+
+
+@router.get("/qmo/resource-table", response_model=QmoResourceTableResponse)
+def qmo_resource_table(
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """QMO resource-status table for a single port/date, based on out_lanes.csv."""
+    return qmo_store.get_resource_table(port_cd=port_cd, date=date)
 
 
 # ─── Debug / diagnostic endpoints ─────────────────────────────────────────────

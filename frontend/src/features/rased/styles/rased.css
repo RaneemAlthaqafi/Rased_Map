@@ -1877,6 +1877,148 @@
   font-size: 12px;
   line-height: 1.55;
 }
+.rased-qmo-table-wrap {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.rased-qmo-table-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  color: #9bb5cc;
+  font-size: 11px;
+  font-weight: 800;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.rased-qmo-table-meta strong {
+  color: #f4f7fd;
+  font-weight: 950;
+}
+.rased-qmo-table-scroll {
+  min-width: 0;
+  overflow: auto;
+}
+.rased-qmo-resource-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: #f4f7fd;
+  table-layout: fixed;
+}
+.rased-qmo-resource-table th,
+.rased-qmo-resource-table td {
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 10px 8px;
+  text-align: center;
+  vertical-align: middle;
+}
+.rased-qmo-resource-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: #b8d4dc;
+  background: rgba(4, 25, 31, 0.96);
+  font-size: 11px;
+  font-weight: 950;
+}
+.rased-qmo-resource-table thead tr:nth-child(2) th {
+  top: 45px;
+  background: rgba(6, 39, 47, 0.96);
+}
+.rased-qmo-shift-head span,
+.rased-qmo-shift-head small {
+  display: block;
+  white-space: nowrap;
+}
+.rased-qmo-shift-head span {
+  color: #68d9da;
+  font-size: 12px;
+}
+.rased-qmo-shift-head small {
+  margin-top: 3px;
+  color: #86a8b8;
+  font-size: 10px;
+  font-weight: 800;
+}
+.rased-qmo-subhead {
+  color: #fabb33 !important;
+  font-size: 10px !important;
+}
+.rased-qmo-direction-cell {
+  color: #fabb33;
+  font-size: 12px;
+  font-weight: 950;
+}
+.rased-qmo-procedure-cell {
+  text-align: start !important;
+}
+.rased-qmo-procedure-cell strong,
+.rased-qmo-procedure-cell span {
+  display: block;
+}
+.rased-qmo-procedure-cell strong {
+  color: #f4f7fd;
+  font-size: 12px;
+  font-weight: 950;
+  line-height: 1.35;
+}
+.rased-qmo-procedure-cell span {
+  margin-top: 3px;
+  color: #8da8b7;
+  font-size: 10px;
+  font-weight: 800;
+}
+.rased-qmo-number-cell {
+  min-width: 64px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.rased-qmo-number-cell strong,
+.rased-qmo-number-cell span {
+  display: block;
+}
+.rased-qmo-number-cell strong {
+  color: #eef7fb;
+  font-size: 15px;
+  font-weight: 950;
+}
+.rased-qmo-number-cell span {
+  margin-top: 2px;
+  color: #9bb5cc;
+  font-size: 10px;
+  font-weight: 850;
+}
+.rased-qmo-number-cell.is-ok strong {
+  color: #68d9da;
+}
+.rased-qmo-number-cell.is-watch strong {
+  color: #fabb33;
+}
+.rased-qmo-number-cell.is-hot {
+  background: rgba(232, 74, 65, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(232, 74, 65, 0.22);
+}
+.rased-qmo-number-cell.is-hot strong {
+  color: #ff7068;
+}
+.rased-qmo-number-cell.is-empty strong,
+.rased-qmo-number-cell.is-empty span {
+  color: #617985;
+}
+.rased-qmo-table-loading {
+  display: grid;
+  place-items: center;
+  min-height: 260px;
+  color: #b8d4dc;
+  font-size: 13px;
+  font-weight: 900;
+}
 .rased-qmo-details {
   display: flex;
   flex-direction: column;
@@ -3125,6 +3267,37 @@
 }
 .rased-shell-light .rased-resource-table-top {
   border-bottom-color: rgba(10,18,36,0.08);
+}
+.rased-shell-light .rased-qmo-table-meta {
+  color: #64758a;
+  border-bottom-color: rgba(10, 18, 36, 0.08);
+}
+.rased-shell-light .rased-qmo-table-meta strong,
+.rased-shell-light .rased-qmo-procedure-cell strong,
+.rased-shell-light .rased-qmo-number-cell strong {
+  color: #132236;
+}
+.rased-shell-light .rased-qmo-resource-table thead th {
+  color: #50647a;
+  background: rgba(244, 248, 252, 0.98);
+}
+.rased-shell-light .rased-qmo-resource-table thead tr:nth-child(2) th {
+  background: rgba(236, 243, 248, 0.98);
+}
+.rased-shell-light .rased-qmo-resource-table th,
+.rased-shell-light .rased-qmo-resource-table td {
+  border-color: rgba(10, 18, 36, 0.08);
+}
+.rased-shell-light .rased-qmo-procedure-cell span,
+.rased-shell-light .rased-qmo-number-cell span,
+.rased-shell-light .rased-qmo-shift-head small {
+  color: #6e7f93;
+}
+.rased-shell-light .rased-qmo-number-cell {
+  background: rgba(10, 18, 36, 0.025);
+}
+.rased-shell-light .rased-qmo-table-loading {
+  color: #50647a;
 }
 .rased-shell-light .rased-day-active-filter {
   color: #334868;
