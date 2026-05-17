@@ -353,6 +353,8 @@ function AdminPageContent() {
             <code>DATE, PORT_CODE, GROUP, SOURCE, CFE_UPPER, CFE_LOWER, PROD_BEST_FORECAST</code>.
             Provides confidence-interval bands (CFE_UPPER/CFE_LOWER) used to render the uncertainty
             shading on the chart. Preferred over the hourly file for daily values.
+            Upload <code>Rasid_Forcasting_All_Final</code> here; the
+            <code>final_hourly_forecast_ALIGNED</code> file belongs in step 2.
           </p>
 
           <div
@@ -386,7 +388,7 @@ function AdminPageContent() {
                 <span className="rased-admin-drop-label">
                   Drag & drop Aligned Forecast file — or click to browse
                 </span>
-                <span className="rased-admin-drop-hint">.xlsx / .csv · final_hourly_forcast_ALIGNED.xlsx</span>
+                <span className="rased-admin-drop-hint">.xlsx / .csv · Rasid_Forcasting_All_Final</span>
               </>
             )}
           </div>
@@ -475,7 +477,7 @@ function AdminPageContent() {
                 <span className="rased-admin-drop-label">
                   Drag & drop Excel file here — or click to browse
                 </span>
-                <span className="rased-admin-drop-hint">.xlsx / .csv</span>
+                <span className="rased-admin-drop-hint">.xlsx / .csv · final_hourly_forecast_ALIGNED</span>
               </>
             )}
           </div>
@@ -521,7 +523,8 @@ function AdminPageContent() {
             <br />
             <strong>v2 (recommended)</strong>: <code>SERIES, PORT_NAME, PORT_CD, GROUP, SEGMENT,
             ARRIVAL, DEPARTURE, LATITUDE, LONGITUDE, DATE, VOLUME</code>
-            (e.g. <code>table_PORT_VOLUME_DAILY_V2_updated.csv</code>).
+            (e.g. <code>table_PORT_VOLUME_DAILY_V2_updated.csv</code> or
+            <code>table_PORT_VOLUME_HOURLY_V2.csv</code>; hourly rows are summed to daily totals).
             <br />
             <strong>v1 (legacy)</strong>: <code>concat, SERIES_ID, DATE, PORT_CODE, GROUP, Actual</code>.
             <br />

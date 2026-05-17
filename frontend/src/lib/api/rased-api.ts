@@ -292,10 +292,35 @@ async function rasedFetch(url: string, init: RequestInit = {}): Promise<Response
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await rasedFetch(url);
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${res.status}: ${body}`);
+    throw new Error(await apiErrorMessage(res, "API"));
   }
   return res.json();
+}
+
+function formatApiDetail(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((item) => formatApiDetail(item) ?? JSON.stringify(item)).join("; ");
+  if (detail && typeof detail === "object") {
+    const record = detail as Record<string, unknown>;
+    if (typeof record.msg === "string") return record.msg;
+    if (typeof record.message === "string") return record.message;
+    return JSON.stringify(detail);
+  }
+  return null;
+}
+
+async function apiErrorMessage(res: Response, label: string): Promise<string> {
+  const body = await res.text().catch(() => res.statusText);
+  if (body) {
+    try {
+      const parsed = JSON.parse(body) as { detail?: unknown };
+      const detail = formatApiDetail(parsed.detail);
+      if (detail) return `${label} (${res.status}): ${detail}`;
+    } catch {
+      // Fall through to raw body.
+    }
+  }
+  return `${label} (${res.status}): ${body || res.statusText}`;
 }
 
 export async function checkHealth(): Promise<HealthStatus> {
@@ -310,8 +335,7 @@ export async function uploadExcel(file: File): Promise<UploadResult> {
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Upload failed"));
   }
   return res.json();
 }
@@ -417,8 +441,7 @@ export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Actuals upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Actuals upload failed"));
   }
   return res.json();
 }
@@ -431,8 +454,7 @@ export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Aligned upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Aligned upload failed"));
   }
   return res.json();
 }
@@ -445,8 +467,7 @@ export async function uploadEvents(file: File): Promise<EventsUploadResult> {
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Events upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Events upload failed"));
   }
   return res.json();
 }
@@ -458,7 +479,7 @@ export async function uploadQmoLanes(file: File): Promise<QmoLanesUploadResult> 
     method: "POST",
     body: form,
   });
-  if (!res.ok) throw new Error(`upload failed (${res.status}): ${await res.text()}`);
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO upload failed"));
   return res.json();
 }
 

@@ -431,6 +431,17 @@ def parse_actuals(path: Path) -> pd.DataFrame:
     if len(df) < n_before:
         print(f"[excel_parser] Dropped {n_before - len(df)} actuals rows with negative values")
 
+    detail_rows = len(df)
+    df = (
+        df.groupby(["DATE_STR", "PORT_CD", "GROUP"], as_index=False)
+        .agg(ACTUAL=("ACTUAL", lambda values: values.sum(min_count=1)))
+    )
+    if len(df) < detail_rows:
+        print(
+            f"[excel_parser] Aggregated actuals from {detail_rows} detail rows "
+            f"to {len(df)} daily port/group rows"
+        )
+
     present = int(df["ACTUAL"].notna().sum())
     print(f"[excel_parser] Parsed actuals: {len(df)} rows, "
           f"{present} with values, "
