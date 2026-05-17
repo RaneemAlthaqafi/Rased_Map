@@ -15,6 +15,10 @@ function normalizeBasePath(value) {
 const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
+  experimental: {
+    proxyClientMaxBodySize: "300mb",
+    proxyTimeout: 300000,
+  },
   ...(basePath ? { basePath } : {}),
   generateBuildId: async () => buildSha,
   env: {
