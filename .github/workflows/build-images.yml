@@ -114,6 +114,22 @@ jobs:
               echo "${IMAGE_NAMESPACE}/rased-edge:latest"
             fi
             echo "EOF"
+            echo "ingestor_tags<<EOF"
+            echo "${IMAGE_NAMESPACE}/rased-ingestor:sha-$short_sha"
+            echo "${IMAGE_NAMESPACE}/rased-ingestor:staging"
+            if [[ "$GITHUB_REF_NAME" == "main" ]]; then
+              echo "${IMAGE_NAMESPACE}/rased-ingestor:main"
+              echo "${IMAGE_NAMESPACE}/rased-ingestor:latest"
+            fi
+            echo "EOF"
+            echo "rpa_exporter_tags<<EOF"
+            echo "${IMAGE_NAMESPACE}/rased-rpa-exporter:sha-$short_sha"
+            echo "${IMAGE_NAMESPACE}/rased-rpa-exporter:staging"
+            if [[ "$GITHUB_REF_NAME" == "main" ]]; then
+              echo "${IMAGE_NAMESPACE}/rased-rpa-exporter:main"
+              echo "${IMAGE_NAMESPACE}/rased-rpa-exporter:latest"
+            fi
+            echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
       - name: Log in to Docker Hub
@@ -187,3 +203,23 @@ jobs:
           tags: ${{ steps.meta.outputs.edge_tags }}
           cache-from: type=gha,scope=rased-edge
           cache-to: type=gha,mode=max,scope=rased-edge
+
+      - name: Build and push ingestor
+        uses: docker/build-push-action@v7
+        with:
+          context: ./ingestor
+          file: ./ingestor/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.ingestor_tags }}
+          cache-from: type=gha,scope=rased-ingestor
+          cache-to: type=gha,mode=max,scope=rased-ingestor
+
+      - name: Build and push RPA exporter
+        uses: docker/build-push-action@v7
+        with:
+          context: ./rpa_exporter
+          file: ./rpa_exporter/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.rpa_exporter_tags }}
+          cache-from: type=gha,scope=rased-rpa-exporter
+          cache-to: type=gha,mode=max,scope=rased-rpa-exporter
