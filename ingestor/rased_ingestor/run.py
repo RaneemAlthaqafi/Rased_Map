@@ -61,7 +61,13 @@ def process_file(
             rejected = reject_file(path, settings.rejected_dir, "Validation failed.", asdict(validation))
             return {"status": "rejected", "file": str(path), "rejected": str(rejected), "validation": asdict(validation)}
 
-        uploader = RasedUploader(settings.api_base, settings.request_timeout_seconds)
+        uploader = RasedUploader(
+            settings.api_base,
+            settings.request_timeout_seconds,
+            auth_token=settings.auth_token,
+            admin_email=settings.admin_email,
+            admin_password=settings.admin_password,
+        )
         upload = uploader.upload(processing_path, validation.schema)
         diagnostics = uploader.diagnose()
         if not upload.ok:
@@ -96,5 +102,11 @@ def scan(settings: Settings, *, dry_run: bool = False) -> list[dict]:
 
 
 def diagnose(settings: Settings) -> dict:
-    uploader = RasedUploader(settings.api_base, settings.request_timeout_seconds)
+    uploader = RasedUploader(
+        settings.api_base,
+        settings.request_timeout_seconds,
+        auth_token=settings.auth_token,
+        admin_email=settings.admin_email,
+        admin_password=settings.admin_password,
+    )
     return {name: asdict(result) for name, result in uploader.diagnose().items()}
