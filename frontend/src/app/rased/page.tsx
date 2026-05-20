@@ -7,6 +7,7 @@ import { RasedMap } from "@/features/rased/components/RasedMap";
 import { OperationalPanel } from "@/features/rased/components/OperationalPanel";
 import { DayDetailsPanel } from "@/features/rased/components/DayDetailsPanel";
 import { QmoResourceDetailsPanel } from "@/features/rased/components/QmoResourceDetailsPanel";
+import { QmoAssistantPanel } from "@/features/rased/components/QmoAssistantLauncher";
 import { TimeframeStrip } from "@/features/rased/components/TimeframeStrip";
 import { RasedOnboarding } from "@/features/rased/components/RasedOnboarding";
 import { useRealData } from "@/features/rased/api/useRealData";
@@ -85,6 +86,7 @@ function RasedPageContent() {
   const [dayDetailKind, setDayDetailKind] = useState<DayDetailKind>("all");
   const [dayDetailGroup, setDayDetailGroup] = useState<DayDetailGroup | null>(null);
   const [resourceDetailOpen, setResourceDetailOpen] = useState(false);
+  const [qmoAssistantOpen, setQmoAssistantOpen] = useState(false);
   const [forecastRowsForPort, setForecastRowsForPort] = useState<ForecastPoint[]>([]);
 
   useEffect(() => {
@@ -166,6 +168,7 @@ function RasedPageContent() {
     } else {
       setDayDetailDate(null);
       setResourceDetailOpen(false);
+      setQmoAssistantOpen(false);
     }
   }, []);
 
@@ -173,6 +176,7 @@ function RasedPageContent() {
     setPassengerDirection(direction);
     if (dayDetailDate) {
       setResourceDetailOpen(false);
+      setQmoAssistantOpen(false);
       setDayDetailKind("passenger");
       setDayDetailGroup(direction);
     }
@@ -182,6 +186,7 @@ function RasedPageContent() {
     setCargoDirection(direction);
     if (dayDetailDate) {
       setResourceDetailOpen(false);
+      setQmoAssistantOpen(false);
       setDayDetailKind("cargo");
       setDayDetailGroup(direction);
     }
@@ -191,6 +196,7 @@ function RasedPageContent() {
   useEffect(() => {
     setDayDetailDate(null);
     setResourceDetailOpen(false);
+    setQmoAssistantOpen(false);
   }, [selectedPortCd, panelSegment]);
 
   const lastUpdatedAt = useMemo(
@@ -255,6 +261,7 @@ function RasedPageContent() {
               dateRange={dateRange}
               onDayClick={(d, k, g) => {
                 setResourceDetailOpen(false);
+                setQmoAssistantOpen(false);
                 setDayDetailDate(d);
                 setDayDetailKind(k ?? "all");
                 setDayDetailGroup(g ?? null);
@@ -262,7 +269,14 @@ function RasedPageContent() {
               onOpenResourceStatus={() => {
                 setDayDetailDate(null);
                 setDayDetailGroup(null);
+                setQmoAssistantOpen(false);
                 setResourceDetailOpen(true);
+              }}
+              onOpenQmoAssistant={() => {
+                setDayDetailDate(null);
+                setDayDetailGroup(null);
+                setResourceDetailOpen(false);
+                setQmoAssistantOpen(true);
               }}
               onResetView={() => {
                 setSelectedPortCd(null);
@@ -270,6 +284,7 @@ function RasedPageContent() {
                 setDateRange(null);
                 setPanelSegment("general");
                 setResourceDetailOpen(false);
+                setQmoAssistantOpen(false);
                 setResetToken((n) => n + 1);
               }}
               onClose={() => setSelectedPortCd(null)}
@@ -297,6 +312,16 @@ function RasedPageContent() {
             selectedDate={selectedDate}
             lang={lang}
             onClose={() => setResourceDetailOpen(false)}
+          />
+        )}
+
+        {selectedPort && qmoAssistantOpen && (
+          <QmoAssistantPanel
+            key={`${selectedPort.portCd}-${selectedDate}`}
+            port={selectedPort}
+            selectedDate={selectedDate}
+            lang={lang}
+            onClose={() => setQmoAssistantOpen(false)}
           />
         )}
 

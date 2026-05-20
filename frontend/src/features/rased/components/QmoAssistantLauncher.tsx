@@ -8,10 +8,17 @@ import {
   type QmoAssistantResponse,
 } from "@/lib/api/rased-api";
 
-interface Props {
+interface LauncherProps {
   port: PortSeed | null;
+  lang: "ar" | "en";
+  onOpen?: () => void;
+}
+
+interface PanelProps {
+  port: PortSeed;
   selectedDate: string;
   lang: "ar" | "en";
+  onClose: () => void;
 }
 
 type ChatMessage = {
@@ -180,7 +187,7 @@ function EvidenceTable({
   );
 }
 
-export function QmoAssistantLauncher({ port, selectedDate, lang }: Props) {
+export function QmoAssistantLauncher({ port, lang, onOpen }: LauncherProps) {
   const labels = LABELS[lang];
   const isAr = lang === "ar";
   const portCode = port ? Number(port.portCd) : NaN;
@@ -189,7 +196,41 @@ export function QmoAssistantLauncher({ port, selectedDate, lang }: Props) {
     if (!port) return "";
     return isAr ? port.nameAr : port.nameEn;
   }, [isAr, port]);
-  const [open, setOpen] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className={`rased-qmo-assistant-launcher ${active ? "is-active" : "is-inactive"}`}
+      disabled={!active}
+      onClick={onOpen}
+      aria-label={labels.name}
+    >
+      <span className="rased-qmo-assistant-launcher-icon">
+        <AssistantIcon />
+      </span>
+      <span className="rased-qmo-assistant-launcher-copy">
+        <strong>{labels.name}</strong>
+        <span>{labels.subtitle}</span>
+        <small>{active ? `${labels.currentPort}: ${portName}` : labels.choosePort}</small>
+      </span>
+      <span className="rased-qmo-assistant-launcher-state">
+        {active ? labels.ready : labels.inactive}
+      </span>
+    </button>
+  );
+}
+
+export function QmoAssistantPanel({
+  port,
+  selectedDate,
+  lang,
+  onClose,
+}: PanelProps) {
+  const labels = LABELS[lang];
+  const isAr = lang === "ar";
+  const portCode = Number(port.portCd);
+  const portName = isAr ? port.nameAr : port.nameEn;
+  const active = Number.isFinite(portCode);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
@@ -205,22 +246,20 @@ export function QmoAssistantLauncher({ port, selectedDate, lang }: Props) {
   }, [labels, portName, portCode, selectedDate]);
 
   useEffect(() => {
-    if (!open) return;
     inputRef.current?.focus();
-  }, [open]);
+  }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, sending, open]);
+  }, [messages, sending]);
 
   useEffect(() => {
-    if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [onClose]);
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -267,98 +306,79 @@ export function QmoAssistantLauncher({ port, selectedDate, lang }: Props) {
   }
 
   return (
-    <>
-      <button
-        type="button"
-        className={`rased-qmo-assistant-launcher ${active ? "is-active" : "is-inactive"}`}
-        disabled={!active}
-        onClick={() => setOpen(true)}
-        aria-label={labels.name}
-      >
-        <span className="rased-qmo-assistant-launcher-icon">
-          <AssistantIcon />
-        </span>
-        <span className="rased-qmo-assistant-launcher-copy">
-          <strong>{labels.name}</strong>
-          <span>{labels.subtitle}</span>
-          <small>{active ? `${labels.currentPort}: ${portName}` : labels.choosePort}</small>
-        </span>
-        <span className="rased-qmo-assistant-launcher-state">
-          {active ? labels.ready : labels.inactive}
-        </span>
-      </button>
+    <aside
+      className={`rased-day-panel rased-qmo-assistant-panel rased-day-panel-${isAr ? "ar" : "en"}`}
+      dir={isAr ? "rtl" : "ltr"}
+      role="dialog"
+      aria-modal="false"
+      aria-label={labels.name}
+    >
+      <div className="rased-day-panel-glow" aria-hidden />
 
-      {open ? (
-        <div className="rased-qmo-assistant-overlay" role="presentation">
-          <section
-            className="rased-qmo-assistant-modal"
-            dir={isAr ? "rtl" : "ltr"}
-            role="dialog"
-            aria-modal="true"
-            aria-label={labels.name}
-          >
-            <header className="rased-qmo-assistant-head">
-              <div className="rased-qmo-assistant-title">
-                <span className="rased-qmo-assistant-mark">
-                  <AssistantIcon />
-                </span>
-                <div>
-                  <strong>{labels.name}</strong>
-                  <span>{labels.subtitle}</span>
-                  <small>{labels.currentPort}: {portName}</small>
-                </div>
-              </div>
-              <div className="rased-qmo-assistant-head-meta">
-                <span>{labels.aiDisclosure}</span>
-                <button type="button" onClick={() => setOpen(false)} aria-label={labels.close}>
-                  ×
-                </button>
-              </div>
-            </header>
-
-            <div className="rased-qmo-assistant-thread">
-              {messages.map((message) => (
-                <article key={message.id} className={`rased-qmo-assistant-message is-${message.role}`}>
-                  <div className="rased-qmo-assistant-bubble">
-                    <p>{message.content}</p>
-                    {message.response?.usedNumbers ? (
-                      <EvidenceTable rows={message.response.evidence} lang={lang} />
-                    ) : null}
-                    {message.response?.recommendation ? (
-                      <div className="rased-qmo-assistant-recommendation">
-                        <span>{labels.recommendation}</span>
-                        <strong>{message.response.recommendation}</strong>
-                      </div>
-                    ) : null}
-                  </div>
-                </article>
-              ))}
-              {sending ? (
-                <article className="rased-qmo-assistant-message is-assistant">
-                  <div className="rased-qmo-assistant-bubble is-loading">
-                    <span className="rased-qmo-assistant-typing" aria-hidden />
-                    <p>{labels.loading}</p>
-                  </div>
-                </article>
-              ) : null}
-              <div ref={endRef} />
-            </div>
-
-            <form className="rased-qmo-assistant-composer" onSubmit={sendMessage}>
-              <input
-                ref={inputRef}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                placeholder={labels.inputPlaceholder}
-                disabled={!active || sending}
-              />
-              <button type="submit" disabled={!input.trim() || !active || sending}>
-                {labels.send}
-              </button>
-            </form>
-          </section>
+      <header className="rased-day-panel-head rased-qmo-assistant-panel-head">
+        <div className="rased-qmo-assistant-title">
+          <span className="rased-qmo-assistant-mark">
+            <AssistantIcon />
+          </span>
+          <div>
+            <span className="rased-day-panel-eyebrow">{labels.aiDisclosure}</span>
+            <strong>{labels.name}</strong>
+            <span>{labels.subtitle}</span>
+            <small>{labels.currentPort}: {portName}</small>
+          </div>
         </div>
-      ) : null}
-    </>
+        <button
+          type="button"
+          className="rased-day-panel-close"
+          onClick={onClose}
+          aria-label={labels.close}
+        >
+          ×
+        </button>
+      </header>
+
+      <div className="rased-day-panel-body rased-qmo-assistant-panel-body">
+        <div className="rased-qmo-assistant-thread">
+          {messages.map((message) => (
+            <article key={message.id} className={`rased-qmo-assistant-message is-${message.role}`}>
+              <div className="rased-qmo-assistant-bubble">
+                <p>{message.content}</p>
+                {message.response?.usedNumbers ? (
+                  <EvidenceTable rows={message.response.evidence} lang={lang} />
+                ) : null}
+                {message.response?.recommendation ? (
+                  <div className="rased-qmo-assistant-recommendation">
+                    <span>{labels.recommendation}</span>
+                    <strong>{message.response.recommendation}</strong>
+                  </div>
+                ) : null}
+              </div>
+            </article>
+          ))}
+          {sending ? (
+            <article className="rased-qmo-assistant-message is-assistant">
+              <div className="rased-qmo-assistant-bubble is-loading">
+                <span className="rased-qmo-assistant-typing" aria-hidden />
+                <p>{labels.loading}</p>
+              </div>
+            </article>
+          ) : null}
+          <div ref={endRef} />
+        </div>
+
+        <form className="rased-qmo-assistant-composer" onSubmit={sendMessage}>
+          <input
+            ref={inputRef}
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            placeholder={labels.inputPlaceholder}
+            disabled={!active || sending}
+          />
+          <button type="submit" disabled={!input.trim() || !active || sending}>
+            {labels.send}
+          </button>
+        </form>
+      </div>
+    </aside>
   );
 }

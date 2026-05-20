@@ -13,6 +13,7 @@ interface Props {
   selectedDate: string;
   lang: "ar" | "en";
   onOpenResourceStatus?: () => void;
+  onOpenQmoAssistant?: () => void;
 }
 
 type ResourceState = "loading" | "ready" | "missing";
@@ -40,6 +41,7 @@ export function QmoResourceBoard({
   selectedDate,
   lang,
   onOpenResourceStatus,
+  onOpenQmoAssistant,
 }: Props) {
   const isAr = lang === "ar";
   const [resourceState, setResourceState] = useState<ResourceState>("loading");
@@ -111,7 +113,7 @@ export function QmoResourceBoard({
           {statusLabel}
         </span>
       </button>
-      <QmoAssistantLauncher port={port} selectedDate={selectedDate} lang={lang} />
+      <QmoAssistantLauncher port={port} lang={lang} onOpen={onOpenQmoAssistant} />
     </section>
   );
 }
