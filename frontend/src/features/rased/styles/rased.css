@@ -2120,7 +2120,9 @@
   box-shadow: 0 22px 80px rgba(0, 0, 0, 0.46);
 }
 .rased-qmo-assistant-panel {
-  width: min(640px, calc(100vw - 32px));
+  top: 10px;
+  bottom: calc(var(--rased-strip-height) + 14px);
+  width: min(560px, calc(100vw - 32px));
   border-radius: 18px;
 }
 .rased-qmo-assistant-panel-head {
@@ -2128,7 +2130,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px 8px;
+  min-height: 40px;
+  padding: 7px 12px 6px;
 }
 .rased-qmo-assistant-panel-head .rased-qmo-assistant-title {
   padding-inline-end: 34px;
@@ -2173,7 +2176,7 @@
 }
 .rased-qmo-assistant-title strong {
   color: #f4f7fd;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 950;
   line-height: 1.15;
 }

@@ -314,15 +314,7 @@ export function QmoAssistantPanel({
 
       <header className="rased-day-panel-head rased-qmo-assistant-panel-head">
         <div className="rased-qmo-assistant-title">
-          <span className="rased-qmo-assistant-mark">
-            <AssistantIcon />
-          </span>
-          <div>
-            <span className="rased-day-panel-eyebrow">{labels.aiDisclosure}</span>
-            <strong>{labels.name}</strong>
-            <span>{labels.subtitle}</span>
-            <small>{labels.currentPort}: {portName}</small>
-          </div>
+          <strong>{labels.name}</strong>
         </div>
         <button
           type="button"
