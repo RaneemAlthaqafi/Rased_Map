@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { PORT_SEEDS } from "../data/ports";
 import {
   fetchQmoResourceTable,
   type QmoResourceTableResponse,
@@ -24,14 +23,12 @@ const LABELS = {
   ar: {
     loading: "جاري تحميل حالة الموارد...",
     missingTitle: "لا توجد بيانات موارد لهذا المنفذ",
-    missingBody: "بيانات حالة الموارد غير مرفوعة بعد. حدث البيانات من بوابة الإدارة ثم أعد فتح حالة الموارد.",
+    missingBody:
+      "بيانات حالة الموارد غير مرفوعة بعد. حدّث البيانات من بوابة الإدارة ثم أعد فتح حالة الموارد.",
     failedTitle: "تعذر تحميل جدول الموارد",
-    failedBody: "تعذر عرض التفاصيل الآن. حدث بيانات الموارد ثم حاول مرة أخرى.",
-    filters: "فلاتر",
-    date: "التاريخ",
-    port: "المنفذ",
+    failedBody: "تعذر عرض التفاصيل الآن. حدّث بيانات الموارد ثم حاول مرة أخرى.",
     direction: "اتجاه الحركة",
-    procedure: "الإجراء / نوع المسار",
+    procedure: "الإجراء",
     shift: "المناوبة",
     all: "الكل",
     arrival: "قدوم",
@@ -40,32 +37,19 @@ const LABELS = {
     shift2: "المناوبة الثانية",
     shift3: "المناوبة الثالثة",
     clear: "إعادة تعيين",
-    freshness: "آخر تحديث",
     noMatches: "لا توجد صفوف مطابقة للفلاتر الحالية",
-    countShown: "صف معروض",
-    countCritical: "حرج",
-    countAttention: "يحتاج متابعة",
-    countStable: "مستقر",
-    colDate: "التاريخ",
-    colPort: "المنفذ",
-    colDirection: "الاتجاه",
-    colProcedure: "الإجراء",
-    colLaneType: "نوع المسار",
-    colShift: "المناوبة",
-    colLanesCurrent: "المسارات الحالية",
-    colLanesRecommended: "الموصى به",
-    colLanesGap: "فرق المسارات",
-    colEmpsCurrent: "الموظفون الحاليون",
-    colEmpsRecommended: "الموصى به",
-    colEmpsGap: "فرق الموظفين",
+    shown: "المعروض",
+    critical: "حرج",
+    attention: "متابعة",
+    colRecommendedLanes: "المسارات المقترح فتحها",
+    colRecommendedEmployees: "الموظفون المقترح تعيينهم",
     colStatus: "الحالة",
+    current: "الحالي",
     statusStable: "مستقر",
     statusAttention: "متابعة",
     statusCritical: "حرج",
     statusEmpty: "لا توجد خطة",
-    dash: "-",
-    laneSuffix: "مسار",
-    empSuffix: "موظف",
+    dash: "—",
   },
   en: {
     loading: "Loading resource status...",
@@ -74,11 +58,8 @@ const LABELS = {
       "Resource status data has not been uploaded yet. Update the data from the admin portal, then reopen Resource Status.",
     failedTitle: "Could not load Resource Status table",
     failedBody: "Could not show details right now. Refresh resource data and try again.",
-    filters: "Filters",
-    date: "Date",
-    port: "Port",
     direction: "Direction",
-    procedure: "Procedure / Lane type",
+    procedure: "Procedure",
     shift: "Shift",
     all: "All",
     arrival: "Arrival",
@@ -87,34 +68,67 @@ const LABELS = {
     shift2: "Shift 2",
     shift3: "Shift 3",
     clear: "Reset",
-    freshness: "Updated",
     noMatches: "No rows match the current filters",
-    countShown: "shown",
-    countCritical: "critical",
-    countAttention: "needs attention",
-    countStable: "stable",
-    colDate: "Date",
-    colPort: "Port",
-    colDirection: "Direction",
-    colProcedure: "Procedure",
-    colLaneType: "Lane type",
-    colShift: "Shift",
-    colLanesCurrent: "Current lanes",
-    colLanesRecommended: "Recommended",
-    colLanesGap: "Extra lanes",
-    colEmpsCurrent: "Current staff",
-    colEmpsRecommended: "Recommended",
-    colEmpsGap: "Extra staff",
+    shown: "Shown",
+    critical: "Critical",
+    attention: "Attention",
+    colRecommendedLanes: "Recommended lanes to open",
+    colRecommendedEmployees: "Recommended employees",
     colStatus: "Status",
+    current: "Current",
     statusStable: "Stable",
     statusAttention: "Attention",
     statusCritical: "Critical",
     statusEmpty: "No plan",
-    dash: "-",
-    laneSuffix: "lanes",
-    empSuffix: "staff",
+    dash: "—",
   },
 } as const;
+
+const PROCEDURE_AR: Record<string, string> = {
+  passport: "تسجيل جوازات",
+  registration: "تسجيل مركبات",
+  "x-ray": "أشعة",
+  xray: "أشعة",
+  "manual inspection": "تفتيش يدوي",
+  "inspection k9": "تفتيش أمني (K9)",
+  sorting: "فرز",
+  clearance: "فسح",
+  insurance: "تأمين",
+  appointment: "حجز موعد",
+  "tracking sealing": "تتبع وتختيم",
+};
+
+const PROCEDURE_EN: Record<string, string> = {
+  passport: "Passport",
+  registration: "Vehicle registration",
+  "x-ray": "X-ray",
+  xray: "X-ray",
+  "manual inspection": "Manual inspection",
+  "inspection k9": "K9 inspection",
+  sorting: "Sorting",
+  clearance: "Clearance",
+  insurance: "Insurance",
+  appointment: "Appointment",
+  "tracking sealing": "Tracking & sealing",
+};
+
+const LANE_TYPE_AR: Record<string, string> = {
+  cargo: "شحن",
+  passenger: "ركاب",
+};
+
+const PROCEDURE_ORDER = [
+  "passport",
+  "registration",
+  "manual inspection",
+  "x-ray",
+  "inspection k9",
+  "sorting",
+  "clearance",
+  "insurance",
+  "appointment",
+  "tracking sealing",
+];
 
 const SHIFT_OPTIONS: Array<{ value: ShiftFilter; labelKey: "all" | "shift1" | "shift2" | "shift3" }> = [
   { value: "all", labelKey: "all" },
@@ -137,8 +151,24 @@ function directionLabel(row: QmoResourceTableRow, lang: Lang): string {
   return lang === "ar" ? row.directionAr || row.direction : row.direction || row.directionAr;
 }
 
+function laneTypeLabel(laneType: string | null | undefined, lang: Lang): string | null {
+  if (!laneType) return null;
+  const key = laneType.trim().toLowerCase();
+  if (lang === "ar") return LANE_TYPE_AR[key] ?? laneType;
+  return laneType;
+}
+
 function procedureLabel(row: QmoResourceTableRow, lang: Lang): string {
-  return lang === "ar" ? row.procedureAr || row.procedure : row.procedure || row.procedureAr;
+  const raw = (row.procedure || row.procedureAr || "").trim();
+  const key = raw.toLowerCase();
+  if (lang === "ar") return PROCEDURE_AR[key] ?? row.procedureAr ?? raw;
+  return PROCEDURE_EN[key] ?? raw;
+}
+
+function procedureRank(row: QmoResourceTableRow): number {
+  const key = (row.procedure || "").trim().toLowerCase();
+  const idx = PROCEDURE_ORDER.indexOf(key);
+  return idx === -1 ? PROCEDURE_ORDER.length : idx;
 }
 
 function shiftLabel(shiftId: string, lang: Lang): string {
@@ -154,18 +184,6 @@ function formatNumber(value: number | null | undefined, lang: Lang): string {
   return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
     maximumFractionDigits: 0,
   }).format(value);
-}
-
-function formatFreshness(value: string | null | undefined, lang: Lang): string {
-  if (!value) return LABELS[lang].dash;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA" : "en-US", {
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(parsed);
 }
 
 function resourceGap(
@@ -235,37 +253,21 @@ function buildFlatRows(rows: QmoResourceTableRow[]): FlatRow[] {
   return out;
 }
 
-function statusSortRank(kind: StatusKind): number {
-  if (kind === "critical") return 0;
-  if (kind === "attention") return 1;
-  if (kind === "stable") return 2;
-  return 3;
-}
-
 export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
   const labels = LABELS[lang];
   const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [activePort, setActivePort] = useState<number>(portCd);
-  const [activeDate, setActiveDate] = useState<string>(selectedDate);
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>("all");
   const [procedureFilter, setProcedureFilter] = useState<string>("all");
   const [shiftFilter, setShiftFilter] = useState<ShiftFilter>("all");
 
   useEffect(() => {
-    setActivePort(portCd);
-  }, [portCd]);
-  useEffect(() => {
-    setActiveDate(selectedDate);
-  }, [selectedDate]);
-
-  useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
-    fetchQmoResourceTable({ port_cd: activePort, date: activeDate })
+    fetchQmoResourceTable({ port_cd: portCd, date: selectedDate })
       .then((payload) => {
         if (!active) return;
         setTable(payload);
@@ -281,28 +283,23 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
     return () => {
       active = false;
     };
-  }, [activePort, activeDate]);
-
-  const updatedAt = useMemo(() => {
-    if (!table?.sourceFreshness) return null;
-    return Object.values(table.sourceFreshness).filter(Boolean).sort().at(-1) ?? null;
-  }, [table]);
+  }, [portCd, selectedDate]);
 
   const procedureOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const row of table?.rows ?? []) {
       const value = `${row.procedure}|${row.laneType ?? ""}`;
       if (seen.has(value)) continue;
-      const proc = procedureLabel(row, lang);
-      const lt = row.laneType ? ` · ${row.laneType}` : "";
-      seen.set(value, `${proc}${lt}`);
+      const lt = laneTypeLabel(row.laneType, lang);
+      seen.set(value, lt ? `${procedureLabel(row, lang)} · ${lt}` : procedureLabel(row, lang));
     }
-    return Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+    return Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1], lang === "ar" ? "ar" : "en"));
   }, [table?.rows, lang]);
 
   const flatRows = useMemo(() => buildFlatRows(table?.rows ?? []), [table?.rows]);
+
   const filteredRows = useMemo(() => {
-    return flatRows.filter((item) => {
+    const result = flatRows.filter((item) => {
       if (directionFilter !== "all" && directionKind(item.row) !== directionFilter) return false;
       if (shiftFilter !== "all" && item.shiftId !== shiftFilter) return false;
       if (procedureFilter !== "all") {
@@ -311,42 +308,28 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
       }
       return true;
     });
-  }, [flatRows, directionFilter, shiftFilter, procedureFilter]);
-
-  const sortedRows = useMemo(() => {
-    const copy = filteredRows.slice();
-    copy.sort((a, b) => {
-      const rankDiff = statusSortRank(a.status) - statusSortRank(b.status);
-      if (rankDiff !== 0) return rankDiff;
-      const shiftDiff = Number(a.shiftId) - Number(b.shiftId);
-      if (shiftDiff !== 0) return shiftDiff;
-      const dirA = directionKind(a.row) ?? "";
-      const dirB = directionKind(b.row) ?? "";
-      if (dirA !== dirB) return dirA.localeCompare(dirB);
-      return procedureLabel(a.row, lang).localeCompare(procedureLabel(b.row, lang));
+    result.sort((a, b) => {
+      const dirA = directionKind(a.row) === "departure" ? 1 : 0;
+      const dirB = directionKind(b.row) === "departure" ? 1 : 0;
+      if (dirA !== dirB) return dirA - dirB;
+      const procDiff = procedureRank(a.row) - procedureRank(b.row);
+      if (procDiff !== 0) return procDiff;
+      const procName = procedureLabel(a.row, lang).localeCompare(procedureLabel(b.row, lang));
+      if (procName !== 0) return procName;
+      return Number(a.shiftId) - Number(b.shiftId);
     });
-    return copy;
-  }, [filteredRows, lang]);
+    return result;
+  }, [flatRows, directionFilter, shiftFilter, procedureFilter, lang]);
 
   const counts = useMemo(() => {
     let critical = 0;
     let attention = 0;
-    let stable = 0;
     for (const item of filteredRows) {
       if (item.status === "critical") critical += 1;
       else if (item.status === "attention") attention += 1;
-      else if (item.status === "stable") stable += 1;
     }
-    return { critical, attention, stable, total: filteredRows.length };
+    return { critical, attention, total: filteredRows.length };
   }, [filteredRows]);
-
-  const portName = useMemo(() => {
-    const seed = PORT_SEEDS.find((p) => Number(p.portCd) === activePort);
-    if (seed) return lang === "ar" ? seed.nameAr : seed.nameEn;
-    return table?.portName ?? String(activePort);
-  }, [activePort, lang, table?.portName]);
-
-  const tableDate = table?.date ?? activeDate;
 
   const hasActiveFilters =
     directionFilter !== "all" || shiftFilter !== "all" || procedureFilter !== "all";
@@ -357,216 +340,160 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
     setProcedureFilter("all");
   }
 
+  if (loading) {
+    return <div className="rased-qmo-table-loading">{labels.loading}</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="rased-resource-empty-state" role="status">
+        <strong>{labels.failedTitle}</strong>
+        <span>{labels.failedBody}</span>
+      </div>
+    );
+  }
+
+  if (!table?.hasQmoData || table.rows.length === 0) {
+    return (
+      <div className="rased-resource-empty-state" role="status" aria-live="polite">
+        <span className="rased-resource-empty-icon" aria-hidden>
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M3 9h18M8 9v11M14 9v11" />
+            <path d="M6 14h2M11 14h2M17 14h1M6 17h2M11 17h2M17 17h1" />
+          </svg>
+        </span>
+        <strong>{labels.missingTitle}</strong>
+        <span>{labels.missingBody}</span>
+      </div>
+    );
+  }
+
   return (
     <div className="rased-qmo-table-wrap" dir={lang === "ar" ? "rtl" : "ltr"}>
-      <div className="rased-qmo-table-meta">
-        <span>
-          {labels.colPort}: <strong>{portName}</strong>
-        </span>
-        <span>
-          {labels.date}: <strong>{tableDate}</strong>
-        </span>
-        <span>
-          {labels.freshness}: <strong>{formatFreshness(updatedAt, lang)}</strong>
-        </span>
-      </div>
-
-      <div
-        className="rased-qmo-filter-row"
-        role="group"
-        aria-label={labels.filters}
-      >
-        <label className="rased-qmo-filter-field">
-          <span>{labels.date}</span>
-          <input
-            type="date"
-            value={activeDate}
-            onChange={(event) => setActiveDate(event.target.value || activeDate)}
-          />
-        </label>
-
-        <label className="rased-qmo-filter-field">
-          <span>{labels.port}</span>
+      <div className="rased-qmo-toolbar">
+        <div className="rased-qmo-toolbar-filters">
           <select
-            value={String(activePort)}
-            onChange={(event) => setActivePort(Number(event.target.value))}
-          >
-            {PORT_SEEDS.map((port) => (
-              <option key={port.portCd} value={port.portCd}>
-                {lang === "ar" ? port.nameAr : port.nameEn}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="rased-qmo-filter-field">
-          <span>{labels.direction}</span>
-          <select
+            aria-label={labels.direction}
             value={directionFilter}
             onChange={(event) => setDirectionFilter(event.target.value as DirectionFilter)}
           >
-            <option value="all">{labels.all}</option>
+            <option value="all">{labels.direction}: {labels.all}</option>
             <option value="arrival">{labels.arrival}</option>
             <option value="departure">{labels.departure}</option>
           </select>
-        </label>
 
-        <label className="rased-qmo-filter-field">
-          <span>{labels.procedure}</span>
           <select
+            aria-label={labels.procedure}
             value={procedureFilter}
             onChange={(event) => setProcedureFilter(event.target.value)}
             disabled={procedureOptions.length === 0}
           >
-            <option value="all">{labels.all}</option>
+            <option value="all">{labels.procedure}: {labels.all}</option>
             {procedureOptions.map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
             ))}
           </select>
-        </label>
 
-        <label className="rased-qmo-filter-field">
-          <span>{labels.shift}</span>
           <select
+            aria-label={labels.shift}
             value={shiftFilter}
             onChange={(event) => setShiftFilter(event.target.value as ShiftFilter)}
           >
             {SHIFT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {labels[option.labelKey]}
+                {option.value === "all" ? `${labels.shift}: ${labels.all}` : labels[option.labelKey]}
               </option>
             ))}
           </select>
-        </label>
 
-        {hasActiveFilters ? (
-          <button
-            type="button"
-            className="rased-qmo-clear"
-            onClick={resetFilters}
-          >
-            {labels.clear}
-          </button>
-        ) : null}
+          {hasActiveFilters ? (
+            <button type="button" className="rased-qmo-clear" onClick={resetFilters}>
+              {labels.clear}
+            </button>
+          ) : null}
+        </div>
+
+        <div className="rased-qmo-toolbar-summary" aria-live="polite">
+          <span>
+            {labels.shown}: <strong>{formatNumber(counts.total, lang)}</strong>
+          </span>
+          {counts.critical > 0 ? (
+            <span className="is-critical">
+              {labels.critical}: <strong>{formatNumber(counts.critical, lang)}</strong>
+            </span>
+          ) : null}
+          {counts.attention > 0 ? (
+            <span className="is-attention">
+              {labels.attention}: <strong>{formatNumber(counts.attention, lang)}</strong>
+            </span>
+          ) : null}
+        </div>
       </div>
 
-      {loading ? (
-        <div className="rased-qmo-table-loading">{labels.loading}</div>
-      ) : error ? (
-        <div className="rased-resource-empty-state" role="status">
-          <strong>{labels.failedTitle}</strong>
-          <span>{labels.failedBody}</span>
-        </div>
-      ) : !table?.hasQmoData || table.rows.length === 0 ? (
-        <div className="rased-resource-empty-state" role="status" aria-live="polite">
-          <span className="rased-resource-empty-icon" aria-hidden>
-            <svg viewBox="0 0 24 24">
-              <rect x="3" y="4" width="18" height="16" rx="3" />
-              <path d="M3 9h18M8 9v11M14 9v11" />
-              <path d="M6 14h2M11 14h2M17 14h1M6 17h2M11 17h2M17 17h1" />
-            </svg>
-          </span>
-          <strong>{labels.missingTitle}</strong>
-          <span>{labels.missingBody}</span>
+      {filteredRows.length === 0 ? (
+        <div className="rased-resource-empty-state rased-resource-empty-state-compact" role="status">
+          <strong>{labels.noMatches}</strong>
         </div>
       ) : (
-        <div className="rased-qmo-table-body">
-          <div className="rased-qmo-counts" aria-live="polite">
-            <span className="rased-qmo-count">
-              <strong>{formatNumber(counts.total, lang)}</strong>
-              <small>{labels.countShown}</small>
-            </span>
-            <span className={`rased-qmo-count is-critical ${counts.critical > 0 ? "is-active" : ""}`}>
-              <strong>{formatNumber(counts.critical, lang)}</strong>
-              <small>{labels.countCritical}</small>
-            </span>
-            <span className={`rased-qmo-count is-attention ${counts.attention > 0 ? "is-active" : ""}`}>
-              <strong>{formatNumber(counts.attention, lang)}</strong>
-              <small>{labels.countAttention}</small>
-            </span>
-            <span className={`rased-qmo-count is-stable ${counts.stable > 0 ? "is-active" : ""}`}>
-              <strong>{formatNumber(counts.stable, lang)}</strong>
-              <small>{labels.countStable}</small>
-            </span>
-          </div>
-
-          {sortedRows.length === 0 ? (
-            <div className="rased-resource-empty-state rased-resource-empty-state-compact" role="status">
-              <strong>{labels.noMatches}</strong>
-            </div>
-          ) : (
-            <div className="rased-qmo-table-scroll">
-              <table className="rased-qmo-flat-table" aria-label={labels.filters}>
-                <thead>
-                  <tr>
-                    <th scope="col">{labels.colDate}</th>
-                    <th scope="col">{labels.colPort}</th>
-                    <th scope="col">{labels.colDirection}</th>
-                    <th scope="col">{labels.colProcedure}</th>
-                    <th scope="col">{labels.colLaneType}</th>
-                    <th scope="col">{labels.colShift}</th>
-                    <th scope="col" className="is-number">{labels.colLanesCurrent}</th>
-                    <th scope="col" className="is-number">{labels.colLanesRecommended}</th>
-                    <th scope="col" className="is-number">{labels.colLanesGap}</th>
-                    <th scope="col" className="is-number">{labels.colEmpsCurrent}</th>
-                    <th scope="col" className="is-number">{labels.colEmpsRecommended}</th>
-                    <th scope="col" className="is-number">{labels.colEmpsGap}</th>
-                    <th scope="col">{labels.colStatus}</th>
+        <div className="rased-qmo-table-scroll">
+          <table className="rased-qmo-flat-table">
+            <thead>
+              <tr>
+                <th scope="col">{labels.direction}</th>
+                <th scope="col">{labels.procedure}</th>
+                <th scope="col">{labels.shift}</th>
+                <th scope="col" className="is-number">{labels.colRecommendedLanes}</th>
+                <th scope="col" className="is-number">{labels.colRecommendedEmployees}</th>
+                <th scope="col">{labels.colStatus}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRows.map((item) => {
+                const dirKind = directionKind(item.row);
+                const lt = laneTypeLabel(item.row.laneType, lang);
+                return (
+                  <tr key={item.key} className={`is-${item.status}`}>
+                    <td>
+                      <span className={`rased-qmo-direction-pill is-${dirKind ?? "neutral"}`}>
+                        {directionLabel(item.row, lang)}
+                      </span>
+                    </td>
+                    <td>
+                      <span className="rased-qmo-procedure-name">{procedureLabel(item.row, lang)}</span>
+                      {lt ? <span className="rased-qmo-lane-type-token">{lt}</span> : null}
+                    </td>
+                    <td>{shiftLabel(item.shiftId, lang)}</td>
+                    <td className="is-number">
+                      <strong>{formatNumber(item.cell.recommendedLanes, lang)}</strong>
+                      <small>
+                        {labels.current} {formatNumber(item.cell.currentLanes, lang)}
+                        {item.laneGap && item.laneGap > 0 ? (
+                          <b className="rased-qmo-gap"> · +{formatNumber(item.laneGap, lang)}</b>
+                        ) : null}
+                      </small>
+                    </td>
+                    <td className="is-number">
+                      <strong>{formatNumber(item.cell.recommendedEmployees, lang)}</strong>
+                      <small>
+                        {labels.current} {formatNumber(item.cell.currentEmployees, lang)}
+                        {item.empGap && item.empGap > 0 ? (
+                          <b className="rased-qmo-gap"> · +{formatNumber(item.empGap, lang)}</b>
+                        ) : null}
+                      </small>
+                    </td>
+                    <td>
+                      <span className={`rased-qmo-status-pill is-${item.status}`}>
+                        {statusLabel(item.status, lang)}
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {sortedRows.map((item) => {
-                    const dirKind = directionKind(item.row);
-                    return (
-                      <tr key={item.key} className={`is-${item.status}`}>
-                        <td>{tableDate}</td>
-                        <td>{portName}</td>
-                        <td>
-                          <span className={`rased-qmo-direction-pill is-${dirKind ?? "neutral"}`}>
-                            {directionLabel(item.row, lang)}
-                          </span>
-                        </td>
-                        <td>{procedureLabel(item.row, lang)}</td>
-                        <td>
-                          {item.row.laneType ? (
-                            <span className="rased-qmo-lane-type-token">{item.row.laneType}</span>
-                          ) : (
-                            <span className="rased-qmo-muted">{labels.dash}</span>
-                          )}
-                        </td>
-                        <td>{shiftLabel(item.shiftId, lang)}</td>
-                        <td className="is-number">{formatNumber(item.cell.currentLanes, lang)}</td>
-                        <td className="is-number">{formatNumber(item.cell.recommendedLanes, lang)}</td>
-                        <td className={`is-number ${item.laneGap && item.laneGap > 0 ? "is-gap" : ""}`}>
-                          {item.laneGap == null
-                            ? labels.dash
-                            : item.laneGap > 0
-                              ? `+${formatNumber(item.laneGap, lang)}`
-                              : formatNumber(0, lang)}
-                        </td>
-                        <td className="is-number">{formatNumber(item.cell.currentEmployees, lang)}</td>
-                        <td className="is-number">{formatNumber(item.cell.recommendedEmployees, lang)}</td>
-                        <td className={`is-number ${item.empGap && item.empGap > 0 ? "is-gap" : ""}`}>
-                          {item.empGap == null
-                            ? labels.dash
-                            : item.empGap > 0
-                              ? `+${formatNumber(item.empGap, lang)}`
-                              : formatNumber(0, lang)}
-                        </td>
-                        <td>
-                          <span className={`rased-qmo-status-pill is-${item.status}`}>
-                            {statusLabel(item.status, lang)}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

@@ -39,7 +39,7 @@ export function QmoResourceDetailsPanel({
 
       <header className="rased-day-panel-head">
         <div className="rased-day-panel-eyebrow">
-          {isAr ? "\u062d\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f" : "Resource status"} · {isAr ? port.nameAr : port.nameEn}
+          {isAr ? "\u062d\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f" : "Resource status"} · {isAr ? port.nameAr : port.nameEn} · {selectedDate}
         </div>
         <h2 className="rased-day-panel-title">
           <span className="rased-day-panel-day">
