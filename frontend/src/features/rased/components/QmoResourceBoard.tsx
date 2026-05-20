@@ -6,14 +6,12 @@ import {
   fetchQmoResourceBoard,
   type QmoResourceBoardResponse,
 } from "@/lib/api/rased-api";
-import { QmoAssistantLauncher } from "./QmoAssistantLauncher";
 
 interface Props {
   port: PortSeed;
   selectedDate: string;
   lang: "ar" | "en";
   onOpenResourceStatus?: () => void;
-  onOpenQmoAssistant?: () => void;
 }
 
 type ResourceState = "loading" | "ready" | "missing";
@@ -41,7 +39,6 @@ export function QmoResourceBoard({
   selectedDate,
   lang,
   onOpenResourceStatus,
-  onOpenQmoAssistant,
 }: Props) {
   const isAr = lang === "ar";
   const [resourceState, setResourceState] = useState<ResourceState>("loading");
@@ -104,7 +101,6 @@ export function QmoResourceBoard({
           <span>{freshnessLabel}</span>
         </span>
       </button>
-      <QmoAssistantLauncher port={port} lang={lang} onOpen={onOpenQmoAssistant} />
     </section>
   );
 }

@@ -20,7 +20,12 @@ import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
-import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
+import {
+  fetchForecast,
+  fetchHourlyForecast,
+  type ForecastPoint,
+  type HourlyForecastPoint,
+} from "@/lib/api/rased-api";
 
 interface Props {
   port: PortSeed;
@@ -42,8 +47,6 @@ interface Props {
   onDayClick?: (date: string, kind?: "passenger" | "cargo" | "all", group?: 1 | 2 | 3 | 4) => void;
   /** Open resource-status side panel. */
   onOpenResourceStatus?: () => void;
-  /** Open Mu'een resource assistant side panel. */
-  onOpenQmoAssistant?: () => void;
   /** Deselect port + fit map to the whole country. */
   onResetView: () => void;
   onClose: () => void;
@@ -52,6 +55,7 @@ interface Props {
 type View = "list" | "day";
 type GroupStat = { avgPred: number; totalPred: number; latestActual: number | null };
 type GroupStats = Record<number, GroupStat>;
+type TrafficGroup = 1 | 2 | 3 | 4;
 
 function segmentToGroup(seg: PanelSegment): number {
   if (seg === "car_in") return 1;
@@ -59,6 +63,40 @@ function segmentToGroup(seg: PanelSegment): number {
   if (seg === "truck_in") return 3;
   if (seg === "truck_out") return 4;
   return 0;
+}
+
+function groupDetailKind(group: number): "passenger" | "cargo" {
+  return group === 1 || group === 2 ? "passenger" : "cargo";
+}
+
+function groupName(group: TrafficGroup, isAr: boolean): string {
+  const labels: Record<TrafficGroup, { ar: string; en: string }> = {
+    1: { ar: "قدوم المسافرين", en: "Passenger arrivals" },
+    2: { ar: "مغادرة المسافرين", en: "Passenger departures" },
+    3: { ar: "استيراد الشحن", en: "Cargo import" },
+    4: { ar: "تصدير الشحن", en: "Cargo export" },
+  };
+  const label = labels[group];
+  return isAr ? label.ar : label.en;
+}
+
+function formatHour(hour: number, isAr: boolean): string {
+  const period = isAr ? (hour >= 12 ? "م" : "ص") : (hour >= 12 ? "PM" : "AM");
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${hour12}:00 ${period}`;
+}
+
+function localDateKey(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function numberText(value: number, lang: "ar" | "en"): string {
+  return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
+    maximumFractionDigits: 0,
+  }).format(value);
 }
 
 function kpisForSegment(
@@ -107,6 +145,203 @@ function kpisForSegment(
   }
 }
 
+type UpcomingPeak = {
+  group: TrafficGroup;
+  hour: number;
+  value: number;
+  minutesUntil: number;
+  durationMinutes: number;
+};
+
+function pickUpcomingPeaks(
+  rowsByGroup: Array<{ group: TrafficGroup; rows: HourlyForecastPoint[] }>,
+  date: string,
+): UpcomingPeak[] {
+  const now = new Date();
+  const today = localDateKey(now);
+  const isToday = date === today;
+  const isPast = date < today;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  if (isPast) return [];
+
+  const candidates: UpcomingPeak[] = [];
+  rowsByGroup.forEach(({ group, rows }) => {
+    const byHour = new Map<number, number>();
+    rows.forEach((row) => {
+      if (row.predicted == null || row.predicted <= 0) return;
+      byHour.set(row.hour, (byHour.get(row.hour) ?? 0) + row.predicted);
+    });
+    const values = Array.from({ length: 24 }, (_, hour) => byHour.get(hour) ?? 0);
+    const nonZero = values.filter((value) => value > 0);
+    if (nonZero.length === 0) return;
+
+    const max = Math.max(...nonZero);
+    const avg = nonZero.reduce((sum, value) => sum + value, 0) / nonZero.length;
+    const threshold = Math.max(avg * 1.15, max * 0.72);
+
+    const groupPeaks: UpcomingPeak[] = [];
+    values.forEach((value, hour) => {
+      if (value <= 0 || value < threshold) return;
+      const startMinute = hour * 60;
+      if (isToday && startMinute < nowMinutes) return;
+      const prev = values[hour - 1] ?? 0;
+      const next = values[hour + 1] ?? 0;
+      if (value < prev || value < next) return;
+
+      let span = 1;
+      for (let nextHour = hour + 1; nextHour < 24; nextHour += 1) {
+        if ((values[nextHour] ?? 0) < threshold) break;
+        span += 1;
+      }
+
+      groupPeaks.push({
+        group,
+        hour,
+        value,
+        minutesUntil: isToday ? Math.max(0, startMinute - nowMinutes) : startMinute,
+        durationMinutes: span > 1 ? span * 60 : 15,
+      });
+    });
+
+    if (groupPeaks.length === 0) {
+      values
+        .map((value, hour) => ({ value, hour }))
+        .filter(({ value, hour }) => value > 0 && (!isToday || hour * 60 >= nowMinutes))
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 1)
+        .forEach(({ value, hour }) => {
+          groupPeaks.push({
+            group,
+            hour,
+            value,
+            minutesUntil: isToday ? Math.max(0, hour * 60 - nowMinutes) : hour * 60,
+            durationMinutes: 15,
+          });
+        });
+    }
+
+    candidates.push(...groupPeaks);
+  });
+
+  return candidates
+    .sort((a, b) => a.minutesUntil - b.minutesUntil || b.value - a.value)
+    .slice(0, 3);
+}
+
+function UpcomingPeakAlerts({
+  portCd,
+  date,
+  lang,
+}: {
+  portCd: number;
+  date: string;
+  lang: "ar" | "en";
+}) {
+  const isAr = lang === "ar";
+  const isToday = date === localDateKey();
+  const [loading, setLoading] = useState(true);
+  const [peaks, setPeaks] = useState<UpcomingPeak[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setPeaks([]);
+
+    if (!Number.isFinite(portCd)) {
+      setLoading(false);
+      return;
+    }
+
+    const groups: TrafficGroup[] = [1, 2, 3, 4];
+    Promise.all(
+      groups.map((group) =>
+        fetchHourlyForecast({ port_cd: portCd, group, date })
+          .then((rows) => ({ group, rows }))
+          .catch(() => ({ group, rows: [] })),
+      ),
+    )
+      .then((rowsByGroup) => {
+        if (cancelled) return;
+        setPeaks(pickUpcomingPeaks(rowsByGroup, date));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [portCd, date]);
+
+  const title = isAr ? "تنبيهات الذروة القادمة" : "Upcoming peak alerts";
+  const subtitle = isAr
+    ? "تنبيه استباقي قبل ارتفاع الحركة لإعادة توزيع الموارد مبكرا"
+    : "Proactive warning before traffic rises so resources can be adjusted early";
+
+  return (
+    <section className="rased-peak-alerts" aria-label={title}>
+      <div className="rased-peak-alerts-head">
+        <div>
+          <h3>{title}</h3>
+          <p>{subtitle}</p>
+        </div>
+        <span className="rased-peak-alerts-badge">
+          {isAr ? "حد أقصى ٣" : "Max 3"}
+        </span>
+      </div>
+
+      {loading ? (
+        <div className="rased-peak-alert-empty">
+          {isAr ? "جاري تحليل مؤشر الذروة القادمة..." : "Analyzing the upcoming peak indicator..."}
+        </div>
+      ) : peaks.length === 0 ? (
+        <div className="rased-peak-alert-empty">
+          {isAr
+            ? "لا توجد ذروة قادمة متوقعة لهذا اليوم."
+            : "No upcoming peak is expected for this day."}
+        </div>
+      ) : (
+        <div className="rased-peak-alert-list">
+          {peaks.map((peak) => {
+            const soonText =
+              isToday
+                ? (peak.minutesUntil <= 0
+                    ? (isAr ? "الآن" : "now")
+                    : (isAr
+                        ? `بعد ${numberText(peak.minutesUntil, lang)} دقيقة`
+                        : `in ${numberText(peak.minutesUntil, lang)} min`))
+                : (isAr
+                    ? `عند ${formatHour(peak.hour, true)}`
+                    : `at ${formatHour(peak.hour, false)}`);
+            const durationText = numberText(peak.durationMinutes, lang);
+            return (
+              <article key={`${peak.group}-${peak.hour}`} className="rased-peak-alert">
+                <div className="rased-peak-alert-time">
+                  <span>{formatHour(peak.hour, isAr)}</span>
+                  <small>{soonText}</small>
+                </div>
+                <div className="rased-peak-alert-copy">
+                  <strong>
+                    {isAr
+                      ? `متوقع ارتفاع الحركة ${soonText}`
+                      : `Traffic is expected to rise ${soonText}`}
+                  </strong>
+                  <span>
+                    {isAr
+                      ? `المؤشر: ${groupName(peak.group, true)}، وقد تستمر لمدة ${durationText} دقيقة.`
+                      : `Indicator: ${groupName(peak.group, false)}, may last for ${durationText} minutes.`}
+                  </span>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function OperationalPanel({
   port,
   state,
@@ -123,7 +358,6 @@ export function OperationalPanel({
   dateRange,
   onDayClick,
   onOpenResourceStatus,
-  onOpenQmoAssistant,
   onResetView,
   onClose,
 }: Props) {
@@ -601,7 +835,16 @@ export function OperationalPanel({
                       {isAr ? "لا توجد بيانات مرفوعة لهذا القسم" : "No uploaded data for this segment"}
                     </div>
                   ) : (
-                    <ForecastMiniChart series={windowSeries(segSeries)} lang={lang} accent={accent} />
+                    <ForecastMiniChart
+                      series={windowSeries(segSeries)}
+                      lang={lang}
+                      accent={accent}
+                      onPointClick={(date) => onDayClick?.(
+                        date,
+                        groupDetailKind(grp),
+                        grp as TrafficGroup,
+                      )}
+                    />
                   )}
                 </section>
               )}
@@ -650,6 +893,14 @@ export function OperationalPanel({
               </section>
             )}
 
+            <section className="rased-sec">
+              <UpcomingPeakAlerts
+                portCd={parseInt(port.portCd, 10)}
+                date={selectedDate}
+                lang={lang}
+              />
+            </section>
+
             {/* QMO command board: resource readiness, pressure, gaps, and actions. */}
             <section className="rased-sec">
               <QmoResourceBoard
@@ -657,7 +908,6 @@ export function OperationalPanel({
                 selectedDate={selectedDate}
                 lang={lang}
                 onOpenResourceStatus={onOpenResourceStatus}
-                onOpenQmoAssistant={onOpenQmoAssistant}
               />
             </section>
           </>
