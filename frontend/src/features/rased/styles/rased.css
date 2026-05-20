@@ -2020,6 +2020,7 @@
 }
 .rased-resource-details-body {
   padding: 14px 18px 18px;
+  min-height: 0;
 }
 .rased-resource-table-shell {
   display: grid;
@@ -2034,7 +2035,8 @@
 }
 .rased-resource-details-table {
   grid-template-rows: minmax(0, 1fr);
-  min-height: 100%;
+  flex: 1 1 auto;
+  min-height: 300px;
 }
 .sr-only {
   position: absolute;
