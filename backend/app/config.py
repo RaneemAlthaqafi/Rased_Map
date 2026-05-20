@@ -24,6 +24,18 @@ QMO_UPLOAD_DIR = Path(os.getenv("RASED_QMO_UPLOAD_DIR", str(DATA_DIR / "qmo-data
 # while any admin upload or mounted export still takes precedence.
 QMO_SEED_DIR = Path(os.getenv("RASED_QMO_SEED_DIR", str(Path(__file__).resolve().parent.parent / "qmo-seed")))
 
+# QMO assistant runtime. The first implementation answers numeric questions
+# through local deterministic tools only; these settings reserve the on-prem
+# OpenAI-compatible vLLM/Ollama endpoint for later wording/RAG expansion.
+QMO_ASSISTANT_ENABLED = os.getenv("QMO_ASSISTANT_ENABLED", "true").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+QMO_LLM_BASE_URL = os.getenv("QMO_LLM_BASE_URL", "http://<on-prem-llm-host>:8000/v1")
+QMO_LLM_MODEL = os.getenv("QMO_LLM_MODEL", "qwen3-32b")
+
 # Where the latest uploaded Excel is stored (overwritten on each upload).
 EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"
 

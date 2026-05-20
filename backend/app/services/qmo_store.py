@@ -22,8 +22,10 @@ import pandas as pd
 from ..config import DATA_DIR, QMO_DATA_DIR, QMO_SEED_DIR, QMO_UPLOAD_DIR
 
 QMO_LANES_FILENAME = "out_lanes.csv"
+QMO_SHIFT_SUMMARY_FILENAME = "out_shift_summary.csv"
 QMO_FILES: dict[str, str] = {
     "lanes": QMO_LANES_FILENAME,
+    "shift_summary": QMO_SHIFT_SUMMARY_FILENAME,
 }
 
 PORT_NAME_ALIASES: dict[int, tuple[str, ...]] = {
@@ -400,6 +402,7 @@ def get_resource_board(port_cd: int, date: str) -> dict:
     """
     tables, freshness = _load_tables()
     lane_rows = _filter_rows(tables.get("lanes", []), port_cd, date)
+    shift_rows = _filter_rows(tables.get("shift_summary", []), port_cd, date, keep_undated=True)
     relevant_rows = lane_rows
     if not relevant_rows:
         return _empty_board(port_cd=port_cd, freshness=freshness)
@@ -488,10 +491,30 @@ def get_resource_board(port_cd: int, date: str) -> dict:
         "utilizationPct": _round(utilization_pct),
         "waitP90Min": _round(wait_p90_min),
         "pctWithWait": _round(pct_with_wait),
-        "shiftSummary": [],
+        "shiftSummary": _build_shift_summary(shift_rows),
         "stagePipeline": _build_stage_pipeline([], [], lane_rows),
         "topRecommendations": top_recommendations,
     }
+
+
+def qmo_port_exists(port_cd: int) -> bool:
+    """Return True only when QMO files contain rows for the selected port."""
+    tables, _ = _load_tables()
+    for rows in tables.values():
+        if any(_row_matches_port(row, port_cd) for row in rows):
+            return True
+    return False
+
+
+def qmo_port_name(port_cd: int) -> str | None:
+    """Resolve the selected port name from trusted QMO rows when available."""
+    tables, _ = _load_tables()
+    for rows in tables.values():
+        port_rows = [row for row in rows if _row_matches_port(row, port_cd)]
+        if port_rows:
+            return _port_name(port_rows, port_cd)
+    aliases = PORT_NAME_ALIASES.get(port_cd)
+    return aliases[0] if aliases else None
 
 
 def clean_outliers(values: Iterable[float | int | None]) -> list[float]:

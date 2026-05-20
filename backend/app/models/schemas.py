@@ -264,6 +264,47 @@ class QmoResourceTableResponse(BaseModel):
     rows: list[QmoResourceTableRow] = Field(default_factory=list)
 
 
+class QmoAssistantRequest(BaseModel):
+    selected_port_code: int = Field(..., ge=1)
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    message: str = Field(..., min_length=1, max_length=1000)
+    language: str | None = Field(default=None, pattern=r"^(ar|en)$")
+
+
+class QmoAssistantEvidenceRow(BaseModel):
+    portName: str
+    portCode: int
+    date: str
+    direction: str | None = None
+    procedure: str | None = None
+    laneType: str | None = None
+    shift: str | None = None
+    currentLanes: int | None = None
+    recommendedLanes: int | None = None
+    extraLanesNeeded: int | None = None
+    currentEmployees: int | None = None
+    recommendedEmployees: int | None = None
+    extraEmployeesNeeded: int | None = None
+    status: str | None = None
+    attentionFlag: str | None = None
+
+
+class QmoAssistantResponse(BaseModel):
+    assistantName: str = "مُعين"
+    subtitle: str = "مساعد راصد الذكي لتوزيع الموارد"
+    language: str = "ar"
+    portName: str | None = None
+    portCode: int | None = None
+    date: str | None = None
+    answer: str
+    recommendation: str | None = None
+    usedNumbers: bool = False
+    evidence: list[QmoAssistantEvidenceRow] = Field(default_factory=list)
+    refused: bool = False
+    unavailable: bool = False
+    source: str = "qmo_resource_tools"
+
+
 class LoginRequest(BaseModel):
     email: str
     password: str

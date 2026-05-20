@@ -216,3 +216,97 @@ def test_qmo_lanes_upload_endpoint_publishes_csv(monkeypatch, tmp_path):
     table = table_response.json()
     assert table["hasQmoData"] is True
     assert table["rows"][0]["shifts"][0]["recommendedLanes"] == 4
+
+
+def test_qmo_assistant_answers_with_selected_port_evidence(monkeypatch, tmp_path):
+    monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
+    _write(
+        tmp_path / "out_lanes.csv",
+        """
+        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,STAGE_IN_CORRECT_ORDER,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED,STATUS
+        31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,2,4,8,11,Critical
+        83,Causeway,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,1,8,2,20,Critical
+        """,
+    )
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/qmo/assistant",
+        json={
+            "selected_port_code": 31,
+            "date": "2026-05-13",
+            "message": "كم مسار إضافي نحتاج؟",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["usedNumbers"] is True
+    assert payload["portCode"] == 31
+    assert "2" in payload["answer"]
+    assert payload["evidence"]
+    assert {row["portCode"] for row in payload["evidence"]} == {31}
+
+
+def test_qmo_assistant_rejects_other_port_mentions(monkeypatch, tmp_path):
+    monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
+    _write(
+        tmp_path / "out_lanes.csv",
+        """
+        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,STAGE,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED
+        31,Al Batha,2026-05-13,8,1,Passport,2,4,8,11
+        83,King Fahd Causeway,2026-05-13,8,1,Passport,1,8,2,20
+        """,
+    )
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/qmo/assistant",
+        json={
+            "selected_port_code": 31,
+            "date": "2026-05-13",
+            "message": "وش حالة جسر الملك فهد؟",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["refused"] is True
+    assert payload["answer"] == "أنا حاليا مرتبط بمنفذ Al Batha. اختر المنفذ الآخر عشان أجاوب عليه."
+    assert payload["evidence"] == []
+
+
+def test_qmo_assistant_refuses_out_of_scope_and_requires_port(monkeypatch, tmp_path):
+    monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
+    _write(
+        tmp_path / "out_lanes.csv",
+        """
+        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,STAGE,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED
+        31,Al Batha,2026-05-13,8,1,Passport,2,4,8,11
+        """,
+    )
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+
+    refused = client.post(
+        "/api/qmo/assistant",
+        json={
+            "selected_port_code": 31,
+            "date": "2026-05-13",
+            "message": "وش الطقس اليوم؟",
+        },
+    )
+    missing_port = client.post(
+        "/api/qmo/assistant",
+        json={"date": "2026-05-13", "message": "وش حالة الموارد؟"},
+    )
+
+    assert refused.status_code == 200
+    assert refused.json()["refused"] is True
+    assert refused.json()["evidence"] == []
+    assert missing_port.status_code == 422

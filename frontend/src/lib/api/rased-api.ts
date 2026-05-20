@@ -271,6 +271,40 @@ export interface QmoResourceTableResponse {
   rows: QmoResourceTableRow[];
 }
 
+export interface QmoAssistantEvidenceRow {
+  portName: string;
+  portCode: number;
+  date: string;
+  direction?: string | null;
+  procedure?: string | null;
+  laneType?: string | null;
+  shift?: string | null;
+  currentLanes?: number | null;
+  recommendedLanes?: number | null;
+  extraLanesNeeded?: number | null;
+  currentEmployees?: number | null;
+  recommendedEmployees?: number | null;
+  extraEmployeesNeeded?: number | null;
+  status?: string | null;
+  attentionFlag?: string | null;
+}
+
+export interface QmoAssistantResponse {
+  assistantName: string;
+  subtitle: string;
+  language: "ar" | "en" | string;
+  portName?: string | null;
+  portCode?: number | null;
+  date?: string | null;
+  answer: string;
+  recommendation?: string | null;
+  usedNumbers: boolean;
+  evidence: QmoAssistantEvidenceRow[];
+  refused: boolean;
+  unavailable: boolean;
+  source: string;
+}
+
 // ── API Functions ────────────────────────────────────────────────────────────
 
 function handleUnauthorized(): void {
@@ -291,6 +325,18 @@ async function rasedFetch(url: string, init: RequestInit = {}): Promise<Response
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await rasedFetch(url);
+  if (!res.ok) {
+    throw new Error(await apiErrorMessage(res, "API"));
+  }
+  return res.json();
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await rasedFetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
   if (!res.ok) {
     throw new Error(await apiErrorMessage(res, "API"));
   }
@@ -400,6 +446,15 @@ export async function fetchQmoResourceTable(params: {
   const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
   if (params.date) sp.set("date", params.date);
   return fetchJson<QmoResourceTableResponse>(`${API_BASE}/api/qmo/resource-table?${sp.toString()}`);
+}
+
+export async function askQmoAssistant(params: {
+  selected_port_code: number;
+  date: string;
+  message: string;
+  language?: "ar" | "en";
+}): Promise<QmoAssistantResponse> {
+  return postJson<QmoAssistantResponse>(`${API_BASE}/api/qmo/assistant`, params);
 }
 
 // Tiny in-flight cache for hourly forecasts. Multiple components (the segment

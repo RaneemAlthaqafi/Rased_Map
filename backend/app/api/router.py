@@ -27,12 +27,14 @@ from ..models.schemas import (
     LoginResponse,
     PortMeta,
     PortSummary,
+    QmoAssistantRequest,
+    QmoAssistantResponse,
     QmoResourceBoardResponse,
     QmoLanesUploadResult,
     QmoResourceTableResponse,
     UploadResult,
 )
-from ..services import auth_store, data_store, qmo_store
+from ..services import auth_store, data_store, qmo_assistant, qmo_store
 
 router = APIRouter(prefix="/api", tags=["rased"])
 
@@ -430,6 +432,17 @@ def qmo_resource_table(
 ):
     """QMO resource-status table for a single port/date, based on out_lanes.csv."""
     return qmo_store.get_resource_table(port_cd=port_cd, date=date)
+
+
+@router.post("/qmo/assistant", response_model=QmoAssistantResponse)
+def qmo_resource_assistant(payload: QmoAssistantRequest):
+    """Read-only, selected-port-scoped QMO resource assistant."""
+    return qmo_assistant.answer_question(
+        selected_port_code=payload.selected_port_code,
+        date=payload.date,
+        message=payload.message,
+        language=payload.language,
+    )
 
 
 # ─── Debug / diagnostic endpoints ─────────────────────────────────────────────

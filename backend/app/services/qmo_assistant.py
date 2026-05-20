@@ -1,0 +1,832 @@
+"""Read-only QMO resource assistant.
+
+Mu'een is intentionally tool-first: every numeric answer is derived from the
+same port/date-scoped QMO resource queries that power the dashboard. The LLM
+runtime settings are present for future on-prem wording/RAG expansion, but this
+first version does not need an LLM to answer resource numbers.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from typing import Iterable
+
+from ..config import QMO_ASSISTANT_ENABLED, QMO_LLM_BASE_URL, QMO_LLM_MODEL
+from . import qmo_store
+
+ASSISTANT_NAME = "مُعين"
+SUBTITLE = "مساعد راصد الذكي لتوزيع الموارد"
+SOURCE = "qmo_resource_tools"
+
+_LOG = logging.getLogger("rased.qmo_assistant")
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
+_NON_WORD_RE = re.compile(r"[^0-9A-Za-z\u0621-\u064A]+")
+
+_PORT_ALIASES: dict[int, tuple[str, ...]] = {
+    95: ("الحديثة", "حديثة", "al-haditha", "al haditha", "haditha"),
+    90: ("جديدة عرعر", "عرعر", "jadidat arar", "jadidah arar", "arar"),
+    54: ("الدرة", "درة", "al-durra", "al durra", "durra"),
+    51: ("حالة عمار", "حاله عمار", "halat ammar", "halet ammar", "hala ammar"),
+    35: ("الرقعي", "رقعي", "al-raqi", "al raqi", "raqi"),
+    44: ("الخفجي", "خفجي", "al-khafji", "al khafji", "khafji"),
+    83: ("جسر الملك فهد", "king fahd causeway", "king fahad causeway", "causeway"),
+    41: ("سلوى", "salwa"),
+    31: ("البطحاء", "بطحاء", "al-batha", "al batha", "batha"),
+    48: ("الربع الخالي", "ربع الخالي", "rub al khali", "rub' al khali", "empty quarter"),
+    66: ("الوديعة", "وديعة", "al-wadiah", "al wadiah", "wadiah"),
+}
+
+_ALLOWED_TERMS = (
+    "resource",
+    "resources",
+    "lane",
+    "lanes",
+    "employee",
+    "employees",
+    "staff",
+    "shift",
+    "current",
+    "recommended",
+    "shortage",
+    "gap",
+    "gaps",
+    "stable",
+    "attention",
+    "critical",
+    "status",
+    "utilization",
+    "wait",
+    "qmo",
+    "موارد",
+    "الموارد",
+    "مسار",
+    "مسارات",
+    "موظف",
+    "موظفين",
+    "الموظفين",
+    "مناوبة",
+    "المناوبة",
+    "شفت",
+    "وردية",
+    "الحالي",
+    "حالية",
+    "المقترح",
+    "المقترحة",
+    "احتياج",
+    "نحتاج",
+    "نقص",
+    "فجوة",
+    "فرق",
+    "مستقر",
+    "مستقرة",
+    "متابعة",
+    "حرج",
+    "حرجة",
+    "critical",
+    "حالة",
+    "الوضع",
+    "ملخص",
+    "منفذ",
+)
+
+_OUT_OF_SCOPE_TERMS = (
+    "weather",
+    "طقس",
+    "forecast",
+    "prediction",
+    "traffic",
+    "volume",
+    "زحمة",
+    "حركة",
+    "توقع",
+    "password",
+    "login",
+    "user",
+    "اسماء الموظفين",
+    "أسماء الموظفين",
+    "بيانات شخصية",
+    "delete",
+    "remove",
+    "update",
+    "upload",
+    "write",
+    "deploy",
+    "docker",
+    "production",
+    "git",
+    "احذف",
+    "امسح",
+    "عدّل",
+    "عدل",
+    "غيّر",
+    "غير",
+    "ارفع",
+    "انشر",
+    "شغل",
+    "انتاج",
+    "الإنتاج",
+)
+
+_ALL_PORTS_TERMS = (
+    "all ports",
+    "every port",
+    "other ports",
+    "another port",
+    "كل المنافذ",
+    "جميع المنافذ",
+    "باقي المنافذ",
+    "منافذ أخرى",
+    "منفذ آخر",
+)
+
+
+@dataclass(frozen=True)
+class AssistantContext:
+    lang: str
+    port_code: int
+    port_name: str
+    date: str
+    table: dict
+    board: dict
+    evidence: list[dict]
+
+
+def answer_question(
+    *,
+    selected_port_code: int,
+    date: str,
+    message: str,
+    language: str | None = None,
+) -> dict:
+    """Answer one QMO resource-management question for one selected port."""
+    lang = _detect_language(message, language)
+    port_name = qmo_store.qmo_port_name(selected_port_code) or str(selected_port_code)
+
+    if not QMO_ASSISTANT_ENABLED:
+        return _unavailable(lang, port_name, selected_port_code, date)
+
+    other_port = _mentioned_other_port(message, selected_port_code)
+    if other_port is not None:
+        answer = f"أنا حاليا مرتبط بمنفذ {port_name}. اختر المنفذ الآخر عشان أجاوب عليه."
+        return _response(
+            lang="ar",
+            port_name=port_name,
+            port_code=selected_port_code,
+            date=date,
+            answer=answer,
+            refused=True,
+        )
+
+    if _asks_all_ports(message):
+        return _refuse_scope(lang, port_name, selected_port_code, date)
+
+    if _is_out_of_scope(message):
+        return _refuse_out_of_scope(lang, port_name, selected_port_code, date)
+
+    if not qmo_store.qmo_port_exists(selected_port_code):
+        answer = (
+            "لا تتوفر بيانات QMO موثوقة لهذا المنفذ حاليا."
+            if lang == "ar"
+            else "Trusted QMO data is not available for this selected port."
+        )
+        return _response(
+            lang=lang,
+            port_name=port_name,
+            port_code=selected_port_code,
+            date=date,
+            answer=answer,
+            refused=False,
+        )
+
+    table = qmo_store.get_resource_table(port_cd=selected_port_code, date=date)
+    board = qmo_store.get_resource_board(port_cd=selected_port_code, date=date)
+    if table.get("portName"):
+        port_name = str(table["portName"])
+
+    evidence = _flatten_evidence(table, selected_port_code, port_name)
+    if not table.get("hasQmoData") or not evidence:
+        answer = (
+            f"لا تتوفر بيانات موارد قابلة للإجابة لمنفذ {port_name} في التاريخ المحدد."
+            if lang == "ar"
+            else f"No answerable resource data is available for {port_name} on the selected date."
+        )
+        return _response(
+            lang=lang,
+            port_name=port_name,
+            port_code=selected_port_code,
+            date=str(table.get("date") or date),
+            answer=answer,
+        )
+
+    ctx = AssistantContext(
+        lang=lang,
+        port_code=selected_port_code,
+        port_name=port_name,
+        date=str(table.get("date") or date),
+        table=table,
+        board=board,
+        evidence=evidence,
+    )
+    intent = _classify_intent(message)
+    result = _answer_by_intent(ctx, intent)
+    _audit(selected_port_code, ctx.date, intent, result)
+    return result
+
+
+def _detect_language(message: str, requested: str | None) -> str:
+    if requested in {"ar", "en"}:
+        return requested
+    return "ar" if _ARABIC_RE.search(message) else "en"
+
+
+def _normalize_text(value: str) -> str:
+    text = value.lower()
+    replacements = {
+        "أ": "ا",
+        "إ": "ا",
+        "آ": "ا",
+        "ة": "ه",
+        "ى": "ي",
+        "ؤ": "و",
+        "ئ": "ي",
+        "\u0640": "",
+    }
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+    return _NON_WORD_RE.sub(" ", text).strip()
+
+
+def _mentioned_other_port(message: str, selected_port_code: int) -> int | None:
+    normalized = f" {_normalize_text(message)} "
+    for code, aliases in _PORT_ALIASES.items():
+        if code == selected_port_code:
+            continue
+        for alias in aliases:
+            alias_norm = _normalize_text(alias)
+            if len(alias_norm) >= 4 and f" {alias_norm} " in normalized:
+                return code
+    return None
+
+
+def _asks_all_ports(message: str) -> bool:
+    normalized = _normalize_text(message)
+    return any(term in normalized for term in (_normalize_text(t) for t in _ALL_PORTS_TERMS))
+
+
+def _is_out_of_scope(message: str) -> bool:
+    normalized = _normalize_text(message)
+    if any(term in normalized for term in (_normalize_text(t) for t in _OUT_OF_SCOPE_TERMS)):
+        return True
+    return not any(term in normalized for term in (_normalize_text(t) for t in _ALLOWED_TERMS))
+
+
+def _classify_intent(message: str) -> str:
+    text = _normalize_text(message)
+    has = lambda *terms: any(_normalize_text(term) in text for term in terms)
+    if has("وش يعني", "what does", "define", "definition", "تعريف"):
+        return "definitions"
+    if has("مسائي", "المسائية", "evening", "shift 2"):
+        return "shift_stability_2"
+    if has("صباح", "الأولى", "الاولي", "morning", "shift 1"):
+        return "shift_stability_1"
+    if has("ليل", "الثالثة", "الثالثه", "night", "shift 3"):
+        return "shift_stability_3"
+    if has("أي شفت", "اي شفت", "which shift", "موظفين أكثر", "most staff", "employees more"):
+        return "employee_shift"
+    if has("كم مسار", "مسار إضافي", "مسارات اضافية", "extra lane", "additional lane"):
+        return "lane_gap"
+    if has("موظف إضافي", "موظفين إضافيين", "extra employee", "additional staff"):
+        return "employee_gap"
+    if has("ليه", "لماذا", "why", "critical", "حرج", "حرجة"):
+        return "critical_reason"
+    if has("فرق", "difference", "الحالية والمقترحة", "current and recommended"):
+        return "difference"
+    if has("gap", "gaps", "shortage", "فجوة", "نقص", "احتياج"):
+        return "gaps"
+    return "summary"
+
+
+def _answer_by_intent(ctx: AssistantContext, intent: str) -> dict:
+    if intent == "definitions":
+        return _answer_definitions(ctx)
+    if intent.startswith("shift_stability_"):
+        return _answer_shift_stability(ctx, intent.rsplit("_", 1)[-1])
+    if intent == "employee_shift":
+        return _answer_employee_shift(ctx)
+    if intent == "lane_gap":
+        return _answer_lane_gap(ctx)
+    if intent == "employee_gap":
+        return _answer_employee_gap(ctx)
+    if intent == "critical_reason":
+        return _answer_critical_reason(ctx)
+    if intent == "difference":
+        return _answer_difference(ctx)
+    if intent == "gaps":
+        return _answer_gaps(ctx)
+    return _answer_summary(ctx)
+
+
+def _flatten_evidence(table: dict, port_code: int, port_name: str) -> list[dict]:
+    rows: list[dict] = []
+    date = str(table.get("date") or "")
+    for item in table.get("rows", []):
+        for shift in item.get("shifts", []):
+            row = {
+                "portName": port_name,
+                "portCode": port_code,
+                "date": date,
+                "direction": item.get("direction") or item.get("directionAr"),
+                "procedure": item.get("procedure") or item.get("procedureAr"),
+                "laneType": item.get("laneType"),
+                "shift": shift.get("shiftName") or shift.get("shiftNameEn") or shift.get("shiftId"),
+                "shiftId": str(shift.get("shiftId") or ""),
+                "currentLanes": shift.get("currentLanes"),
+                "recommendedLanes": shift.get("recommendedLanes"),
+                "extraLanesNeeded": _gap(
+                    shift.get("currentLanes"),
+                    shift.get("recommendedLanes"),
+                    shift.get("extraLanes"),
+                ),
+                "currentEmployees": shift.get("currentEmployees"),
+                "recommendedEmployees": shift.get("recommendedEmployees"),
+                "extraEmployeesNeeded": _gap(
+                    shift.get("currentEmployees"),
+                    shift.get("recommendedEmployees"),
+                    shift.get("extraEmployees"),
+                ),
+                "rawStatus": shift.get("status"),
+            }
+            status = _classify_status(row)
+            row["status"] = status
+            row["attentionFlag"] = status
+            if _has_any_numeric(row):
+                rows.append(row)
+    return rows
+
+
+def _has_any_numeric(row: dict) -> bool:
+    keys = (
+        "currentLanes",
+        "recommendedLanes",
+        "extraLanesNeeded",
+        "currentEmployees",
+        "recommendedEmployees",
+        "extraEmployeesNeeded",
+    )
+    return any(row.get(key) is not None for key in keys)
+
+
+def _gap(current: object, recommended: object, explicit: object) -> int | None:
+    explicit_num = _to_int(explicit)
+    if explicit_num is not None:
+        return max(0, explicit_num)
+    current_num = _to_int(current)
+    recommended_num = _to_int(recommended)
+    if current_num is None or recommended_num is None:
+        return None
+    return max(0, recommended_num - current_num)
+
+
+def _to_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return None
+
+
+def _classify_status(row: dict) -> str:
+    raw = str(row.get("rawStatus") or "").lower()
+    lane_gap = int(row.get("extraLanesNeeded") or 0)
+    emp_gap = int(row.get("extraEmployeesNeeded") or 0)
+    if any(token in raw for token in ("critical", "high", "red", "danger", "حرج")):
+        return "critical"
+    if any(token in raw for token in ("warn", "attention", "amber", "yellow", "medium", "moderate", "متابعة")):
+        return "attention"
+    if lane_gap >= 3 or emp_gap >= 10:
+        return "critical"
+    if lane_gap > 0 or emp_gap > 0:
+        return "attention"
+    if row.get("recommendedLanes") is None and row.get("recommendedEmployees") is None:
+        return "empty"
+    return "stable"
+
+
+def _stats(ctx: AssistantContext) -> dict:
+    evidence = ctx.evidence
+    counts = {
+        "critical": sum(1 for row in evidence if row["status"] == "critical"),
+        "attention": sum(1 for row in evidence if row["status"] == "attention"),
+        "stable": sum(1 for row in evidence if row["status"] == "stable"),
+    }
+    board = ctx.board
+    return {
+        "_lang": ctx.lang,
+        "counts": counts,
+        "current_lanes": _to_int(board.get("currentLanes")),
+        "recommended_lanes": _to_int(board.get("neededLanes")),
+        "extra_lanes": _to_int(board.get("extraLanes")),
+        "current_employees": _to_int(board.get("currentEmployees")),
+        "recommended_employees": _to_int(board.get("neededEmployees")),
+        "extra_employees": _to_int(board.get("extraEmployees")),
+        "risk": str(board.get("riskLevel") or "unknown"),
+    }
+
+
+def _answer_summary(ctx: AssistantContext) -> dict:
+    st = _stats(ctx)
+    counts = st["counts"]
+    status = _overall_status(st)
+    if ctx.lang == "ar":
+        answer = (
+            f"حالة الموارد في {ctx.port_name} بتاريخ {ctx.date}: {status}. "
+            f"الاحتياج الإضافي: {_fmt(st['extra_lanes'])} مسارات و"
+            f" {_fmt(st['extra_employees'])} موظفين. "
+            f"الصفوف: {counts['critical']} حرجة، {counts['attention']} متابعة، {counts['stable']} مستقرة."
+        )
+    else:
+        answer = (
+            f"Resource status for {ctx.port_name} on {ctx.date}: {status}. "
+            f"Additional need: {_fmt(st['extra_lanes'])} lanes and {_fmt(st['extra_employees'])} employees. "
+            f"Rows: {counts['critical']} critical, {counts['attention']} attention, {counts['stable']} stable."
+        )
+    return _response_with_evidence(ctx, answer, _top_gap_rows(ctx.evidence), _recommendation(ctx))
+
+
+def _answer_lane_gap(ctx: AssistantContext) -> dict:
+    st = _stats(ctx)
+    total = st["extra_lanes"]
+    if total is None:
+        answer = (
+            "لا تتوفر قيمة موثوقة لاحتياج المسارات الإضافية في بيانات QMO."
+            if ctx.lang == "ar"
+            else "A trusted extra-lane value is not available in QMO data."
+        )
+    elif ctx.lang == "ar":
+        answer = f"نحتاج {_fmt(total)} مسارات إضافية في {ctx.port_name} حسب بيانات QMO للتاريخ {ctx.date}."
+    else:
+        answer = f"{ctx.port_name} needs {_fmt(total)} additional lanes based on QMO data for {ctx.date}."
+    return _response_with_evidence(ctx, answer, _top_rows(ctx.evidence, "extraLanesNeeded"), _recommendation(ctx))
+
+
+def _answer_employee_gap(ctx: AssistantContext) -> dict:
+    st = _stats(ctx)
+    total = st["extra_employees"]
+    if total is None:
+        answer = (
+            "لا تتوفر قيمة موثوقة لاحتياج الموظفين الإضافي في بيانات QMO."
+            if ctx.lang == "ar"
+            else "A trusted extra-employee value is not available in QMO data."
+        )
+    elif ctx.lang == "ar":
+        answer = f"نحتاج {_fmt(total)} موظفين إضافيين في {ctx.port_name} حسب بيانات QMO للتاريخ {ctx.date}."
+    else:
+        answer = f"{ctx.port_name} needs {_fmt(total)} additional employees based on QMO data for {ctx.date}."
+    return _response_with_evidence(ctx, answer, _top_rows(ctx.evidence, "extraEmployeesNeeded"), _recommendation(ctx))
+
+
+def _answer_employee_shift(ctx: AssistantContext) -> dict:
+    shifts = _shift_totals(ctx.evidence)
+    top = max(shifts, key=lambda item: item["extraEmployees"], default=None)
+    if not top or top["extraEmployees"] <= 0:
+        answer = (
+            "لا تظهر فجوة موظفين إضافية حسب المناوبات في البيانات الحالية."
+            if ctx.lang == "ar"
+            else "No additional employee gap is visible by shift in the current data."
+        )
+        rows = _top_rows(ctx.evidence, "recommendedEmployees")
+    elif ctx.lang == "ar":
+        answer = (
+            f"أكثر مناوبة تحتاج موظفين هي {top['label']} بإجمالي "
+            f"{_fmt(top['extraEmployees'])} موظفين إضافيين."
+        )
+        rows = [row for row in _top_rows(ctx.evidence, "extraEmployeesNeeded") if row.get("shiftId") == top["shiftId"]]
+    else:
+        answer = (
+            f"The shift needing the most staff is {top['label']} with "
+            f"{_fmt(top['extraEmployees'])} additional employees."
+        )
+        rows = [row for row in _top_rows(ctx.evidence, "extraEmployeesNeeded") if row.get("shiftId") == top["shiftId"]]
+    return _response_with_evidence(ctx, answer, rows or _top_rows(ctx.evidence, "extraEmployeesNeeded"), _recommendation(ctx))
+
+
+def _answer_shift_stability(ctx: AssistantContext, shift_id: str) -> dict:
+    rows = [row for row in ctx.evidence if row.get("shiftId") == shift_id]
+    label = _shift_label(shift_id, ctx.lang)
+    critical = sum(1 for row in rows if row["status"] == "critical")
+    attention = sum(1 for row in rows if row["status"] == "attention")
+    lane_gap = sum(int(row.get("extraLanesNeeded") or 0) for row in rows)
+    emp_gap = sum(int(row.get("extraEmployeesNeeded") or 0) for row in rows)
+    stable = critical == 0 and attention == 0 and lane_gap == 0 and emp_gap == 0
+    if not rows:
+        answer = (
+            f"لا توجد بيانات كافية عن {label} لهذا المنفذ."
+            if ctx.lang == "ar"
+            else f"There is not enough data for {label} at this port."
+        )
+    elif ctx.lang == "ar":
+        answer = (
+            f"نعم، {label} مستقرة ولا تظهر فجوات موارد."
+            if stable
+            else f"لا، {label} تحتاج متابعة: {critical} صفوف حرجة، {attention} متابعة، "
+            f"وفجوة إجمالية {_fmt(lane_gap)} مسارات و {_fmt(emp_gap)} موظفين."
+        )
+    else:
+        answer = (
+            f"Yes, {label} is stable with no visible resource gaps."
+            if stable
+            else f"No, {label} needs attention: {critical} critical rows, {attention} attention rows, "
+            f"with {_fmt(lane_gap)} lane gaps and {_fmt(emp_gap)} employee gaps."
+        )
+    return _response_with_evidence(ctx, answer, _top_gap_rows(rows), _recommendation(ctx))
+
+
+def _answer_critical_reason(ctx: AssistantContext) -> dict:
+    rows = [row for row in ctx.evidence if row["status"] == "critical"]
+    if rows:
+        lane_gap = sum(int(row.get("extraLanesNeeded") or 0) for row in rows)
+        emp_gap = sum(int(row.get("extraEmployeesNeeded") or 0) for row in rows)
+        if ctx.lang == "ar":
+            answer = (
+                f"المنفذ ظاهر Critical بسبب صفوف حرجة فيها فجوة موارد: "
+                f"{_fmt(lane_gap)} مسارات و {_fmt(emp_gap)} موظفين ضمن الصفوف الحرجة."
+            )
+        else:
+            answer = (
+                f"The port is Critical because critical rows show resource gaps: "
+                f"{_fmt(lane_gap)} lanes and {_fmt(emp_gap)} employees across critical rows."
+            )
+        return _response_with_evidence(ctx, answer, _top_gap_rows(rows), _recommendation(ctx))
+
+    st = _stats(ctx)
+    if ctx.lang == "ar":
+        answer = f"لا توجد صفوف Critical في جدول الموارد الحالي. مستوى المخاطر العام هو {st['risk']}."
+    else:
+        answer = f"There are no Critical rows in the current resource table. Overall risk is {st['risk']}."
+    return _response_with_evidence(ctx, answer, _top_gap_rows(ctx.evidence), _recommendation(ctx))
+
+
+def _answer_difference(ctx: AssistantContext) -> dict:
+    st = _stats(ctx)
+    if ctx.lang == "ar":
+        answer = (
+            f"الفرق بين الحالي والمقترح: المسارات الحالية {_fmt(st['current_lanes'])} "
+            f"والمقترحة {_fmt(st['recommended_lanes'])}، والموظفون الحاليون "
+            f"{_fmt(st['current_employees'])} والمقترحون {_fmt(st['recommended_employees'])}."
+        )
+    else:
+        answer = (
+            f"Current vs recommended: lanes are {_fmt(st['current_lanes'])} current vs "
+            f"{_fmt(st['recommended_lanes'])} recommended, and employees are "
+            f"{_fmt(st['current_employees'])} current vs {_fmt(st['recommended_employees'])} recommended."
+        )
+    return _response_with_evidence(ctx, answer, _top_gap_rows(ctx.evidence), _recommendation(ctx))
+
+
+def _answer_gaps(ctx: AssistantContext) -> dict:
+    st = _stats(ctx)
+    if ctx.lang == "ar":
+        answer = (
+            f"فجوات الموارد لهذا المنفذ: {_fmt(st['extra_lanes'])} مسارات إضافية "
+            f"و {_fmt(st['extra_employees'])} موظفين إضافيين."
+        )
+    else:
+        answer = (
+            f"Resource gaps for this port: {_fmt(st['extra_lanes'])} additional lanes "
+            f"and {_fmt(st['extra_employees'])} additional employees."
+        )
+    return _response_with_evidence(ctx, answer, _top_gap_rows(ctx.evidence), _recommendation(ctx))
+
+
+def _answer_definitions(ctx: AssistantContext) -> dict:
+    if ctx.lang == "ar":
+        answer = (
+            "Stable يعني لا توجد فجوة موارد واضحة. Attention يعني توجد فجوة أو إشارة متابعة. "
+            "Critical يعني أن الفجوة أو حالة الصف تحتاج تدخل تشغيلي سريع."
+        )
+    else:
+        answer = (
+            "Stable means no visible resource gap. Attention means a gap or watch signal exists. "
+            "Critical means the row needs fast operational review."
+        )
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+    )
+
+
+def _shift_totals(evidence: Iterable[dict]) -> list[dict]:
+    buckets: dict[str, dict] = {}
+    for row in evidence:
+        shift_id = str(row.get("shiftId") or "")
+        if not shift_id:
+            continue
+        bucket = buckets.setdefault(
+            shift_id,
+            {
+                "shiftId": shift_id,
+                "label": str(row.get("shift") or shift_id),
+                "extraEmployees": 0,
+                "extraLanes": 0,
+            },
+        )
+        bucket["extraEmployees"] += int(row.get("extraEmployeesNeeded") or 0)
+        bucket["extraLanes"] += int(row.get("extraLanesNeeded") or 0)
+    return list(buckets.values())
+
+
+def _shift_label(shift_id: str, lang: str) -> str:
+    if lang == "ar":
+        return {
+            "1": "المناوبة الأولى",
+            "2": "المناوبة الثانية",
+            "3": "المناوبة الثالثة",
+        }.get(shift_id, f"المناوبة {shift_id}")
+    return {"1": "Shift 1", "2": "Shift 2", "3": "Shift 3"}.get(shift_id, f"Shift {shift_id}")
+
+
+def _overall_status(st: dict) -> str:
+    counts = st["counts"]
+    if counts["critical"] > 0 or st["risk"] == "high":
+        return "تحتاج تدخل" if _looks_ar_status(st) else "needs intervention"
+    if counts["attention"] > 0 or st["risk"] == "medium":
+        return "تحتاج متابعة" if _looks_ar_status(st) else "needs attention"
+    return "مستقرة" if _looks_ar_status(st) else "stable"
+
+
+def _looks_ar_status(st: dict) -> bool:
+    return st.get("_lang") == "ar"
+
+
+def _top_rows(evidence: list[dict], key: str, limit: int = 6) -> list[dict]:
+    return sorted(evidence, key=lambda row: int(row.get(key) or 0), reverse=True)[:limit]
+
+
+def _top_gap_rows(evidence: list[dict], limit: int = 6) -> list[dict]:
+    return sorted(
+        evidence,
+        key=lambda row: (
+            {"critical": 3, "attention": 2, "stable": 1, "empty": 0}.get(str(row.get("status")), 0),
+            int(row.get("extraEmployeesNeeded") or 0),
+            int(row.get("extraLanesNeeded") or 0),
+        ),
+        reverse=True,
+    )[:limit]
+
+
+def _recommendation(ctx: AssistantContext) -> str:
+    critical = [row for row in ctx.evidence if row["status"] == "critical"]
+    attention = [row for row in ctx.evidence if row["status"] == "attention"]
+    if critical:
+        top = _top_gap_rows(critical, limit=1)[0]
+        if ctx.lang == "ar":
+            return f"ابدأ بمراجعة {top.get('procedure') or 'الإجراء الأعلى فجوة'} في {top.get('shift') or 'المناوبة المعنية'} مع المشرف قبل أي قرار تشغيل."
+        return f"Start by reviewing {top.get('procedure') or 'the largest gap'} in {top.get('shift') or 'the affected shift'} with the supervisor before any operational decision."
+    if attention:
+        if ctx.lang == "ar":
+            return "راقب صفوف المتابعة خلال المناوبة الحالية، وراجع التوزيع إذا استمرت الفجوة."
+        return "Monitor attention rows during the current shift and review allocation if the gap persists."
+    return (
+        "استمر بالمراقبة الدورية ولا تغيّر التوزيع بدون اعتماد تشغيلي."
+        if ctx.lang == "ar"
+        else "Keep routine monitoring and do not change allocation without operational approval."
+    )
+
+
+def _fmt(value: int | None) -> str:
+    return "غير متاح" if value is None else str(value)
+
+
+def _response_with_evidence(
+    ctx: AssistantContext,
+    answer: str,
+    evidence: list[dict],
+    recommendation: str | None,
+) -> dict:
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+        recommendation=recommendation,
+        used_numbers=bool(evidence),
+        evidence=[_public_evidence(row) for row in evidence],
+    )
+
+
+def _public_evidence(row: dict) -> dict:
+    return {
+        "portName": row.get("portName"),
+        "portCode": row.get("portCode"),
+        "date": row.get("date"),
+        "direction": row.get("direction"),
+        "procedure": row.get("procedure"),
+        "laneType": row.get("laneType"),
+        "shift": row.get("shift"),
+        "currentLanes": row.get("currentLanes"),
+        "recommendedLanes": row.get("recommendedLanes"),
+        "extraLanesNeeded": row.get("extraLanesNeeded"),
+        "currentEmployees": row.get("currentEmployees"),
+        "recommendedEmployees": row.get("recommendedEmployees"),
+        "extraEmployeesNeeded": row.get("extraEmployeesNeeded"),
+        "status": row.get("status"),
+        "attentionFlag": row.get("attentionFlag"),
+    }
+
+
+def _response(
+    *,
+    lang: str,
+    port_name: str | None,
+    port_code: int | None,
+    date: str | None,
+    answer: str,
+    recommendation: str | None = None,
+    used_numbers: bool = False,
+    evidence: list[dict] | None = None,
+    refused: bool = False,
+    unavailable: bool = False,
+) -> dict:
+    return {
+        "assistantName": ASSISTANT_NAME,
+        "subtitle": SUBTITLE,
+        "language": lang,
+        "portName": port_name,
+        "portCode": port_code,
+        "date": date,
+        "answer": answer,
+        "recommendation": recommendation,
+        "usedNumbers": used_numbers,
+        "evidence": evidence or [],
+        "refused": refused,
+        "unavailable": unavailable,
+        "source": SOURCE,
+    }
+
+
+def _unavailable(lang: str, port_name: str, port_code: int, date: str) -> dict:
+    answer = (
+        "مُعين غير متاح مؤقتا. لوحة راصد ستستمر بالعمل، وحاول مرة أخرى لاحقا."
+        if lang == "ar"
+        else "Mu'een is temporarily unavailable. The RASID dashboard will continue working; please try again later."
+    )
+    return _response(
+        lang=lang,
+        port_name=port_name,
+        port_code=port_code,
+        date=date,
+        answer=answer,
+        unavailable=True,
+    )
+
+
+def _refuse_scope(lang: str, port_name: str, port_code: int, date: str) -> dict:
+    answer = (
+        f"أنا حاليا مرتبط بمنفذ {port_name}. اختر المنفذ الآخر عشان أجاوب عليه."
+        if lang == "ar"
+        else f"I am currently connected to {port_name}. Select another port before I answer it."
+    )
+    return _response(
+        lang=lang,
+        port_name=port_name,
+        port_code=port_code,
+        date=date,
+        answer=answer,
+        refused=True,
+    )
+
+
+def _refuse_out_of_scope(lang: str, port_name: str, port_code: int, date: str) -> dict:
+    answer = (
+        "مُعين متخصص فقط في توزيع موارد راصد للمنفذ المحدد: المسارات، الموظفون، المناوبات، والفجوات."
+        if lang == "ar"
+        else "Mu'een is specialized only in RASID resource distribution for the selected port: lanes, employees, shifts, and gaps."
+    )
+    return _response(
+        lang=lang,
+        port_name=port_name,
+        port_code=port_code,
+        date=date,
+        answer=answer,
+        refused=True,
+    )
+
+
+def _audit(port_code: int, date: str, intent: str, result: dict) -> None:
+    # Redacted by design: no raw user text, no personal data, no row payloads.
+    _LOG.info(
+        "qmo_assistant_answer port_code=%s date=%s intent=%s refused=%s evidence_count=%s llm_model=%s llm_base_configured=%s",
+        port_code,
+        date,
+        intent,
+        bool(result.get("refused")),
+        len(result.get("evidence") or []),
+        QMO_LLM_MODEL,
+        bool(QMO_LLM_BASE_URL),
+    )

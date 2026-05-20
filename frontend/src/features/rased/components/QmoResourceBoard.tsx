@@ -6,6 +6,7 @@ import {
   fetchQmoResourceBoard,
   type QmoResourceBoardResponse,
 } from "@/lib/api/rased-api";
+import { QmoAssistantLauncher } from "./QmoAssistantLauncher";
 
 interface Props {
   port: PortSeed;
@@ -110,6 +111,7 @@ export function QmoResourceBoard({
           {statusLabel}
         </span>
       </button>
+      <QmoAssistantLauncher port={port} selectedDate={selectedDate} lang={lang} />
     </section>
   );
 }
