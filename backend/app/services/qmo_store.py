@@ -19,7 +19,7 @@ from typing import Iterable
 
 import pandas as pd
 
-from ..config import DATA_DIR, QMO_DATA_DIR, QMO_UPLOAD_DIR
+from ..config import DATA_DIR, QMO_DATA_DIR, QMO_SEED_DIR, QMO_UPLOAD_DIR
 
 QMO_LANES_FILENAME = "out_lanes.csv"
 QMO_FILES: dict[str, str] = {
@@ -589,6 +589,10 @@ def _qmo_data_dir() -> Path:
     return Path(os.getenv("RASED_QMO_DATA_DIR", str(QMO_DATA_DIR)))
 
 
+def _qmo_seed_dir() -> Path:
+    return Path(os.getenv("RASED_QMO_SEED_DIR", str(QMO_SEED_DIR)))
+
+
 def _qmo_upload_dir() -> Path:
     env_upload = os.getenv("RASED_QMO_UPLOAD_DIR")
     if env_upload:
@@ -606,7 +610,7 @@ def qmo_upload_dir() -> Path:
 
 
 def _qmo_read_dirs() -> list[Path]:
-    dirs = [_qmo_upload_dir(), _qmo_data_dir()]
+    dirs = [_qmo_upload_dir(), _qmo_data_dir(), _qmo_seed_dir()]
     unique: list[Path] = []
     seen: set[str] = set()
     for path in dirs:

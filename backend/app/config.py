@@ -19,6 +19,11 @@ QMO_DATA_DIR = Path(os.getenv("RASED_QMO_DATA_DIR", "/app/qmo-data"))
 # do. The mounted QMO directory above remains a read fallback for shared exports.
 QMO_UPLOAD_DIR = Path(os.getenv("RASED_QMO_UPLOAD_DIR", str(DATA_DIR / "qmo-data")))
 
+# QMO CSVs bundled with the backend image (backend/qmo-seed). Read as the last
+# fallback so the resource table works out of the box from the shipped files,
+# while any admin upload or mounted export still takes precedence.
+QMO_SEED_DIR = Path(os.getenv("RASED_QMO_SEED_DIR", str(Path(__file__).resolve().parent.parent / "qmo-seed")))
+
 # Where the latest uploaded Excel is stored (overwritten on each upload).
 EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"
 

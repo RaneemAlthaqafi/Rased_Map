@@ -21,6 +21,7 @@ def _write(path: Path, content: str) -> None:
 def test_qmo_resource_board_missing_dir_is_empty(monkeypatch, tmp_path):
     missing = tmp_path / "does-not-exist"
     monkeypatch.setenv("RASED_QMO_DATA_DIR", str(missing))
+    monkeypatch.setenv("RASED_QMO_SEED_DIR", str(missing))
 
     board = qmo_store.get_resource_board(port_cd=31, date="2026-05-13")
 
