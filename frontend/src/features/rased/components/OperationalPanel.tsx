@@ -39,7 +39,7 @@ interface Props {
   onCargoDirectionChange: (group: 3 | 4) => void;
   dateRange: DateRange | null;
   /** Open the day-details side panel for this date. */
-  onDayClick?: (date: string, kind?: "passenger" | "cargo", group?: 1 | 2 | 3 | 4) => void;
+  onDayClick?: (date: string, kind?: "passenger" | "cargo" | "all", group?: 1 | 2 | 3 | 4) => void;
   /** Open resource-status side panel. */
   onOpenResourceStatus?: () => void;
   /** Open Mu'een resource assistant side panel. */
@@ -607,7 +607,7 @@ export function OperationalPanel({
               )}
 
               {/* Hourly breakdown for the target date — predictions only. */}
-              {!forecastLoading && segSeries.length > 0 && Number.isFinite(portCdNum) && hourlyDate && (
+              {isDay && !forecastLoading && segSeries.length > 0 && Number.isFinite(portCdNum) && hourlyDate && (
                 <section className="rased-sec">
                   <HourlyForecastChart
                     portCd={portCdNum}
@@ -623,17 +623,6 @@ export function OperationalPanel({
         })()}
 
         {(forecastLoading || hasPredictions) && view === "list" && segment === "general" && (() => {
-          const portCdNum = parseInt(port.portCd, 10);
-          const todayStr = new Date().toISOString().slice(0, 10);
-          const isDay = timeframe === "day";
-
-          // Pick the active date for the hourly view: today if covered by the data,
-          // otherwise the earliest date the panel currently has predictions for.
-          const datesPax = mergedSeries([paxDir]).filter((p) => p.predictedVehicles > 0).map((p) => p.date);
-          const datesCargo = mergedSeries([cargoDir]).filter((p) => p.predictedVehicles > 0).map((p) => p.date);
-          const hourlyDatePax = datesPax.includes(todayStr) ? todayStr : (datesPax[0] ?? selectedDate);
-          const hourlyDateCargo = datesCargo.includes(todayStr) ? todayStr : (datesCargo[0] ?? selectedDate);
-
           return (
           <>
             {/* Prominent no-data state — shown when the port has zero rows in
@@ -660,120 +649,6 @@ export function OperationalPanel({
                 </div>
               </section>
             )}
-
-            <section className="rased-sec">
-              {forecastLoading ? (
-                <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
-              ) : forecastRows.length === 0 ? (
-                <ForecastMiniChart series={state.forecast30d} lang={lang} />
-              ) : (
-                <div className="rased-general-charts">
-                  {/* PASSENGERS — choose between قدوم (1) and مغادرة (2) */}
-                  {(() => { const paxAccent = colorForGroup(paxDir); return (
-                  <div className="rased-general-chart-block">
-                    <div className="rased-general-chart-head">
-                      <div className="rased-general-chart-title">
-                        <span className="rased-general-chart-dot" style={{ background: paxAccent }} />
-                        {isAr ? "المسافرون" : "Passengers"}
-                      </div>
-                      <div className="rased-dir-toggle" role="radiogroup" aria-label={isAr ? "اتجاه المسافرين" : "Passenger direction"}>
-                        <button
-                          type="button" role="radio" aria-checked={paxDir === 1 ? "true" : "false"}
-                          className={`rased-dir-toggle-btn ${paxDir === 1 ? "is-active" : ""}`}
-                          onClick={() => onPassengerDirectionChange(1)}
-                        >
-                          <span className="rased-dir-toggle-mark" aria-hidden>{paxDir === 1 ? "✓" : ""}</span>
-                          <span>{isAr ? "قدوم" : "Arrival"}</span>
-                        </button>
-                        <button
-                          type="button" role="radio" aria-checked={paxDir === 2 ? "true" : "false"}
-                          className={`rased-dir-toggle-btn ${paxDir === 2 ? "is-active" : ""}`}
-                          onClick={() => onPassengerDirectionChange(2)}
-                        >
-                          <span className="rased-dir-toggle-mark" aria-hidden>{paxDir === 2 ? "✓" : ""}</span>
-                          <span>{isAr ? "مغادرة" : "Departure"}</span>
-                        </button>
-                      </div>
-                    </div>
-                    {isDay && Number.isFinite(portCdNum) && hourlyDatePax ? (
-                      <HourlyForecastChart
-                        portCd={portCdNum} group={paxDir} date={hourlyDatePax}
-                        lang={lang} accent={paxAccent}
-                      />
-                    ) : (
-                      <ForecastMiniChart
-                        series={windowSeries(mergedSeries([paxDir]))} lang={lang} accent={paxAccent}
-                        onPointClick={(d) => onDayClick?.(d, "passenger", paxDir)}
-                      />
-                    )}
-                  </div>
-                  ); })()}
-
-                  {/* CARGO — choose between استيراد (3) and تصدير (4) */}
-                  {(() => { const cargoAccent = colorForGroup(cargoDir); return (
-                  <div className="rased-general-chart-block">
-                    <div className="rased-general-chart-head">
-                      <div className="rased-general-chart-title">
-                        <span className="rased-general-chart-dot" style={{ background: cargoAccent }} />
-                        {isAr ? "الشحن" : "Cargo"}
-                      </div>
-                      <div className="rased-dir-toggle" role="radiogroup" aria-label={isAr ? "اتجاه الشحن" : "Cargo direction"}>
-                        <button
-                          type="button" role="radio" aria-checked={cargoDir === 3 ? "true" : "false"}
-                          className={`rased-dir-toggle-btn ${cargoDir === 3 ? "is-active" : ""}`}
-                          onClick={() => onCargoDirectionChange(3)}
-                        >
-                          <span className="rased-dir-toggle-mark" aria-hidden>{cargoDir === 3 ? "✓" : ""}</span>
-                          <span>{isAr ? "استيراد" : "Import"}</span>
-                        </button>
-                        <button
-                          type="button" role="radio" aria-checked={cargoDir === 4 ? "true" : "false"}
-                          className={`rased-dir-toggle-btn ${cargoDir === 4 ? "is-active" : ""}`}
-                          onClick={() => onCargoDirectionChange(4)}
-                        >
-                          <span className="rased-dir-toggle-mark" aria-hidden>{cargoDir === 4 ? "✓" : ""}</span>
-                          <span>{isAr ? "تصدير" : "Export"}</span>
-                        </button>
-                      </div>
-                    </div>
-                    {isDay && Number.isFinite(portCdNum) && hourlyDateCargo ? (
-                      <HourlyForecastChart
-                        portCd={portCdNum} group={cargoDir} date={hourlyDateCargo}
-                        lang={lang} accent={cargoAccent}
-                      />
-                    ) : (
-                      <ForecastMiniChart
-                        series={windowSeries(mergedSeries([cargoDir]))} lang={lang} accent={cargoAccent}
-                        onPointClick={(d) => onDayClick?.(d, "cargo", cargoDir)}
-                      />
-                    )}
-                  </div>
-                  ); })()}
-                </div>
-              )}
-            </section>
-
-            {/* Live KPIs */}
-            <section className="rased-sec">
-              <div className={`rased-panel-kpis rased-panel-kpis-${kpis.length}`}>
-                {kpis.map((k) => (
-                  <div key={k.key} className="rased-kpi">
-                    <div className="rased-kpi-val">{formatCompact(k.val, lang)}</div>
-                    <div className="rased-kpi-lbl">{isAr ? k.lblAr : k.lblEn}</div>
-                  </div>
-                ))}
-              </div>
-              <div className="rased-flow">
-                <div className="rased-flow-lbls">
-                  <span>{isAr ? "قدوم" : "Arrival"} {inboundPct}%</span>
-                  <span>{isAr ? "مغادرة" : "Departure"} {100 - inboundPct}%</span>
-                </div>
-                <div className="rased-flow-bar">
-                  <div className="rased-flow-in" style={{ width: `${inboundPct}%` }} />
-                  <div className="rased-flow-out" style={{ width: `${100 - inboundPct}%` }} />
-                </div>
-              </div>
-            </section>
 
             {/* QMO command board: resource readiness, pressure, gaps, and actions. */}
             <section className="rased-sec">

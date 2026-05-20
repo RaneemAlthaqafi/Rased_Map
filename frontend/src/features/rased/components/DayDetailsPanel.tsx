@@ -71,6 +71,27 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
     kind === "passenger" ? (isAr ? "حركة المسافرين" : "Passenger traffic") :
     kind === "cargo"     ? (isAr ? "حركة الشحن"   : "Cargo traffic") :
                            (isAr ? "أحجام الحركة لليوم" : "Daily traffic volumes");
+  const detailHint = (() => {
+    if (activeLabel) {
+      const label = isAr ? activeLabel.ar : activeLabel.en;
+      return isAr
+        ? `متوقع مقابل فعلي لـ${label} — مع نسبة دقة التنبؤ`
+        : `Predicted vs. actual for ${label} — with forecast accuracy`;
+    }
+    if (kind === "passenger") {
+      return isAr
+        ? "متوقع مقابل فعلي للمسافرين — مع نسبة دقة التنبؤ"
+        : "Predicted vs. actual for passengers — with forecast accuracy";
+    }
+    if (kind === "cargo") {
+      return isAr
+        ? "متوقع مقابل فعلي للشحن — مع نسبة دقة التنبؤ"
+        : "Predicted vs. actual for cargo — with forecast accuracy";
+    }
+    return isAr
+      ? "متوقع مقابل فعلي للحركة العامة — مع نسبة دقة التنبؤ"
+      : "Predicted vs. actual for total traffic — with forecast accuracy";
+  })();
 
   // Allow ESC to close — small UX detail that adds polish.
   useEffect(() => {
@@ -168,9 +189,7 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
           <header className="rased-day-section-head">
             <span className="rased-day-section-title">{sectionLabel}</span>
             <span className="rased-day-section-hint">
-              {isAr
-                ? "متوقع مقابل فعلي لكل اتجاه — مع نسبة دقّة التنبؤ"
-                : "Predicted vs. actual per direction — with forecast accuracy"}
+              {detailHint}
             </span>
           </header>
           {activeMeta && activeLabel ? (
@@ -218,44 +237,6 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
           </div>
         </section>
 
-        {/* Per-group detail rows + hourly micro-curve — same scope. */}
-        <section className="rased-day-section">
-          <header className="rased-day-section-head">
-            <span className="rased-day-section-title">
-              {isAr ? "التوزيع على ساعات اليوم" : "Hourly breakdown"}
-            </span>
-            <span className="rased-day-section-hint">
-              {isAr
-                ? "منحنى الـ ٢٤ ساعة لكل اتجاه مع تأشير ساعة الذروة"
-                : "24-hour curve per direction with peak hour marked"}
-            </span>
-          </header>
-          <div className="rased-day-groups">
-            {visibleGroups.map((g) => {
-              const r = dayRows.find((x) => x.group === g);
-              if (!r) return null;
-              const meta = GROUP_META[g];
-              return (
-                <GroupRow
-                  key={g}
-                  portCd={portCdNum}
-                  date={date}
-                  group={g}
-                  row={r}
-                  accent={meta.accent}
-                  titleAr={meta.ar}
-                  titleEn={meta.en}
-                  lang={lang}
-                />
-              );
-            })}
-            {visibleGroups.every((g) => !dayRows.find((x) => x.group === g)) && (
-              <div className="rased-day-empty">
-                {isAr ? "لا توجد بيانات لهذا اليوم" : "No data for this date"}
-              </div>
-            )}
-          </div>
-        </section>
       </div>
     </aside>
   );
