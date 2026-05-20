@@ -281,6 +281,17 @@ def test_qmo_assistant_understands_freeform_resource_questions(monkeypatch, tmp_
             "message": "وش تقدر تسوي؟",
         },
     )
+    casual_responses = [
+        client.post(
+            "/api/qmo/assistant",
+            json={
+                "selected_port_code": 31,
+                "date": "2026-05-13",
+                "message": message,
+            },
+        )
+        for message in ("السلام عليكم", "كيفك؟", "شكرا", "وش اسمك؟", "تمام")
+    ]
 
     assert problem.status_code == 200
     problem_payload = problem.json()
@@ -294,6 +305,13 @@ def test_qmo_assistant_understands_freeform_resource_questions(monkeypatch, tmp_
     assert help_payload["refused"] is False
     assert help_payload["usedNumbers"] is False
     assert help_payload["evidence"] == []
+
+    for casual in casual_responses:
+        assert casual.status_code == 200
+        casual_payload = casual.json()
+        assert casual_payload["refused"] is False
+        assert casual_payload["usedNumbers"] is False
+        assert casual_payload["evidence"] == []
 
 
 def test_qmo_assistant_rejects_other_port_mentions(monkeypatch, tmp_path):

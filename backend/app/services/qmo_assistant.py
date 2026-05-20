@@ -227,6 +227,53 @@ _HELP_TERMS = (
     "أمثلة",
 )
 
+_THANKS_TERMS = (
+    "thanks",
+    "thank you",
+    "appreciate it",
+    "شكرا",
+    "شكرًا",
+    "مشكور",
+    "يعطيك العافية",
+    "الله يعافيك",
+)
+
+_IDENTITY_TERMS = (
+    "who are you",
+    "what are you",
+    "your name",
+    "من انت",
+    "من أنت",
+    "مين انت",
+    "مين أنت",
+    "وش اسمك",
+    "ايش اسمك",
+)
+
+_WELLBEING_TERMS = (
+    "how are you",
+    "how's it going",
+    "whats up",
+    "what's up",
+    "كيفك",
+    "كيف حالك",
+    "اخبارك",
+    "أخبارك",
+    "علومك",
+)
+
+_CASUAL_ACK_TERMS = (
+    "ok",
+    "okay",
+    "great",
+    "nice",
+    "تمام",
+    "حلو",
+    "زين",
+    "اوكي",
+    "أوكي",
+)
+
 _VAGUE_RESOURCE_TERMS = (
     "summary",
     "quick",
@@ -558,6 +605,10 @@ def _is_out_of_scope(message: str) -> bool:
         return False
     if _has_any_term(normalized, _GREETING_TERMS) or _has_any_term(normalized, _HELP_TERMS):
         return False
+    if _has_any_term(normalized, _THANKS_TERMS) or _has_any_term(normalized, _IDENTITY_TERMS):
+        return False
+    if _has_any_term(normalized, _WELLBEING_TERMS) or _has_any_term(normalized, _CASUAL_ACK_TERMS):
+        return False
     if _has_any_term(normalized, _group_terms(_SHIFT_TERMS)):
         return False
     if _has_any_term(normalized, _group_terms(_DIRECTION_TERMS)):
@@ -639,6 +690,14 @@ def _classify_intent(message: str) -> str:
     )
     if has(*_GREETING_TERMS) and not resource_hint:
         return "greeting"
+    if has(*_THANKS_TERMS) and not resource_hint:
+        return "thanks"
+    if has(*_IDENTITY_TERMS) and not resource_hint:
+        return "identity"
+    if has(*_WELLBEING_TERMS) and not resource_hint:
+        return "wellbeing"
+    if has(*_CASUAL_ACK_TERMS) and not resource_hint:
+        return "ack"
     if has(*_HELP_TERMS):
         return "help"
     if has("what does", "define", "definition", "تعريف", "معنى", "يعني ايش", "وش يعني"):
@@ -710,6 +769,14 @@ def _classify_intent(message: str) -> str:
 def _answer_by_intent(ctx: AssistantContext, intent: str, message: str) -> dict:
     if intent == "greeting":
         return _answer_greeting(ctx)
+    if intent == "thanks":
+        return _answer_thanks(ctx)
+    if intent == "identity":
+        return _answer_identity(ctx)
+    if intent == "wellbeing":
+        return _answer_wellbeing(ctx)
+    if intent == "ack":
+        return _answer_ack(ctx)
     if intent == "help":
         return _answer_help(ctx)
     if intent == "definitions":
@@ -1071,6 +1138,66 @@ def _answer_greeting(ctx: AssistantContext) -> dict:
         f"وعليكم السلام. أنا مُعين، أقدر أجاوبك عن موارد {ctx.port_name}: الحالة، النقص، المناوبات، المسارات، الموظفين، والأولوية التشغيلية."
         if ctx.lang == "ar"
         else f"Hello. I am Mu'een. I can answer resource questions for {ctx.port_name}: status, gaps, shifts, lanes, employees, and operational priority."
+    )
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+    )
+
+
+def _answer_thanks(ctx: AssistantContext) -> dict:
+    answer = (
+        f"العفو. أنا معك في موارد {ctx.port_name}، اسألني عن النقص أو الأولوية أو أي مناوبة."
+        if ctx.lang == "ar"
+        else f"You're welcome. I am here for {ctx.port_name} resource questions: gaps, priorities, or shifts."
+    )
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+    )
+
+
+def _answer_identity(ctx: AssistantContext) -> dict:
+    answer = (
+        f"أنا مُعين، مساعد راصد لموارد QMO في المنفذ المحدد. حاليا أقدر أساعدك في {ctx.port_name} فقط."
+        if ctx.lang == "ar"
+        else f"I am Mu'een, RASID's QMO resource assistant. Right now I can help with {ctx.port_name} only."
+    )
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+    )
+
+
+def _answer_wellbeing(ctx: AssistantContext) -> dict:
+    answer = (
+        f"بخير دام بيانات {ctx.port_name} واضحة قدامي. قل لي وش تبغى تعرف: الوضع العام، النقص، أو الأولوية؟"
+        if ctx.lang == "ar"
+        else f"I am doing well. I have {ctx.port_name}'s QMO data ready, so ask me for status, gaps, or priority."
+    )
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+    )
+
+
+def _answer_ack(ctx: AssistantContext) -> dict:
+    answer = (
+        f"تمام. اسألني عن موارد {ctx.port_name} بأي صيغة، وأنا أرجع لك بإجابة مختصرة مع الدليل إذا فيها أرقام."
+        if ctx.lang == "ar"
+        else f"Great. Ask me about {ctx.port_name}'s resources in any phrasing, and I will answer briefly with evidence when numbers are used."
     )
     return _response(
         lang=ctx.lang,
