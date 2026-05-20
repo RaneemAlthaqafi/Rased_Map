@@ -88,6 +88,29 @@ function numberText(value: number, lang: "ar" | "en"): string {
   }).format(value);
 }
 
+// Compact human duration: minutes under an hour stay in minutes, otherwise
+// roll up to hours (+ remaining minutes) so the user never reads "300 دقيقة".
+function durationText(minutes: number, lang: "ar" | "en"): string {
+  const isAr = lang === "ar";
+  if (minutes < 60) {
+    return isAr ? `${numberText(minutes, lang)} دقيقة` : `${numberText(minutes, lang)} min`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  let hoursText: string;
+  if (isAr) {
+    if (hours === 1) hoursText = "ساعة";
+    else if (hours === 2) hoursText = "ساعتان";
+    else if (hours <= 10) hoursText = `${numberText(hours, lang)} ساعات`;
+    else hoursText = `${numberText(hours, lang)} ساعة`;
+  } else {
+    hoursText = `${numberText(hours, lang)} hr`;
+  }
+  if (rem === 0) return hoursText;
+  const minText = isAr ? `${numberText(rem, lang)} دقيقة` : `${numberText(rem, lang)} min`;
+  return isAr ? `${hoursText} و${minText}` : `${hoursText} ${minText}`;
+}
+
 type UpcomingPeak = {
   group: TrafficGroup;
   hour: number;
@@ -343,9 +366,6 @@ function UpcomingPeakAlerts({
           <h3>{title}</h3>
           <p>{subtitle}</p>
         </div>
-        <span className="rased-peak-alerts-badge">
-          {isAr ? "حد أقصى ٣" : "Max 3"}
-        </span>
       </div>
 
       {loading ? (
@@ -365,11 +385,11 @@ function UpcomingPeakAlerts({
               peak.minutesUntil <= 0
                 ? (isAr ? "الآن" : "Now")
                 : (isAr
-                    ? `بعد ${numberText(peak.minutesUntil, lang)} دقيقة`
-                    : `in ${numberText(peak.minutesUntil, lang)} min`);
-            const durationText = isAr
-              ? `لمدة ${numberText(peak.durationMinutes, lang)} دقيقة`
-              : `${numberText(peak.durationMinutes, lang)} min`;
+                    ? `بعد ${durationText(peak.minutesUntil, lang)}`
+                    : `in ${durationText(peak.minutesUntil, lang)}`);
+            const durationLabel = isAr
+              ? `لمدة ${durationText(peak.durationMinutes, lang)}`
+              : durationText(peak.durationMinutes, lang);
             return (
               <article key={`${peak.group}-${peak.hour}`} className={`rased-peak-alert is-${sev}`}>
                 <header className="rased-peak-alert-top">
@@ -392,7 +412,7 @@ function UpcomingPeakAlerts({
                   ) : null}
                   <span className="rased-peak-chip">
                     <IconTimer />
-                    {durationText}
+                    {durationLabel}
                   </span>
                   <span className="rased-peak-chip is-trend">
                     <IconTrendUp />
@@ -400,7 +420,7 @@ function UpcomingPeakAlerts({
                   </span>
                 </div>
 
-                <footer className="rased-peak-alert-group">
+                <footer className={`rased-peak-alert-group is-g${peak.group}`}>
                   <GroupIcon kind={groupDetailKind(peak.group)} />
                   <span>{groupShort(peak.group, isAr)}</span>
                 </footer>
