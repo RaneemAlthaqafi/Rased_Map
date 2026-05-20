@@ -29,6 +29,7 @@ const LABELS = {
     failedBody: "تعذر عرض التفاصيل الآن. حدّث بيانات الموارد ثم حاول مرة أخرى.",
     direction: "اتجاه الحركة",
     procedure: "الإجراء",
+    laneType: "نوع المسار",
     shift: "المناوبة",
     all: "الكل",
     arrival: "قدوم",
@@ -59,6 +60,7 @@ const LABELS = {
     failedBody: "Could not show details right now. Refresh resource data and try again.",
     direction: "Direction",
     procedure: "Procedure",
+    laneType: "Lane type",
     shift: "Shift",
     all: "All",
     arrival: "Arrival",
@@ -217,14 +219,6 @@ function classifyStatus(cell: QmoResourceShiftCell): StatusKind {
   return "stable";
 }
 
-function statusLabel(kind: StatusKind, lang: Lang): string {
-  const labels = LABELS[lang];
-  if (kind === "critical") return labels.statusCritical;
-  if (kind === "attention") return labels.statusAttention;
-  if (kind === "empty") return labels.statusEmpty;
-  return labels.statusStable;
-}
-
 interface FlatRow {
   key: string;
   row: QmoResourceTableRow;
@@ -262,6 +256,7 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>("all");
   const [procedureFilter, setProcedureFilter] = useState<string>("all");
   const [shiftFilter, setShiftFilter] = useState<ShiftFilter>("all");
+  const [laneTypeFilter, setLaneTypeFilter] = useState<string>("");
 
   useEffect(() => {
     let active = true;
@@ -288,24 +283,38 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
   const procedureOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const row of table?.rows ?? []) {
-      const value = `${row.procedure}|${row.laneType ?? ""}`;
-      if (seen.has(value)) continue;
-      const lt = laneTypeLabel(row.laneType, lang);
-      seen.set(value, lt ? `${procedureLabel(row, lang)} · ${lt}` : procedureLabel(row, lang));
+      if (seen.has(row.procedure)) continue;
+      seen.set(row.procedure, procedureLabel(row, lang));
     }
     return Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1], lang === "ar" ? "ar" : "en"));
   }, [table?.rows, lang]);
+
+  const laneTypeOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const row of table?.rows ?? []) {
+      const raw = (row.laneType ?? "").trim();
+      if (!raw || seen.has(raw)) continue;
+      seen.set(raw, laneTypeLabel(raw, lang) ?? raw);
+    }
+    return Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1], lang === "ar" ? "ar" : "en"));
+  }, [table?.rows, lang]);
+
+  // Lane type is a required filter (no "all"), so default to the first option.
+  useEffect(() => {
+    if (laneTypeOptions.length === 0) return;
+    if (!laneTypeOptions.some(([value]) => value === laneTypeFilter)) {
+      setLaneTypeFilter(laneTypeOptions[0][0]);
+    }
+  }, [laneTypeOptions, laneTypeFilter]);
 
   const flatRows = useMemo(() => buildFlatRows(table?.rows ?? []), [table?.rows]);
 
   const filteredRows = useMemo(() => {
     const result = flatRows.filter((item) => {
+      if (laneTypeFilter && (item.row.laneType ?? "").trim() !== laneTypeFilter) return false;
       if (directionFilter !== "all" && directionKind(item.row) !== directionFilter) return false;
       if (shiftFilter !== "all" && item.shiftId !== shiftFilter) return false;
-      if (procedureFilter !== "all") {
-        const key = `${item.row.procedure}|${item.row.laneType ?? ""}`;
-        if (key !== procedureFilter) return false;
-      }
+      if (procedureFilter !== "all" && item.row.procedure !== procedureFilter) return false;
       return true;
     });
     result.sort((a, b) => {
@@ -319,17 +328,7 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
       return Number(a.shiftId) - Number(b.shiftId);
     });
     return result;
-  }, [flatRows, directionFilter, shiftFilter, procedureFilter, lang]);
-
-  const counts = useMemo(() => {
-    let critical = 0;
-    let attention = 0;
-    for (const item of filteredRows) {
-      if (item.status === "critical") critical += 1;
-      else if (item.status === "attention") attention += 1;
-    }
-    return { critical, attention, total: filteredRows.length };
-  }, [filteredRows]);
+  }, [flatRows, directionFilter, shiftFilter, procedureFilter, laneTypeFilter, lang]);
 
   const hasActiveFilters =
     directionFilter !== "all" || shiftFilter !== "all" || procedureFilter !== "all";
@@ -409,26 +408,24 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
             ))}
           </select>
 
+          {laneTypeOptions.length > 0 ? (
+            <select
+              aria-label={labels.laneType}
+              value={laneTypeFilter}
+              onChange={(event) => setLaneTypeFilter(event.target.value)}
+            >
+              {laneTypeOptions.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
           {hasActiveFilters ? (
             <button type="button" className="rased-qmo-clear" onClick={resetFilters}>
               {labels.clear}
             </button>
-          ) : null}
-        </div>
-
-        <div className="rased-qmo-toolbar-summary" aria-live="polite">
-          <span>
-            {labels.shown}: <strong>{formatNumber(counts.total, lang)}</strong>
-          </span>
-          {counts.critical > 0 ? (
-            <span className="is-critical">
-              {labels.critical}: <strong>{formatNumber(counts.critical, lang)}</strong>
-            </span>
-          ) : null}
-          {counts.attention > 0 ? (
-            <span className="is-attention">
-              {labels.attention}: <strong>{formatNumber(counts.attention, lang)}</strong>
-            </span>
           ) : null}
         </div>
       </div>
@@ -446,7 +443,6 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
               <col className="col-shift" />
               <col className="col-lanes" />
               <col className="col-emp" />
-              <col className="col-status" />
             </colgroup>
             <thead>
               <tr>
@@ -455,13 +451,11 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
                 <th scope="col">{labels.shift}</th>
                 <th scope="col" className="is-number">{labels.colRecommendedLanes}</th>
                 <th scope="col" className="is-number">{labels.colRecommendedEmployees}</th>
-                <th scope="col">{labels.colStatus}</th>
               </tr>
             </thead>
             <tbody>
               {filteredRows.map((item) => {
                 const dirKind = directionKind(item.row);
-                const lt = laneTypeLabel(item.row.laneType, lang);
                 return (
                   <tr key={item.key} className={`is-${item.status}`}>
                     <td>
@@ -471,7 +465,6 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
                     </td>
                     <td>
                       <span className="rased-qmo-procedure-name">{procedureLabel(item.row, lang)}</span>
-                      {lt ? <span className="rased-qmo-lane-type-token">{lt}</span> : null}
                     </td>
                     <td>{shiftShort(item.shiftId, lang)}</td>
                     <td className="is-number">
@@ -485,11 +478,6 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
                       {item.empGap && item.empGap > 0 ? (
                         <span className="rased-qmo-gap-tag">+{formatNumber(item.empGap, lang)}</span>
                       ) : null}
-                    </td>
-                    <td>
-                      <span className={`rased-qmo-status-pill is-${item.status}`}>
-                        {statusLabel(item.status, lang)}
-                      </span>
                     </td>
                   </tr>
                 );
