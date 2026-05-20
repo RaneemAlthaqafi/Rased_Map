@@ -123,7 +123,9 @@ def health():
         "events_rows": data_store.get_events_row_count(),
         "qmo_lanes_loaded": qmo_status["loaded"],
         "qmo_lanes_rows": qmo_status["rows"],
+        "qmo_lanes_ports": qmo_status["ports_found"],
         "qmo_lanes_date_range": qmo_status["date_range"],
+        "qmo_lanes_source": qmo_status["storage_path"],
     }
 
 
