@@ -250,6 +250,52 @@ def test_qmo_assistant_answers_with_selected_port_evidence(monkeypatch, tmp_path
     assert {row["portCode"] for row in payload["evidence"]} == {31}
 
 
+def test_qmo_assistant_understands_freeform_resource_questions(monkeypatch, tmp_path):
+    monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
+    _write(
+        tmp_path / "out_lanes.csv",
+        """
+        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,STAGE_IN_CORRECT_ORDER,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED,STATUS
+        31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,2,5,8,16,Critical
+        31,Al Batha,2026-05-13,16,2,Trucks,Departure,Inspection,3,3,9,10,Warning
+        83,Causeway,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,1,8,2,20,Critical
+        """,
+    )
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+
+    problem = client.post(
+        "/api/qmo/assistant",
+        json={
+            "selected_port_code": 31,
+            "date": "2026-05-13",
+            "message": "وين المشكلة؟",
+        },
+    )
+    help_response = client.post(
+        "/api/qmo/assistant",
+        json={
+            "selected_port_code": 31,
+            "date": "2026-05-13",
+            "message": "وش تقدر تسوي؟",
+        },
+    )
+
+    assert problem.status_code == 200
+    problem_payload = problem.json()
+    assert problem_payload["refused"] is False
+    assert problem_payload["usedNumbers"] is True
+    assert problem_payload["evidence"]
+    assert {row["portCode"] for row in problem_payload["evidence"]} == {31}
+
+    assert help_response.status_code == 200
+    help_payload = help_response.json()
+    assert help_payload["refused"] is False
+    assert help_payload["usedNumbers"] is False
+    assert help_payload["evidence"] == []
+
+
 def test_qmo_assistant_rejects_other_port_mentions(monkeypatch, tmp_path):
     monkeypatch.setenv("RASED_QMO_DATA_DIR", str(tmp_path))
     _write(

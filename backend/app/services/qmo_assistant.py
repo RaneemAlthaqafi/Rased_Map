@@ -204,6 +204,140 @@ _ALL_PORTS_TERMS = (
 )
 
 
+_GREETING_TERMS = (
+    "hello",
+    "hi",
+    "hey",
+    "السلام",
+    "هلا",
+    "اهلا",
+    "مرحبا",
+)
+
+_HELP_TERMS = (
+    "what can you do",
+    "help",
+    "capabilities",
+    "examples",
+    "وش تقدر",
+    "ايش تقدر",
+    "وش اقدر اسال",
+    "ساعدني",
+    "امثله",
+    "أمثلة",
+)
+
+_VAGUE_RESOURCE_TERMS = (
+    "summary",
+    "quick",
+    "brief",
+    "overview",
+    "status",
+    "situation",
+    "problem",
+    "issue",
+    "risk",
+    "priority",
+    "action",
+    "recommend",
+    "recommendation",
+    "bottleneck",
+    "worst",
+    "highest",
+    "more",
+    "enough",
+    "ready",
+    "healthy",
+    "ok",
+    "زبدة",
+    "الخلاصة",
+    "مختصر",
+    "ملخص",
+    "الوضع",
+    "الحالة",
+    "كيف",
+    "وين",
+    "المشكلة",
+    "المشاكل",
+    "الخطر",
+    "الأولوية",
+    "الاولوية",
+    "الأولويات",
+    "التوصية",
+    "ننصح",
+    "اسوي",
+    "نسوي",
+    "جاهز",
+    "كافي",
+    "يكفي",
+    "ازيد",
+    "نزيد",
+    "اعلى",
+    "اكثر",
+)
+
+_SHIFT_TERMS = {
+    "1": (
+        "shift 1",
+        "first shift",
+        "morning",
+        "صباح",
+        "الصباح",
+        "الصباحية",
+        "اول",
+        "الأولى",
+        "الاولى",
+        "الشفت الاول",
+        "المناوبة الاولى",
+    ),
+    "2": (
+        "shift 2",
+        "second shift",
+        "evening",
+        "مساء",
+        "المساء",
+        "المسائية",
+        "ثاني",
+        "الثانية",
+        "الشفت الثاني",
+        "المناوبة الثانية",
+    ),
+    "3": (
+        "shift 3",
+        "third shift",
+        "night",
+        "late",
+        "ليل",
+        "الليل",
+        "الليلية",
+        "ثالث",
+        "الثالثة",
+        "الشفت الثالث",
+        "المناوبة الثالثة",
+    ),
+}
+
+_DIRECTION_TERMS = {
+    "arrival": ("arrival", "inbound", "in", "import", "قدوم", "دخول", "وارد", "استيراد"),
+    "departure": ("departure", "outbound", "out", "export", "مغادرة", "خروج", "صادر", "تصدير"),
+}
+
+_LANE_TYPE_TERMS = {
+    "truck": ("truck", "trucks", "cargo", "شحن", "شاحنات", "الشاحنات", "بضائع"),
+    "passenger": ("passenger", "passengers", "vehicle", "vehicles", "ركاب", "مسافرين", "سيارات", "مركبات"),
+}
+
+_PROCEDURE_TERMS = {
+    "passport": ("passport", "passports", "jawazat", "جواز", "جوازات", "الجوازات"),
+    "registration": ("registration", "vehicle registration", "تسجيل", "تسجيل المركبات", "مركبات"),
+    "xray": ("x-ray", "xray", "scan", "اشعة", "الأشعة", "الاشعة"),
+    "inspection": ("inspection", "manual inspection", "تفتيش", "التفتيش", "يدوي"),
+    "sorting": ("sorting", "فرز", "الفرز"),
+    "clearance": ("clearance", "customs", "فسح", "جمرك", "الجمارك"),
+    "insurance": ("insurance", "تأمين", "تامين", "التامين"),
+}
+
+
 @dataclass(frozen=True)
 class AssistantContext:
     lang: str
@@ -213,6 +347,14 @@ class AssistantContext:
     table: dict
     board: dict
     evidence: list[dict]
+    focus_label: str | None = None
+
+
+@dataclass(frozen=True)
+class QueryFocus:
+    rows: list[dict]
+    label: str | None
+    applied: bool
 
 
 def answer_question(
@@ -295,7 +437,7 @@ def answer_question(
         evidence=evidence,
     )
     intent = _classify_intent(message)
-    result = _answer_by_intent(ctx, intent)
+    result = _answer_by_intent(ctx, intent, message)
     _audit(selected_port_code, ctx.date, intent, result)
     return result
 
@@ -389,14 +531,45 @@ def _asks_all_ports(message: str) -> bool:
     return any(term in normalized for term in (_normalize_text(t) for t in _ALL_PORTS_TERMS))
 
 
+def _contains_term(normalized: str, term: str) -> bool:
+    term_norm = _normalize_text(term)
+    if not term_norm:
+        return False
+    if len(term_norm) <= 2 or " " not in term_norm:
+        return f" {term_norm} " in f" {normalized} "
+    return term_norm in normalized
+
+
+def _has_any_term(normalized: str, terms: Iterable[str]) -> bool:
+    return any(_contains_term(normalized, term) for term in terms)
+
+
+def _group_terms(groups: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+    return tuple(term for terms in groups.values() for term in terms)
+
+
 def _is_out_of_scope(message: str) -> bool:
     normalized = _normalize_text(message)
-    if any(term in normalized for term in (_normalize_text(t) for t in _OUT_OF_SCOPE_TERMS)):
+    if _has_any_term(normalized, _OUT_OF_SCOPE_TERMS):
         return True
-    return not any(term in normalized for term in (_normalize_text(t) for t in _ALLOWED_TERMS))
+    if _has_any_term(normalized, _ALLOWED_TERMS):
+        return False
+    if _has_any_term(normalized, _VAGUE_RESOURCE_TERMS):
+        return False
+    if _has_any_term(normalized, _GREETING_TERMS) or _has_any_term(normalized, _HELP_TERMS):
+        return False
+    if _has_any_term(normalized, _group_terms(_SHIFT_TERMS)):
+        return False
+    if _has_any_term(normalized, _group_terms(_DIRECTION_TERMS)):
+        return False
+    if _has_any_term(normalized, _group_terms(_LANE_TYPE_TERMS)):
+        return False
+    if _has_any_term(normalized, _group_terms(_PROCEDURE_TERMS)):
+        return False
+    return True
 
 
-def _classify_intent(message: str) -> str:
+def _classify_intent_legacy(message: str) -> str:
     text = _normalize_text(message)
     has = lambda *terms: any(_normalize_text(term) in text for term in terms)
     if has("وش يعني", "what does", "define", "definition", "تعريف"):
@@ -422,13 +595,151 @@ def _classify_intent(message: str) -> str:
     return "summary"
 
 
-def _answer_by_intent(ctx: AssistantContext, intent: str) -> dict:
+def _answer_by_intent_legacy(ctx: AssistantContext, intent: str) -> dict:
     if intent == "definitions":
         return _answer_definitions(ctx)
     if intent.startswith("shift_stability_"):
         return _answer_shift_stability(ctx, intent.rsplit("_", 1)[-1])
     if intent == "employee_shift":
         return _answer_employee_shift(ctx)
+    if intent == "lane_gap":
+        return _answer_lane_gap(ctx)
+    if intent == "employee_gap":
+        return _answer_employee_gap(ctx)
+    if intent == "critical_reason":
+        return _answer_critical_reason(ctx)
+    if intent == "difference":
+        return _answer_difference(ctx)
+    if intent == "gaps":
+        return _answer_gaps(ctx)
+    return _answer_summary(ctx)
+
+
+def _detect_group(normalized: str, groups: dict[str, tuple[str, ...]]) -> str | None:
+    for key, terms in groups.items():
+        if _has_any_term(normalized, terms):
+            return key
+    return None
+
+
+def _detect_shift_id(normalized: str) -> str | None:
+    return _detect_group(normalized, _SHIFT_TERMS)
+
+
+def _classify_intent(message: str) -> str:
+    text = _normalize_text(message)
+    has = lambda *terms: _has_any_term(text, terms)
+    resource_hint = (
+        has(*_ALLOWED_TERMS)
+        or has(*_VAGUE_RESOURCE_TERMS)
+        or _detect_shift_id(text) is not None
+        or _detect_group(text, _DIRECTION_TERMS) is not None
+        or _detect_group(text, _LANE_TYPE_TERMS) is not None
+        or _detect_group(text, _PROCEDURE_TERMS) is not None
+    )
+    if has(*_GREETING_TERMS) and not resource_hint:
+        return "greeting"
+    if has(*_HELP_TERMS):
+        return "help"
+    if has("what does", "define", "definition", "تعريف", "معنى", "يعني ايش", "وش يعني"):
+        return "definitions"
+    if has(
+        "priority",
+        "action",
+        "recommend",
+        "recommendation",
+        "what should",
+        "next step",
+        "الأولوية",
+        "الاولوية",
+        "الأولويات",
+        "وش اسوي",
+        "ايش اسوي",
+        "وش نسوي",
+        "التوصية",
+        "ننصح",
+        "قرار",
+    ):
+        return "priority"
+    if has(
+        "problem",
+        "issue",
+        "bottleneck",
+        "worst",
+        "highest gap",
+        "top gap",
+        "where is the problem",
+        "وين المشكلة",
+        "المشكلة",
+        "اكبر مشكلة",
+        "اعلى فجوة",
+        "نقطة الضغط",
+        "عنق الزجاجة",
+    ):
+        return "worst_area"
+    if has(
+        "by shift",
+        "shift breakdown",
+        "compare shifts",
+        "كل شفت",
+        "كل مناوبة",
+        "حسب الشفت",
+        "حسب المناوبة",
+        "قارن الشفتات",
+        "المناوبات",
+    ):
+        return "shift_breakdown"
+    if has("which shift", "most staff", "employees more", "اي شفت", "أي شفت", "موظفين اكثر", "موظفين أكثر"):
+        return "employee_shift"
+    if has("extra lane", "additional lane", "lane gap", "كم مسار", "مسار اضافي", "مسار إضافي", "مسارات اضافية", "مسارات إضافية"):
+        return "lane_gap"
+    if has("extra employee", "additional staff", "staff gap", "employee gap", "نقص موظفين", "كم موظف", "موظف اضافي", "موظف إضافي"):
+        return "employee_gap"
+    if has("why", "critical", "حرج", "حرجة", "ليش", "لماذا"):
+        return "critical_reason"
+    if has("difference", "current and recommended", "فرق", "الحالي والمقترح", "الحالية والمقترحة"):
+        return "difference"
+    if has("gap", "gaps", "shortage", "فجوة", "نقص", "احتياج"):
+        return "gaps"
+    shift_id = _detect_shift_id(text)
+    if shift_id:
+        return f"shift_stability_{shift_id}"
+    return "summary"
+
+
+def _answer_by_intent(ctx: AssistantContext, intent: str, message: str) -> dict:
+    if intent == "greeting":
+        return _answer_greeting(ctx)
+    if intent == "help":
+        return _answer_help(ctx)
+    if intent == "definitions":
+        return _answer_definitions(ctx)
+
+    focus = _focus_context(ctx, message)
+    if focus.applied:
+        if not focus.rows:
+            return _answer_no_focus_data(ctx, focus.label)
+        ctx = AssistantContext(
+            lang=ctx.lang,
+            port_code=ctx.port_code,
+            port_name=ctx.port_name,
+            date=ctx.date,
+            table=ctx.table,
+            board=ctx.board,
+            evidence=focus.rows,
+            focus_label=focus.label,
+        )
+
+    if intent.startswith("shift_stability_"):
+        return _answer_shift_stability(ctx, intent.rsplit("_", 1)[-1])
+    if intent == "employee_shift":
+        return _answer_employee_shift(ctx)
+    if intent == "priority":
+        return _answer_priority(ctx)
+    if intent == "worst_area":
+        return _answer_worst_area(ctx)
+    if intent == "shift_breakdown":
+        return _answer_shift_breakdown(ctx)
     if intent == "lane_gap":
         return _answer_lane_gap(ctx)
     if intent == "employee_gap":
@@ -536,6 +847,18 @@ def _stats(ctx: AssistantContext) -> dict:
         "attention": sum(1 for row in evidence if row["attentionFlag"] == "attention"),
         "stable": sum(1 for row in evidence if row["attentionFlag"] == "stable"),
     }
+    if ctx.focus_label:
+        return {
+            "_lang": ctx.lang,
+            "counts": counts,
+            "current_lanes": _sum_int(evidence, "currentLanes"),
+            "recommended_lanes": _sum_int(evidence, "recommendedLanes"),
+            "extra_lanes": _sum_int(evidence, "extraLanesNeeded"),
+            "current_employees": _sum_int(evidence, "currentEmployees"),
+            "recommended_employees": _sum_int(evidence, "recommendedEmployees"),
+            "extra_employees": _sum_int(evidence, "extraEmployeesNeeded"),
+            "risk": "high" if counts["critical"] else "medium" if counts["attention"] else "low",
+        }
     board = ctx.board
     return {
         "_lang": ctx.lang,
@@ -548,6 +871,14 @@ def _stats(ctx: AssistantContext) -> dict:
         "extra_employees": _to_int(board.get("extraEmployees")),
         "risk": str(board.get("riskLevel") or "unknown"),
     }
+
+
+def _sum_int(rows: Iterable[dict], key: str) -> int | None:
+    values = [_to_int(row.get(key)) for row in rows]
+    present = [value for value in values if value is not None]
+    if not present:
+        return None
+    return sum(present)
 
 
 def _answer_summary(ctx: AssistantContext) -> dict:
@@ -733,6 +1064,204 @@ def _answer_definitions(ctx: AssistantContext) -> dict:
         date=ctx.date,
         answer=answer,
     )
+
+
+def _answer_greeting(ctx: AssistantContext) -> dict:
+    answer = (
+        f"وعليكم السلام. أنا مُعين، أقدر أجاوبك عن موارد {ctx.port_name}: الحالة، النقص، المناوبات، المسارات، الموظفين، والأولوية التشغيلية."
+        if ctx.lang == "ar"
+        else f"Hello. I am Mu'een. I can answer resource questions for {ctx.port_name}: status, gaps, shifts, lanes, employees, and operational priority."
+    )
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+    )
+
+
+def _answer_help(ctx: AssistantContext) -> dict:
+    answer = (
+        "اسألني بأي صيغة عن موارد هذا المنفذ، مثل: وين المشكلة؟ وش الأولوية؟ كم النقص؟ الشفت المسائي مستقر؟ الجوازات تحتاج موظفين؟"
+        if ctx.lang == "ar"
+        else "Ask me in any phrasing about this port's resources, for example: where is the issue, what is the priority, what is the gap, is the evening shift stable, or does passport need staff?"
+    )
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+    )
+
+
+def _answer_no_focus_data(ctx: AssistantContext, label: str | None) -> dict:
+    focus = label or ("هذا التركيز" if ctx.lang == "ar" else "this focus")
+    answer = (
+        f"ما لقيت صفوف QMO مطابقة لـ {focus} في {ctx.port_name} بتاريخ {ctx.date}."
+        if ctx.lang == "ar"
+        else f"I did not find QMO rows matching {focus} for {ctx.port_name} on {ctx.date}."
+    )
+    return _response(
+        lang=ctx.lang,
+        port_name=ctx.port_name,
+        port_code=ctx.port_code,
+        date=ctx.date,
+        answer=answer,
+    )
+
+
+def _answer_priority(ctx: AssistantContext) -> dict:
+    rows = _top_gap_rows(ctx.evidence, limit=1)
+    if not rows:
+        return _answer_summary(ctx)
+    top = rows[0]
+    lane_gap = int(top.get("extraLanesNeeded") or 0)
+    emp_gap = int(top.get("extraEmployeesNeeded") or 0)
+    if ctx.lang == "ar":
+        answer = (
+            f"الأولوية الآن: {top.get('procedure') or 'الإجراء الأعلى فجوة'} في "
+            f"{top.get('shift') or 'المناوبة المعنية'}. الفجوة: {_fmt(lane_gap)} مسارات و {_fmt(emp_gap)} موظفين."
+        )
+    else:
+        answer = (
+            f"Priority now: {top.get('procedure') or 'the largest resource gap'} in "
+            f"{top.get('shift') or 'the affected shift'}. Gap: {_fmt(lane_gap)} lanes and {_fmt(emp_gap)} employees."
+        )
+    return _response_with_evidence(ctx, answer, rows, _recommendation(ctx))
+
+
+def _answer_worst_area(ctx: AssistantContext) -> dict:
+    rows = _top_gap_rows(ctx.evidence, limit=1)
+    if not rows:
+        return _answer_summary(ctx)
+    top = rows[0]
+    lane_gap = int(top.get("extraLanesNeeded") or 0)
+    emp_gap = int(top.get("extraEmployeesNeeded") or 0)
+    if ctx.lang == "ar":
+        answer = (
+            f"أكبر نقطة تحتاج انتباه هي {top.get('procedure') or 'صف الموارد الأعلى فجوة'} "
+            f"في {top.get('shift') or 'المناوبة المعنية'}: {_fmt(lane_gap)} مسارات إضافية و {_fmt(emp_gap)} موظفين إضافيين."
+        )
+    else:
+        answer = (
+            f"The main issue is {top.get('procedure') or 'the largest resource-gap row'} "
+            f"in {top.get('shift') or 'the affected shift'}: {_fmt(lane_gap)} additional lanes and {_fmt(emp_gap)} additional employees."
+        )
+    return _response_with_evidence(ctx, answer, rows, _recommendation(ctx))
+
+
+def _answer_shift_breakdown(ctx: AssistantContext) -> dict:
+    shifts = sorted(_shift_totals(ctx.evidence), key=lambda item: item["shiftId"])
+    if not shifts:
+        return _answer_summary(ctx)
+    if ctx.lang == "ar":
+        parts = [
+            f"{item['label']}: {_fmt(item['extraLanes'])} مسارات و {_fmt(item['extraEmployees'])} موظفين"
+            for item in shifts
+        ]
+        answer = "حسب المناوبة: " + "، ".join(parts) + "."
+    else:
+        parts = [
+            f"{item['label']}: {_fmt(item['extraLanes'])} lanes and {_fmt(item['extraEmployees'])} employees"
+            for item in shifts
+        ]
+        answer = "By shift: " + "; ".join(parts) + "."
+    return _response_with_evidence(ctx, answer, _top_gap_rows(ctx.evidence), _recommendation(ctx))
+
+
+def _focus_context(ctx: AssistantContext, message: str) -> QueryFocus:
+    normalized = _normalize_text(message)
+    rows = ctx.evidence
+    labels: list[str] = []
+    applied = False
+
+    shift_id = _detect_shift_id(normalized)
+    if shift_id:
+        applied = True
+        labels.append(_shift_label(shift_id, ctx.lang))
+        rows = [row for row in rows if str(row.get("shiftId") or "") == shift_id]
+
+    direction = _detect_group(normalized, _DIRECTION_TERMS)
+    if direction:
+        applied = True
+        labels.append(_focus_label("direction", direction, ctx.lang))
+        rows = [row for row in rows if _row_matches_terms(row, "direction", _DIRECTION_TERMS[direction])]
+
+    lane_type = _detect_group(normalized, _LANE_TYPE_TERMS)
+    if lane_type:
+        applied = True
+        labels.append(_focus_label("lane_type", lane_type, ctx.lang))
+        rows = [row for row in rows if _row_matches_terms(row, "laneType", _LANE_TYPE_TERMS[lane_type])]
+
+    procedure = _detect_group(normalized, _PROCEDURE_TERMS)
+    if procedure:
+        applied = True
+        labels.append(_focus_label("procedure", procedure, ctx.lang))
+        rows = [row for row in rows if _row_matches_terms(row, "procedure", _PROCEDURE_TERMS[procedure])]
+
+    status = _detect_status_filter(normalized)
+    if status:
+        applied = True
+        labels.append(_display_status(status, ctx.lang))
+        rows = [row for row in rows if row.get("attentionFlag") == status]
+
+    return QueryFocus(rows=rows, label=_join_focus_labels(labels, ctx.lang), applied=applied)
+
+
+def _row_matches_terms(row: dict, field: str, terms: Iterable[str]) -> bool:
+    value = _normalize_text(str(row.get(field) or ""))
+    return _has_any_term(value, terms)
+
+
+def _detect_status_filter(normalized: str) -> str | None:
+    if _has_any_term(normalized, ("critical", "حرج", "حرجة", "عالي", "خطير")):
+        return "critical"
+    if _has_any_term(normalized, ("attention", "warning", "متابعة", "تنبيه", "متوسط")):
+        return "attention"
+    if _has_any_term(normalized, ("stable rows", "stable row", "صفوف مستقرة", "الصفوف المستقرة")):
+        return "stable"
+    return None
+
+
+def _focus_label(kind: str, key: str, lang: str) -> str:
+    labels = {
+        "ar": {
+            "direction": {"arrival": "القدوم", "departure": "المغادرة"},
+            "lane_type": {"truck": "الشحن", "passenger": "الركاب"},
+            "procedure": {
+                "passport": "الجوازات",
+                "registration": "تسجيل المركبات",
+                "xray": "الأشعة",
+                "inspection": "التفتيش",
+                "sorting": "الفرز",
+                "clearance": "الفسح",
+                "insurance": "التأمين",
+            },
+        },
+        "en": {
+            "direction": {"arrival": "arrival", "departure": "departure"},
+            "lane_type": {"truck": "cargo/trucks", "passenger": "passengers"},
+            "procedure": {
+                "passport": "passport",
+                "registration": "vehicle registration",
+                "xray": "x-ray",
+                "inspection": "inspection",
+                "sorting": "sorting",
+                "clearance": "clearance",
+                "insurance": "insurance",
+            },
+        },
+    }
+    return labels.get(lang, labels["en"]).get(kind, {}).get(key, key)
+
+
+def _join_focus_labels(labels: list[str], lang: str) -> str | None:
+    clean = [label for label in labels if label]
+    if not clean:
+        return None
+    return ("، " if lang == "ar" else ", ").join(dict.fromkeys(clean))
 
 
 def _shift_totals(evidence: Iterable[dict]) -> list[dict]:
