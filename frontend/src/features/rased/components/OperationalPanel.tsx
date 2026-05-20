@@ -55,8 +55,6 @@ interface Props {
 }
 
 type View = "list" | "day";
-type GroupStat = { avgPred: number; totalPred: number; latestActual: number | null };
-type GroupStats = Record<number, GroupStat>;
 type TrafficGroup = 1 | 2 | 3 | 4;
 
 function segmentToGroup(seg: PanelSegment): number {
@@ -88,52 +86,6 @@ function numberText(value: number, lang: "ar" | "en"): string {
   return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
     maximumFractionDigits: 0,
   }).format(value);
-}
-
-function kpisForSegment(
-  segment: PanelSegment,
-  snap: PortOperationalState["snapshot"],
-  gs: GroupStats,
-) {
-  const inbound = snap.inboundVehicles;
-  const outbound = snap.outboundVehicles;
-  switch (segment) {
-    case "car_out": {
-      const g = gs[2];
-      return [
-        { key: "avg", val: g.avgPred, lblAr: "متوسط مغادرة يومي", lblEn: "Avg daily departures" },
-        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
-      ];
-    }
-    case "car_in": {
-      const g = gs[1];
-      return [
-        { key: "avg", val: g.avgPred, lblAr: "متوسط قدوم يومي", lblEn: "Avg daily arrivals" },
-        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
-      ];
-    }
-    case "truck_out": {
-      const g = gs[4];
-      return [
-        { key: "avg", val: g.avgPred, lblAr: "متوسط تصدير يومي", lblEn: "Avg daily export" },
-        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
-      ];
-    }
-    case "truck_in": {
-      const g = gs[3];
-      return [
-        { key: "avg", val: g.avgPred, lblAr: "متوسط استيراد يومي", lblEn: "Avg daily import" },
-        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
-      ];
-    }
-    case "general":
-    default:
-      return [
-        { key: "veh", val: inbound + outbound, lblAr: "مركبة/الساعة", lblEn: "Vehicles / hr" },
-        { key: "trv", val: snap.passengers, lblAr: "مسافرون", lblEn: "Passengers" },
-        { key: "trk", val: snap.trucks, lblAr: "شاحنات", lblEn: "Cargo" },
-      ];
-  }
 }
 
 type UpcomingPeak = {
@@ -525,8 +477,6 @@ export function OperationalPanel({
     );
   }
 
-  const snap = state.snapshot;
-
   const [view, setView] = useState<View>("list");
   const [showShifts, setShowShifts] = useState(false);
   const [showLanes, setShowLanes] = useState(false);
@@ -682,20 +632,6 @@ export function OperationalPanel({
     [forecastRows, prevYearMap],
   );
 
-  const groupStats = useMemo((): GroupStats => {
-    const make = (g: number): GroupStat => {
-      const rows = forecastRows.filter((r) => r.group === g);
-      const preds = rows.map((r) => r.predicted).filter((v): v is number => v != null);
-      const acts = rows.map((r) => r.actual).filter((v): v is number => v != null);
-      return {
-        avgPred: preds.length ? preds.reduce((a, b) => a + b, 0) / preds.length : 0,
-        totalPred: preds.reduce((a, b) => a + b, 0),
-        latestActual: acts.length ? acts[acts.length - 1] : null,
-      };
-    };
-    return { 1: make(1), 2: make(2), 3: make(3), 4: make(4) };
-  }, [forecastRows]);
-
   const visibleCards = useMemo(() => {
     let days = state.recentDays;
     if (dateRange) {
@@ -716,8 +652,6 @@ export function OperationalPanel({
   const selectedCard =
     visibleCards.find((x) => x.date === selectedDate) ??
     visibleCards[0];
-  const flowBalance = snap.inboundVehicles + snap.outboundVehicles;
-  const inboundPct = flowBalance ? Math.round((snap.inboundVehicles / flowBalance) * 100) : 50;
 
   const goBack = () => setView("list");
 
@@ -727,8 +661,6 @@ export function OperationalPanel({
 
   const portName = isAr ? port.nameAr : port.nameEn;
   const region = isAr ? port.regionHint : port.regionHintEn;
-
-  const kpis = kpisForSegment(segment, snap, groupStats);
 
   // Person silhouette — used for passenger tabs.
   // Arrow direction: right = departure (مغادرة), left = arrival (قدوم).
@@ -865,34 +797,7 @@ export function OperationalPanel({
             </div>
             <div className="rased-panel-day-title">{formatDateFull(selectedCard.date, lang)}</div>
           </div>
-        ) : (
-          <>
-            {/* KPIs + flow: hidden from header on General (moved under the
-                chart in the body). Visible in header for other segments. */}
-            {segment !== "general" && forecastRows.length > 0 && (
-              <>
-                <div className={`rased-panel-kpis rased-panel-kpis-${kpis.length}`}>
-                  {kpis.map((k) => (
-                    <div key={k.key} className="rased-kpi">
-                      <div className="rased-kpi-val">{formatCompact(k.val, lang)}</div>
-                      <div className="rased-kpi-lbl">{isAr ? k.lblAr : k.lblEn}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="rased-flow">
-                  <div className="rased-flow-lbls">
-                    <span>{isAr ? "قدوم" : "Arrival"} {inboundPct}%</span>
-                    <span>{isAr ? "مغادرة" : "Departure"} {100 - inboundPct}%</span>
-                  </div>
-                  <div className="rased-flow-bar">
-                    <div className="rased-flow-in" style={{ width: `${inboundPct}%` }} />
-                    <div className="rased-flow-out" style={{ width: `${100 - inboundPct}%` }} />
-                  </div>
-                </div>
-              </>
-            )}
-          </>
-        )}
+        ) : null}
       </div>
 
       {/* BODY */}
