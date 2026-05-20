@@ -2019,7 +2019,7 @@
   min-height: 100%;
 }
 .rased-resource-details-body {
-  padding: 12px 14px 14px;
+  padding: 10px 12px 12px;
   min-height: 0;
   overflow: hidden;
 }
@@ -2039,15 +2039,25 @@
   flex: 1 1 auto;
   min-height: 0;
 }
-/* Compact header for the resource panel so the table gets the vertical space. */
+/* Compact header + taller panel so the table gets the most vertical space. */
+.rased-resource-details-panel {
+  top: 10px;
+  bottom: calc(var(--rased-strip-height) + 14px);
+}
 .rased-resource-details-panel .rased-day-panel-head {
-  padding: 12px 16px 10px;
+  padding: 8px 14px 7px;
+}
+.rased-resource-details-panel .rased-day-panel-eyebrow {
+  font-size: 9.5px;
+}
+.rased-resource-details-panel .rased-day-panel-title {
+  margin-top: 3px;
 }
 .rased-resource-details-panel .rased-day-panel-day {
-  font-size: 17px;
+  font-size: 14px;
 }
-.rased-resource-details-panel .rased-day-panel-date {
-  font-size: 12px;
+.rased-resource-details-panel .rased-day-panel-close {
+  top: 8px;
 }
 .sr-only {
   position: absolute;
@@ -2130,8 +2140,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 12px;
+  gap: 6px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.02);
 }
@@ -2143,9 +2153,9 @@
   min-width: 0;
 }
 .rased-qmo-toolbar-filters select {
-  min-height: 32px;
+  min-height: 30px;
   max-width: 180px;
-  padding: 5px 28px 5px 11px;
+  padding: 4px 26px 4px 10px;
   color: #f4f7fd;
   background-color: rgba(4, 24, 30, 0.62);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239bb5cc' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -2232,20 +2242,20 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 9px 8px;
+  padding: 6px 8px;
   text-align: start;
   color: #eaf3f6;
   background: #073239;
   border: 1px solid rgba(255, 255, 255, 0.45);
   font-size: 11px;
   font-weight: 950;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 .rased-qmo-flat-table thead th.is-number {
   text-align: center;
 }
 .rased-qmo-flat-table tbody td {
-  padding: 9px 8px;
+  padding: 5px 8px;
   border: 1px solid rgba(255, 255, 255, 0.4);
   color: #e4eef4;
   font-weight: 800;
@@ -2259,7 +2269,7 @@
 }
 .rased-qmo-flat-table tbody td.is-number strong {
   color: #f4f7fd;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 950;
   font-feature-settings: "tnum" 1;
 }
