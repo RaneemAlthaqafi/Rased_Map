@@ -10,6 +10,7 @@ import {
 
 type Lang = "ar" | "en";
 type DirectionFilter = "all" | "arrival" | "departure";
+type LaneKind = "passenger" | "cargo";
 type ShiftFilter = "all" | "1" | "2" | "3";
 type StatusKind = "stable" | "attention" | "critical" | "empty";
 
@@ -34,6 +35,8 @@ const LABELS = {
     all: "الكل",
     arrival: "قدوم",
     departure: "مغادرة",
+    import: "استيراد",
+    export: "تصدير",
     shift1: "المناوبة الأولى",
     shift2: "المناوبة الثانية",
     shift3: "المناوبة الثالثة",
@@ -65,6 +68,8 @@ const LABELS = {
     all: "All",
     arrival: "Arrival",
     departure: "Departure",
+    import: "Import",
+    export: "Export",
     shift1: "Shift 1",
     shift2: "Shift 2",
     shift3: "Shift 3",
@@ -144,10 +149,29 @@ function directionKind(row: QmoResourceTableRow): Exclude<DirectionFilter, "all"
   return null;
 }
 
+function laneTypeKind(laneType: string | null | undefined): LaneKind | null {
+  const key = (laneType ?? "").trim().toLowerCase();
+  if (!key) return null;
+  if (key.includes("cargo") || key.includes("truck") || key.includes("freight") || key.includes("شحن")) return "cargo";
+  if (key.includes("passenger") || key.includes("ركاب") || key.includes("car")) return "passenger";
+  return null;
+}
+
+function directionFilterLabel(
+  direction: Exclude<DirectionFilter, "all">,
+  laneKind: LaneKind | null,
+  lang: Lang,
+): string {
+  const labels = LABELS[lang];
+  if (laneKind === "cargo") {
+    return direction === "arrival" ? labels.import : labels.export;
+  }
+  return direction === "arrival" ? labels.arrival : labels.departure;
+}
+
 function directionLabel(row: QmoResourceTableRow, lang: Lang): string {
   const kind = directionKind(row);
-  if (kind === "arrival") return LABELS[lang].arrival;
-  if (kind === "departure") return LABELS[lang].departure;
+  if (kind) return directionFilterLabel(kind, laneTypeKind(row.laneType), lang);
   return lang === "ar" ? row.directionAr || row.direction : row.direction || row.directionAr;
 }
 
@@ -307,6 +331,8 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
     }
   }, [laneTypeOptions, laneTypeFilter]);
 
+  const selectedLaneKind = laneTypeKind(laneTypeFilter);
+
   const flatRows = useMemo(() => buildFlatRows(table?.rows ?? []), [table?.rows]);
 
   const filteredRows = useMemo(() => {
@@ -372,14 +398,28 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
     <div className="rased-qmo-table-wrap" dir={lang === "ar" ? "rtl" : "ltr"}>
       <div className="rased-qmo-toolbar">
         <div className="rased-qmo-toolbar-filters">
+          {laneTypeOptions.length > 0 ? (
+            <select
+              aria-label={labels.laneType}
+              value={laneTypeFilter}
+              onChange={(event) => setLaneTypeFilter(event.target.value)}
+            >
+              {laneTypeOptions.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
           <select
             aria-label={labels.direction}
             value={directionFilter}
             onChange={(event) => setDirectionFilter(event.target.value as DirectionFilter)}
           >
             <option value="all">{labels.direction}</option>
-            <option value="arrival">{labels.arrival}</option>
-            <option value="departure">{labels.departure}</option>
+            <option value="arrival">{directionFilterLabel("arrival", selectedLaneKind, lang)}</option>
+            <option value="departure">{directionFilterLabel("departure", selectedLaneKind, lang)}</option>
           </select>
 
           <select
@@ -407,20 +447,6 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
               </option>
             ))}
           </select>
-
-          {laneTypeOptions.length > 0 ? (
-            <select
-              aria-label={labels.laneType}
-              value={laneTypeFilter}
-              onChange={(event) => setLaneTypeFilter(event.target.value)}
-            >
-              {laneTypeOptions.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          ) : null}
 
           {hasActiveFilters ? (
             <button type="button" className="rased-qmo-clear" onClick={resetFilters}>
