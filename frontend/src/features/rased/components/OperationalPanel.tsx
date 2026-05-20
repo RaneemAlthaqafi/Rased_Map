@@ -47,6 +47,8 @@ interface Props {
   onDayClick?: (date: string, kind?: "passenger" | "cargo" | "all", group?: 1 | 2 | 3 | 4) => void;
   /** Open resource-status side panel. */
   onOpenResourceStatus?: () => void;
+  /** Open Mu'een resource assistant side panel. */
+  onOpenQmoAssistant?: () => void;
   /** Deselect port + fit map to the whole country. */
   onResetView: () => void;
   onClose: () => void;
@@ -358,6 +360,7 @@ export function OperationalPanel({
   dateRange,
   onDayClick,
   onOpenResourceStatus,
+  onOpenQmoAssistant,
   onResetView,
   onClose,
 }: Props) {
@@ -908,6 +911,7 @@ export function OperationalPanel({
                 selectedDate={selectedDate}
                 lang={lang}
                 onOpenResourceStatus={onOpenResourceStatus}
+                onOpenQmoAssistant={onOpenQmoAssistant}
               />
             </section>
           </>

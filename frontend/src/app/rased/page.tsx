@@ -272,6 +272,12 @@ function RasedPageContent() {
                 setQmoAssistantOpen(false);
                 setResourceDetailOpen(true);
               }}
+              onOpenQmoAssistant={() => {
+                setDayDetailDate(null);
+                setDayDetailGroup(null);
+                setResourceDetailOpen(false);
+                setQmoAssistantOpen(true);
+              }}
               onResetView={() => {
                 setSelectedPortCd(null);
                 setCongestionFilter("all");
