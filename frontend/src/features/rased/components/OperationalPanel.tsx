@@ -71,17 +71,6 @@ function groupDetailKind(group: number): "passenger" | "cargo" {
   return group === 1 || group === 2 ? "passenger" : "cargo";
 }
 
-function groupName(group: TrafficGroup, isAr: boolean): string {
-  const labels: Record<TrafficGroup, { ar: string; en: string }> = {
-    1: { ar: "قدوم المسافرين", en: "Passenger arrivals" },
-    2: { ar: "مغادرة المسافرين", en: "Passenger departures" },
-    3: { ar: "استيراد الشحن", en: "Cargo import" },
-    4: { ar: "تصدير الشحن", en: "Cargo export" },
-  };
-  const label = labels[group];
-  return isAr ? label.ar : label.en;
-}
-
 function formatHour(hour: number, isAr: boolean): string {
   const period = isAr ? (hour >= 12 ? "م" : "ص") : (hour >= 12 ? "PM" : "AM");
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
@@ -231,6 +220,122 @@ function pickUpcomingPeaks(
     .slice(0, 3);
 }
 
+type PeakSeverity = "critical" | "warning" | "watch";
+
+function peakSeverity(peak: UpcomingPeak, isToday: boolean): PeakSeverity {
+  if (!isToday) return "watch";
+  if (peak.minutesUntil <= 30) return "critical";
+  if (peak.minutesUntil <= 90) return "warning";
+  return "watch";
+}
+
+function severityLabel(sev: PeakSeverity, isAr: boolean): string {
+  if (sev === "critical") return isAr ? "ذروة قريبة" : "Peak soon";
+  if (sev === "warning") return isAr ? "تنبيه" : "Alert";
+  return isAr ? "مراقبة" : "Watch";
+}
+
+function groupShort(group: TrafficGroup, isAr: boolean): string {
+  const labels: Record<TrafficGroup, { ar: string; en: string }> = {
+    1: { ar: "قدوم", en: "Arrival" },
+    2: { ar: "مغادرة", en: "Departure" },
+    3: { ar: "استيراد", en: "Import" },
+    4: { ar: "تصدير", en: "Export" },
+  };
+  return isAr ? labels[group].ar : labels[group].en;
+}
+
+function SeverityIcon({ sev }: { sev: PeakSeverity }) {
+  if (sev === "critical") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden>
+        <path d="M12 3 2.5 20h19L12 3Z" />
+        <path d="M12 10v4" />
+        <path d="M12 17.5v.01" />
+      </svg>
+    );
+  }
+  if (sev === "warning") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden>
+        <path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z" />
+        <path d="M10 20a2 2 0 0 0 4 0" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="2.5" />
+    </svg>
+  );
+}
+
+function IconClock() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  );
+}
+
+function IconHourglass() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M6 3h12M6 21h12" />
+      <path d="M7 3c0 4 5 5 5 9s-5 5-5 9M17 3c0 4-5 5-5 9s5 5 5 9" />
+    </svg>
+  );
+}
+
+function IconTimer() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M10 2.5h4" />
+      <circle cx="12" cy="13" r="7.5" />
+      <path d="M12 9.5V13l2.5 1.5" />
+    </svg>
+  );
+}
+
+function IconTrendUp() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M3 16.5 9 10l4 4 8-8" />
+      <path d="M16 6h5v5" />
+    </svg>
+  );
+}
+
+function GroupIcon({ kind }: { kind: "passenger" | "cargo" }) {
+  if (kind === "cargo") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden>
+        <path d="M2 6h11v9H2zM13 9h5l3 3v3h-8z" />
+        <circle cx="6.5" cy="17.5" r="1.7" />
+        <circle cx="17.5" cy="17.5" r="1.7" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="9" cy="7.5" r="3" />
+      <path d="M3.5 20c0-3.6 2.5-6 5.5-6s5.5 2.4 5.5 6" />
+      <path d="M16 5.2a3 3 0 0 1 0 5.6M17.5 20c0-2.7-1-4.8-2.7-5.6" />
+    </svg>
+  );
+}
+
+function IconCalm() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 12.5 11 15l4.5-5" />
+    </svg>
+  );
+}
+
 function UpcomingPeakAlerts({
   portCd,
   date,
@@ -277,9 +382,7 @@ function UpcomingPeakAlerts({
   }, [portCd, date]);
 
   const title = isAr ? "تنبيهات الذروة القادمة" : "Upcoming peak alerts";
-  const subtitle = isAr
-    ? "تنبيه استباقي قبل ارتفاع الحركة لإعادة توزيع الموارد مبكرا"
-    : "Proactive warning before traffic rises so resources can be adjusted early";
+  const subtitle = isAr ? "تنبيه مبكر قبل ارتفاع الحركة" : "Early warning before traffic rises";
 
   return (
     <section className="rased-peak-alerts" aria-label={title}>
@@ -294,47 +397,61 @@ function UpcomingPeakAlerts({
       </div>
 
       {loading ? (
-        <div className="rased-peak-alert-empty">
-          {isAr ? "جاري تحليل مؤشر الذروة القادمة..." : "Analyzing the upcoming peak indicator..."}
+        <div className="rased-peak-alert-loading">
+          {isAr ? "جاري تحليل الذروة القادمة..." : "Analyzing upcoming peaks..."}
         </div>
       ) : peaks.length === 0 ? (
         <div className="rased-peak-alert-empty">
-          {isAr
-            ? "لا توجد ذروة قادمة متوقعة لهذا اليوم."
-            : "No upcoming peak is expected for this day."}
+          <IconCalm />
+          <span>{isAr ? "لا ذروة قادمة متوقعة اليوم" : "No upcoming peaks expected"}</span>
         </div>
       ) : (
         <div className="rased-peak-alert-list">
           {peaks.map((peak) => {
+            const sev = peakSeverity(peak, isToday);
             const soonText =
-              isToday
-                ? (peak.minutesUntil <= 0
-                    ? (isAr ? "الآن" : "now")
-                    : (isAr
-                        ? `بعد ${numberText(peak.minutesUntil, lang)} دقيقة`
-                        : `in ${numberText(peak.minutesUntil, lang)} min`))
+              peak.minutesUntil <= 0
+                ? (isAr ? "الآن" : "Now")
                 : (isAr
-                    ? `عند ${formatHour(peak.hour, true)}`
-                    : `at ${formatHour(peak.hour, false)}`);
-            const durationText = numberText(peak.durationMinutes, lang);
+                    ? `بعد ${numberText(peak.minutesUntil, lang)} دقيقة`
+                    : `in ${numberText(peak.minutesUntil, lang)} min`);
+            const durationText = isAr
+              ? `لمدة ${numberText(peak.durationMinutes, lang)} دقيقة`
+              : `${numberText(peak.durationMinutes, lang)} min`;
             return (
-              <article key={`${peak.group}-${peak.hour}`} className="rased-peak-alert">
-                <div className="rased-peak-alert-time">
-                  <span>{formatHour(peak.hour, isAr)}</span>
-                  <small>{soonText}</small>
-                </div>
-                <div className="rased-peak-alert-copy">
-                  <strong>
-                    {isAr
-                      ? `متوقع ارتفاع الحركة ${soonText}`
-                      : `Traffic is expected to rise ${soonText}`}
-                  </strong>
-                  <span>
-                    {isAr
-                      ? `المؤشر: ${groupName(peak.group, true)}، وقد تستمر لمدة ${durationText} دقيقة.`
-                      : `Indicator: ${groupName(peak.group, false)}, may last for ${durationText} minutes.`}
+              <article key={`${peak.group}-${peak.hour}`} className={`rased-peak-alert is-${sev}`}>
+                <header className="rased-peak-alert-top">
+                  <span className="rased-peak-alert-sev">
+                    <SeverityIcon sev={sev} />
+                    <strong>{severityLabel(sev, isAr)}</strong>
+                  </span>
+                  <span className="rased-peak-alert-hour">
+                    <IconClock />
+                    <b>{formatHour(peak.hour, isAr)}</b>
+                  </span>
+                </header>
+
+                <div className="rased-peak-alert-chips">
+                  {isToday ? (
+                    <span className="rased-peak-chip">
+                      <IconHourglass />
+                      {soonText}
+                    </span>
+                  ) : null}
+                  <span className="rased-peak-chip">
+                    <IconTimer />
+                    {durationText}
+                  </span>
+                  <span className="rased-peak-chip is-trend">
+                    <IconTrendUp />
+                    {isAr ? "ارتفاع" : "Rise"}
                   </span>
                 </div>
+
+                <footer className="rased-peak-alert-group">
+                  <GroupIcon kind={groupDetailKind(peak.group)} />
+                  <span>{groupShort(peak.group, isAr)}</span>
+                </footer>
               </article>
             );
           })}
