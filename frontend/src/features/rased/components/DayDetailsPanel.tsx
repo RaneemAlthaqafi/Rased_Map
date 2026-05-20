@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ForecastPoint, EventInfo } from "@/lib/api/rased-api";
 import { fetchHourlyForecast, fetchEvents, type HourlyForecastPoint } from "@/lib/api/rased-api";
 import type { PortSeed } from "../data/ports";
@@ -34,13 +34,6 @@ const GROUP_META: Record<TrafficGroup, { ar: string; en: string; accent: string;
   4: { ar: "تصدير الشحن", en: "Cargo Export", accent: colorForGroup(4), class: "cargo" },
 };
 
-const GROUP_FILTER_LABELS: Record<TrafficGroup, { ar: string; en: string }> = {
-  1: { ar: "قدوم", en: "Arrival" },
-  2: { ar: "مغادرة", en: "Departure" },
-  3: { ar: "استيراد", en: "Import" },
-  4: { ar: "تصدير", en: "Export" },
-};
-
 /**
  * Glassmorphic day-details side panel — opens when the user clicks a date in
  * the General-tab chart. Sits on the opposite side of the operational panel
@@ -64,34 +57,6 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
   );
   const activeVisibleGroup = activeGroup && filterGroups.includes(activeGroup) ? activeGroup : null;
   const visibleGroups: ReadonlyArray<TrafficGroup> = activeVisibleGroup ? [activeVisibleGroup] : filterGroups;
-  const activeMeta = activeVisibleGroup ? GROUP_META[activeVisibleGroup] : null;
-  const activeLabel = activeVisibleGroup ? GROUP_FILTER_LABELS[activeVisibleGroup] : null;
-
-  const sectionLabel =
-    kind === "passenger" ? (isAr ? "حركة المسافرين" : "Passenger traffic") :
-    kind === "cargo"     ? (isAr ? "حركة الشحن"   : "Cargo traffic") :
-                           (isAr ? "أحجام الحركة لليوم" : "Daily traffic volumes");
-  const detailHint = (() => {
-    if (activeLabel) {
-      const label = isAr ? activeLabel.ar : activeLabel.en;
-      return isAr
-        ? `متوقع مقابل فعلي لـ${label} — مع نسبة دقة التنبؤ`
-        : `Predicted vs. actual for ${label} — with forecast accuracy`;
-    }
-    if (kind === "passenger") {
-      return isAr
-        ? "متوقع مقابل فعلي للمسافرين — مع نسبة دقة التنبؤ"
-        : "Predicted vs. actual for passengers — with forecast accuracy";
-    }
-    if (kind === "cargo") {
-      return isAr
-        ? "متوقع مقابل فعلي للشحن — مع نسبة دقة التنبؤ"
-        : "Predicted vs. actual for cargo — with forecast accuracy";
-    }
-    return isAr
-      ? "متوقع مقابل فعلي للحركة العامة — مع نسبة دقة التنبؤ"
-      : "Predicted vs. actual for total traffic — with forecast accuracy";
-  })();
 
   // Allow ESC to close — small UX detail that adds polish.
   useEffect(() => {
@@ -118,14 +83,6 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
     () => forecastRows.filter((r) => r.date === date),
     [forecastRows, date]
   );
-  const activeRow = activeVisibleGroup
-    ? dayRows.find((row) => row.group === activeVisibleGroup)
-    : null;
-  const activeGap =
-    activeRow?.predicted != null && activeRow?.actual != null
-      ? activeRow.actual - activeRow.predicted
-      : null;
-
   const dow = new Date(date + "T00:00:00Z").getUTCDay();
   const dayName = isAr ? AR_DAY[dow] : EN_DAY[dow];
   const dateLabel = formatDateFull(date, lang);
@@ -183,53 +140,23 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
           </div>
         )}
 
-        {/* At-a-glance KPIs — one summary card per group, scoped to the
-            chart the user clicked from (passengers OR cargo OR all). */}
+        {/* Visual day picture: one predicted/actual + 24-hour curve per group,
+            scoped to the chart the user clicked from. The day details are
+            already filtered, so no extra summary text is shown here. */}
         <section className="rased-day-section">
-          <header className="rased-day-section-head">
-            <span className="rased-day-section-title">{sectionLabel}</span>
-            <span className="rased-day-section-hint">
-              {detailHint}
-            </span>
-          </header>
-          {activeMeta && activeLabel ? (
-            <div className="rased-day-active-filters" aria-label={isAr ? "الاتجاه المعروض" : "Visible direction"}>
-              <span
-                className="rased-day-passive-filter"
-                style={{ "--filter-accent": activeMeta.accent } as CSSProperties}
-              >
-                <span className="rased-day-active-filter-dot" aria-hidden />
-                {isAr ? activeLabel.ar : activeLabel.en}
-              </span>
-              <span className="rased-day-filter-context" aria-label={isAr ? "ملخص الفلتر المعروض" : "Visible filter summary"}>
-                <span>
-                  <b>{isAr ? "المتوقع" : "Forecast"}</b>
-                  {activeRow?.predicted != null ? formatNum(activeRow.predicted, lang) : "-"}
-                </span>
-                <span>
-                  <b>{isAr ? "الفعلي" : "Actual"}</b>
-                  {activeRow?.actual != null ? formatNum(activeRow.actual, lang) : "-"}
-                </span>
-                <span className={activeGap != null && activeGap > 0 ? "is-up" : activeGap != null && activeGap < 0 ? "is-down" : ""}>
-                  <b>{isAr ? "الفرق" : "Gap"}</b>
-                  {activeGap != null
-                    ? `${activeGap > 0 ? "+" : ""}${formatNum(activeGap, lang)}`
-                    : "-"}
-                </span>
-              </span>
-            </div>
-          ) : null}
-          <div className={`rased-day-summary-grid ${visibleGroups.length === 2 ? "is-pair" : ""}`}>
+          <div className="rased-day-groups">
             {visibleGroups.map((g) => {
-              const r = dayRows.find((x) => x.group === g);
               const meta = GROUP_META[g];
               return (
-                <SummaryCard
+                <GroupRow
                   key={g}
-                  label={isAr ? meta.ar : meta.en}
+                  portCd={portCdNum}
+                  date={date}
+                  group={g}
+                  row={dayRows.find((x) => x.group === g)}
                   accent={meta.accent}
-                  pred={r?.predicted ?? null}
-                  act={r?.actual ?? null}
+                  titleAr={meta.ar}
+                  titleEn={meta.en}
                   lang={lang}
                 />
               );
@@ -239,73 +166,6 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
 
       </div>
     </aside>
-  );
-}
-
-/* ── Big summary card (one per traffic class) ────────────────────────────── */
-function SummaryCard({
-  label, accent, pred, act, lang,
-}: {
-  label: string;
-  accent: string;
-  pred: number | null;
-  act: number | null;
-  lang: "ar" | "en";
-}) {
-  const isAr = lang === "ar";
-  // Forecast accuracy: 100% when predicted == actual, falling toward 0 as the
-  // gap widens. Only meaningful when we have both numbers.
-  const accuracy =
-    pred != null && act != null && pred > 0
-      ? Math.max(0, Math.min(100, 100 - (Math.abs(act - pred) / pred) * 100))
-      : null;
-
-  // Map accuracy → traffic-light gradient: green at 100, amber mid, red low.
-  const accuracyTone = (a: number) => {
-    if (a >= 95) return { fg: "#1f9d6b", bg: "rgba(31,157,107,0.18)" };
-    if (a >= 85) return { fg: "#4FCC8A", bg: "rgba(79,204,138,0.16)" };
-    if (a >= 70) return { fg: "#E4A93C", bg: "rgba(228,169,60,0.18)" };
-    if (a >= 55) return { fg: "#E58236", bg: "rgba(229,130,54,0.20)" };
-    return { fg: "#E84A41", bg: "rgba(232,74,65,0.20)" };
-  };
-  const tone = accuracy != null ? accuracyTone(accuracy) : null;
-
-  return (
-    <div className="rased-day-summary-card">
-      <div className="rased-day-summary-head">
-        <span className="rased-day-summary-dot" style={{ background: accent, boxShadow: `0 0 8px ${accent}` }} />
-        <span className="rased-day-summary-label">{label}</span>
-      </div>
-
-      <div className="rased-day-summary-figs">
-        <div className="rased-day-fig">
-          <span className="rased-day-fig-key">{isAr ? "متوقع" : "Predicted"}</span>
-          <span className="rased-day-fig-val" style={{ color: accent }}>
-            {pred != null ? formatNum(Math.round(pred), lang) : "—"}
-          </span>
-        </div>
-        <div className="rased-day-fig">
-          <span className="rased-day-fig-key">{isAr ? "فعلي" : "Actual"}</span>
-          <span className="rased-day-fig-val" style={{ color: "#4FBBBD" }}>
-            {act != null ? formatNum(Math.round(act), lang) : "—"}
-          </span>
-          {accuracy != null && tone && (
-            <span
-              className="rased-day-fig-accuracy"
-              style={{ color: tone.fg, background: tone.bg }}
-              title={isAr ? "نسبة دقّة التنبؤ" : "Forecast accuracy"}
-            >
-              <span className="rased-day-fig-accuracy-key">
-                {isAr ? "دقّة" : "Accuracy"}
-              </span>
-              <span className="rased-day-fig-accuracy-val">
-                {accuracy.toFixed(1)}%
-              </span>
-            </span>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -365,7 +225,7 @@ function GroupRow({
   portCd: number;
   date: string;
   group: number;
-  row: ForecastPoint;
+  row?: ForecastPoint;
   accent: string;
   titleAr: string;
   titleEn: string;
@@ -390,7 +250,7 @@ function GroupRow({
   }, [hourly]);
 
   const W = 200;
-  const H = 36;
+  const H = 64;
   const max = Math.max(1, ...slots.filter((v): v is number => v != null));
   const xAt = (i: number) => (i / 23) * W;
   const yAt = (v: number) => H - (v / max) * (H - 4) - 2;
@@ -448,13 +308,13 @@ function GroupRow({
         <span className="rased-day-group-fig">
           <span className="rased-day-group-fig-key">{isAr ? "متوقع" : "Predicted"}</span>
           <span className="rased-day-group-fig-val" style={{ color: accent }}>
-            {row.predicted != null ? formatNum(Math.round(row.predicted), lang) : "—"}
+            {row?.predicted != null ? formatNum(Math.round(row.predicted), lang) : "—"}
           </span>
         </span>
         <span className="rased-day-group-fig">
           <span className="rased-day-group-fig-key">{isAr ? "فعلي" : "Actual"}</span>
           <span className="rased-day-group-fig-val">
-            {row.actual != null ? formatNum(Math.round(row.actual), lang) : "—"}
+            {row?.actual != null ? formatNum(Math.round(row.actual), lang) : "—"}
           </span>
         </span>
       </div>
