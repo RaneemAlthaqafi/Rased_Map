@@ -44,7 +44,7 @@ const LABELS = {
     unavailable: "مُعين غير متاح مؤقتا. حاول مرة أخرى لاحقا.",
     recommendation: "توصية تشغيلية",
     evidence: "الأدلة",
-    initial: (portName: string) => `أنا مُعين، مرتبط حاليا بمنفذ ${portName}. أجيب فقط من بيانات QMO الموثوقة لهذا المنفذ.`,
+    initial: (portName: string) => `أنا مُعين. اسألني عن احتياج المسارات والموظفين في منفذ ${portName}.`,
     cols: {
       port: "المنفذ",
       code: "الرمز",
@@ -212,9 +212,6 @@ export function QmoAssistantLauncher({ port, lang, onOpen }: LauncherProps) {
         <strong>{labels.name}</strong>
         <span>{labels.subtitle}</span>
         <small>{active ? `${labels.currentPort}: ${portName}` : labels.choosePort}</small>
-      </span>
-      <span className="rased-qmo-assistant-launcher-state">
-        {active ? labels.ready : labels.inactive}
       </span>
     </button>
   );

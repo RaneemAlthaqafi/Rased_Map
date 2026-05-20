@@ -37,6 +37,69 @@ _PORT_ALIASES: dict[int, tuple[str, ...]] = {
     66: ("الوديعة", "وديعة", "al-wadiah", "al wadiah", "wadiah"),
 }
 
+_PORT_NAMES_AR: dict[int, str] = {
+    95: "الحديثة",
+    90: "جديدة عرعر",
+    54: "الدرة",
+    51: "حالة عمار",
+    35: "الرقعي",
+    44: "الخفجي",
+    83: "جسر الملك فهد",
+    41: "سلوى",
+    31: "البطحاء",
+    48: "الربع الخالي",
+    66: "الوديعة",
+}
+
+_DIRECTION_AR = {
+    "arrival": "قدوم",
+    "inbound": "قدوم",
+    "in": "قدوم",
+    "import": "استيراد",
+    "departure": "مغادرة",
+    "outbound": "مغادرة",
+    "out": "مغادرة",
+    "export": "تصدير",
+}
+
+_LANE_TYPE_AR = {
+    "cargo": "شحن",
+    "truck": "شحن",
+    "trucks": "شحن",
+    "passenger": "ركاب",
+    "passenger vehicles": "ركاب",
+    "passenger_car": "ركاب",
+    "passenger car": "ركاب",
+}
+
+_PROCEDURE_AR = {
+    "passport": "الجوازات",
+    "passport registration": "تسجيل الجوازات",
+    "registration": "تسجيل المركبات",
+    "vehicle registration": "تسجيل المركبات",
+    "x-ray": "الأشعة",
+    "xray": "الأشعة",
+    "manual inspection": "التفتيش اليدوي",
+    "inspection": "التفتيش",
+    "inspection k9": "التفتيش الأمني K9",
+    "sorting": "الفرز",
+    "clearance": "الفسح",
+    "insurance": "التأمين",
+    "appointment": "حجز موعد",
+    "tracking sealing": "التتبع والتختيم",
+}
+
+_STATUS_AR = {
+    "high": "مرتفع",
+    "medium": "متوسط",
+    "low": "منخفض",
+    "critical": "حرجة",
+    "attention": "متابعة",
+    "stable": "مستقرة",
+    "empty": "لا توجد خطة",
+    "unknown": "غير معروف",
+}
+
 _ALLOWED_TERMS = (
     "resource",
     "resources",
@@ -162,6 +225,7 @@ def answer_question(
     """Answer one QMO resource-management question for one selected port."""
     lang = _detect_language(message, language)
     port_name = qmo_store.qmo_port_name(selected_port_code) or str(selected_port_code)
+    port_name = _display_port_name(selected_port_code, port_name, lang)
 
     if not QMO_ASSISTANT_ENABLED:
         return _unavailable(lang, port_name, selected_port_code, date)
@@ -201,10 +265,12 @@ def answer_question(
 
     table = qmo_store.get_resource_table(port_cd=selected_port_code, date=date)
     board = qmo_store.get_resource_board(port_cd=selected_port_code, date=date)
-    if table.get("portName"):
+    if table.get("portName") and lang != "ar":
         port_name = str(table["portName"])
+    else:
+        port_name = _display_port_name(selected_port_code, str(table.get("portName") or port_name), lang)
 
-    evidence = _flatten_evidence(table, selected_port_code, port_name)
+    evidence = _flatten_evidence(table, selected_port_code, port_name, lang)
     if not table.get("hasQmoData") or not evidence:
         answer = (
             f"لا تتوفر بيانات موارد قابلة للإجابة لمنفذ {port_name} في التاريخ المحدد."
@@ -235,9 +301,17 @@ def answer_question(
 
 
 def _detect_language(message: str, requested: str | None) -> str:
-    if requested in {"ar", "en"}:
-        return requested
-    return "ar" if _ARABIC_RE.search(message) else "en"
+    if _ARABIC_RE.search(message):
+        return "ar"
+    if re.search(r"[A-Za-z]", message):
+        return "en"
+    return requested if requested in {"ar", "en"} else "ar"
+
+
+def _display_port_name(port_code: int, fallback: str | None, lang: str) -> str:
+    if lang == "ar":
+        return _PORT_NAMES_AR.get(port_code) or str(fallback or port_code)
+    return str(fallback or port_code)
 
 
 def _normalize_text(value: str) -> str:
@@ -255,6 +329,47 @@ def _normalize_text(value: str) -> str:
     for old, new in replacements.items():
         text = text.replace(old, new)
     return _NON_WORD_RE.sub(" ", text).strip()
+
+
+def _display_direction(value: object, lang: str) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if lang != "ar":
+        return text
+    return _DIRECTION_AR.get(text.lower(), text)
+
+
+def _display_lane_type(value: object, lang: str) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if lang != "ar":
+        return text
+    return _LANE_TYPE_AR.get(text.lower(), text)
+
+
+def _display_procedure(value: object, lang: str) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if lang != "ar":
+        return text
+    return _PROCEDURE_AR.get(text.lower(), text)
+
+
+def _display_shift(shift_id: object, label: object, lang: str) -> str | None:
+    sid = str(shift_id or "").strip()
+    if lang == "ar" and sid:
+        return _shift_label(sid, lang)
+    text = str(label or sid).strip()
+    return text or None
+
+
+def _display_status(value: str, lang: str) -> str:
+    if lang != "ar":
+        return value
+    return _STATUS_AR.get(value, value)
 
 
 def _mentioned_other_port(message: str, selected_port_code: int) -> int | None:
@@ -327,7 +442,7 @@ def _answer_by_intent(ctx: AssistantContext, intent: str) -> dict:
     return _answer_summary(ctx)
 
 
-def _flatten_evidence(table: dict, port_code: int, port_name: str) -> list[dict]:
+def _flatten_evidence(table: dict, port_code: int, port_name: str, lang: str) -> list[dict]:
     rows: list[dict] = []
     date = str(table.get("date") or "")
     for item in table.get("rows", []):
@@ -336,10 +451,10 @@ def _flatten_evidence(table: dict, port_code: int, port_name: str) -> list[dict]
                 "portName": port_name,
                 "portCode": port_code,
                 "date": date,
-                "direction": item.get("direction") or item.get("directionAr"),
-                "procedure": item.get("procedure") or item.get("procedureAr"),
-                "laneType": item.get("laneType"),
-                "shift": shift.get("shiftName") or shift.get("shiftNameEn") or shift.get("shiftId"),
+                "direction": _display_direction(item.get("direction") or item.get("directionAr"), lang),
+                "procedure": _display_procedure(item.get("procedure") or item.get("procedureAr"), lang),
+                "laneType": _display_lane_type(item.get("laneType"), lang),
+                "shift": _display_shift(shift.get("shiftId"), shift.get("shiftName") or shift.get("shiftNameEn"), lang),
                 "shiftId": str(shift.get("shiftId") or ""),
                 "currentLanes": shift.get("currentLanes"),
                 "recommendedLanes": shift.get("recommendedLanes"),
@@ -358,7 +473,7 @@ def _flatten_evidence(table: dict, port_code: int, port_name: str) -> list[dict]
                 "rawStatus": shift.get("status"),
             }
             status = _classify_status(row)
-            row["status"] = status
+            row["status"] = _display_status(status, lang)
             row["attentionFlag"] = status
             if _has_any_numeric(row):
                 rows.append(row)
@@ -417,9 +532,9 @@ def _classify_status(row: dict) -> str:
 def _stats(ctx: AssistantContext) -> dict:
     evidence = ctx.evidence
     counts = {
-        "critical": sum(1 for row in evidence if row["status"] == "critical"),
-        "attention": sum(1 for row in evidence if row["status"] == "attention"),
-        "stable": sum(1 for row in evidence if row["status"] == "stable"),
+        "critical": sum(1 for row in evidence if row["attentionFlag"] == "critical"),
+        "attention": sum(1 for row in evidence if row["attentionFlag"] == "attention"),
+        "stable": sum(1 for row in evidence if row["attentionFlag"] == "stable"),
     }
     board = ctx.board
     return {
@@ -515,8 +630,8 @@ def _answer_employee_shift(ctx: AssistantContext) -> dict:
 def _answer_shift_stability(ctx: AssistantContext, shift_id: str) -> dict:
     rows = [row for row in ctx.evidence if row.get("shiftId") == shift_id]
     label = _shift_label(shift_id, ctx.lang)
-    critical = sum(1 for row in rows if row["status"] == "critical")
-    attention = sum(1 for row in rows if row["status"] == "attention")
+    critical = sum(1 for row in rows if row["attentionFlag"] == "critical")
+    attention = sum(1 for row in rows if row["attentionFlag"] == "attention")
     lane_gap = sum(int(row.get("extraLanesNeeded") or 0) for row in rows)
     emp_gap = sum(int(row.get("extraEmployeesNeeded") or 0) for row in rows)
     stable = critical == 0 and attention == 0 and lane_gap == 0 and emp_gap == 0
@@ -544,13 +659,13 @@ def _answer_shift_stability(ctx: AssistantContext, shift_id: str) -> dict:
 
 
 def _answer_critical_reason(ctx: AssistantContext) -> dict:
-    rows = [row for row in ctx.evidence if row["status"] == "critical"]
+    rows = [row for row in ctx.evidence if row["attentionFlag"] == "critical"]
     if rows:
         lane_gap = sum(int(row.get("extraLanesNeeded") or 0) for row in rows)
         emp_gap = sum(int(row.get("extraEmployeesNeeded") or 0) for row in rows)
         if ctx.lang == "ar":
             answer = (
-                f"المنفذ ظاهر Critical بسبب صفوف حرجة فيها فجوة موارد: "
+                f"المنفذ مصنف كحالة حرجة بسبب صفوف فيها فجوة موارد: "
                 f"{_fmt(lane_gap)} مسارات و {_fmt(emp_gap)} موظفين ضمن الصفوف الحرجة."
             )
         else:
@@ -562,7 +677,7 @@ def _answer_critical_reason(ctx: AssistantContext) -> dict:
 
     st = _stats(ctx)
     if ctx.lang == "ar":
-        answer = f"لا توجد صفوف Critical في جدول الموارد الحالي. مستوى المخاطر العام هو {st['risk']}."
+        answer = f"لا توجد صفوف حرجة في جدول الموارد الحالي. مستوى المخاطر العام هو {_display_status(st['risk'], ctx.lang)}."
     else:
         answer = f"There are no Critical rows in the current resource table. Overall risk is {st['risk']}."
     return _response_with_evidence(ctx, answer, _top_gap_rows(ctx.evidence), _recommendation(ctx))
@@ -671,7 +786,7 @@ def _top_gap_rows(evidence: list[dict], limit: int = 6) -> list[dict]:
     return sorted(
         evidence,
         key=lambda row: (
-            {"critical": 3, "attention": 2, "stable": 1, "empty": 0}.get(str(row.get("status")), 0),
+            {"critical": 3, "attention": 2, "stable": 1, "empty": 0}.get(str(row.get("attentionFlag")), 0),
             int(row.get("extraEmployeesNeeded") or 0),
             int(row.get("extraLanesNeeded") or 0),
         ),
@@ -680,8 +795,8 @@ def _top_gap_rows(evidence: list[dict], limit: int = 6) -> list[dict]:
 
 
 def _recommendation(ctx: AssistantContext) -> str:
-    critical = [row for row in ctx.evidence if row["status"] == "critical"]
-    attention = [row for row in ctx.evidence if row["status"] == "attention"]
+    critical = [row for row in ctx.evidence if row["attentionFlag"] == "critical"]
+    attention = [row for row in ctx.evidence if row["attentionFlag"] == "attention"]
     if critical:
         top = _top_gap_rows(critical, limit=1)[0]
         if ctx.lang == "ar":

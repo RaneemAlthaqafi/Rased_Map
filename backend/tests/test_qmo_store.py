@@ -276,7 +276,7 @@ def test_qmo_assistant_rejects_other_port_mentions(monkeypatch, tmp_path):
     assert response.status_code == 200
     payload = response.json()
     assert payload["refused"] is True
-    assert payload["answer"] == "أنا حاليا مرتبط بمنفذ Al Batha. اختر المنفذ الآخر عشان أجاوب عليه."
+    assert payload["answer"] == "أنا حاليا مرتبط بمنفذ البطحاء. اختر المنفذ الآخر عشان أجاوب عليه."
     assert payload["evidence"] == []
 
 

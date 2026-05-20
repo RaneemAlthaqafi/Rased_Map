@@ -79,12 +79,6 @@ export function QmoResourceBoard({
   const subtitle = isAr
     ? "\u062a\u0648\u0635\u064a\u0627\u062a \u0627\u0644\u0645\u0633\u0627\u0631\u0627\u062a \u0648\u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646 \u062d\u0633\u0628 \u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629"
     : "Lane and staffing recommendations by shift";
-  const statusLabel =
-    resourceState === "loading"
-      ? (isAr ? "تحديث" : "Syncing")
-      : resourceState === "ready"
-        ? (isAr ? "جاهز" : "Ready")
-        : (isAr ? "بانتظار البيانات" : "Waiting for data");
   const freshnessLabel = freshness
     ? (isAr ? `آخر تحديث ${freshness.slice(0, 16).replace("T", " ")}` : `Updated ${freshness.slice(0, 16).replace("T", " ")}`)
     : subtitle;
@@ -108,9 +102,6 @@ export function QmoResourceBoard({
           </span>
           <strong>{title}</strong>
           <span>{freshnessLabel}</span>
-        </span>
-        <span className={`rased-resource-status-chip is-${resourceState}`}>
-          {statusLabel}
         </span>
       </button>
       <QmoAssistantLauncher port={port} lang={lang} onOpen={onOpenQmoAssistant} />
