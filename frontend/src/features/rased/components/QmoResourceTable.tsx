@@ -41,10 +41,9 @@ const LABELS = {
     shown: "المعروض",
     critical: "حرج",
     attention: "متابعة",
-    colRecommendedLanes: "المسارات المقترح فتحها",
-    colRecommendedEmployees: "الموظفون المقترح تعيينهم",
+    colRecommendedLanes: "مسارات مقترحة",
+    colRecommendedEmployees: "موظفون مقترحون",
     colStatus: "الحالة",
-    current: "الحالي",
     statusStable: "مستقر",
     statusAttention: "متابعة",
     statusCritical: "حرج",
@@ -72,10 +71,9 @@ const LABELS = {
     shown: "Shown",
     critical: "Critical",
     attention: "Attention",
-    colRecommendedLanes: "Recommended lanes to open",
-    colRecommendedEmployees: "Recommended employees",
+    colRecommendedLanes: "Rec. lanes",
+    colRecommendedEmployees: "Rec. staff",
     colStatus: "Status",
-    current: "Current",
     statusStable: "Stable",
     statusAttention: "Attention",
     statusCritical: "Critical",
@@ -171,11 +169,13 @@ function procedureRank(row: QmoResourceTableRow): number {
   return idx === -1 ? PROCEDURE_ORDER.length : idx;
 }
 
-function shiftLabel(shiftId: string, lang: Lang): string {
-  const labels = LABELS[lang];
-  if (shiftId === "1") return labels.shift1;
-  if (shiftId === "2") return labels.shift2;
-  if (shiftId === "3") return labels.shift3;
+function shiftShort(shiftId: string, lang: Lang): string {
+  if (lang === "ar") {
+    if (shiftId === "1") return "الأولى";
+    if (shiftId === "2") return "الثانية";
+    if (shiftId === "3") return "الثالثة";
+    return shiftId;
+  }
   return shiftId;
 }
 
@@ -378,7 +378,7 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
             value={directionFilter}
             onChange={(event) => setDirectionFilter(event.target.value as DirectionFilter)}
           >
-            <option value="all">{labels.direction}: {labels.all}</option>
+            <option value="all">{labels.direction}</option>
             <option value="arrival">{labels.arrival}</option>
             <option value="departure">{labels.departure}</option>
           </select>
@@ -389,7 +389,7 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
             onChange={(event) => setProcedureFilter(event.target.value)}
             disabled={procedureOptions.length === 0}
           >
-            <option value="all">{labels.procedure}: {labels.all}</option>
+            <option value="all">{labels.procedure}</option>
             {procedureOptions.map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -404,7 +404,7 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
           >
             {SHIFT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.value === "all" ? `${labels.shift}: ${labels.all}` : labels[option.labelKey]}
+                {option.value === "all" ? labels.shift : labels[option.labelKey]}
               </option>
             ))}
           </select>
@@ -440,6 +440,14 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
       ) : (
         <div className="rased-qmo-table-scroll">
           <table className="rased-qmo-flat-table">
+            <colgroup>
+              <col className="col-dir" />
+              <col className="col-proc" />
+              <col className="col-shift" />
+              <col className="col-lanes" />
+              <col className="col-emp" />
+              <col className="col-status" />
+            </colgroup>
             <thead>
               <tr>
                 <th scope="col">{labels.direction}</th>
@@ -465,24 +473,18 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
                       <span className="rased-qmo-procedure-name">{procedureLabel(item.row, lang)}</span>
                       {lt ? <span className="rased-qmo-lane-type-token">{lt}</span> : null}
                     </td>
-                    <td>{shiftLabel(item.shiftId, lang)}</td>
+                    <td>{shiftShort(item.shiftId, lang)}</td>
                     <td className="is-number">
                       <strong>{formatNumber(item.cell.recommendedLanes, lang)}</strong>
-                      <small>
-                        {labels.current} {formatNumber(item.cell.currentLanes, lang)}
-                        {item.laneGap && item.laneGap > 0 ? (
-                          <b className="rased-qmo-gap"> · +{formatNumber(item.laneGap, lang)}</b>
-                        ) : null}
-                      </small>
+                      {item.laneGap && item.laneGap > 0 ? (
+                        <span className="rased-qmo-gap-tag">+{formatNumber(item.laneGap, lang)}</span>
+                      ) : null}
                     </td>
                     <td className="is-number">
                       <strong>{formatNumber(item.cell.recommendedEmployees, lang)}</strong>
-                      <small>
-                        {labels.current} {formatNumber(item.cell.currentEmployees, lang)}
-                        {item.empGap && item.empGap > 0 ? (
-                          <b className="rased-qmo-gap"> · +{formatNumber(item.empGap, lang)}</b>
-                        ) : null}
-                      </small>
+                      {item.empGap && item.empGap > 0 ? (
+                        <span className="rased-qmo-gap-tag">+{formatNumber(item.empGap, lang)}</span>
+                      ) : null}
                     </td>
                     <td>
                       <span className={`rased-qmo-status-pill is-${item.status}`}>
