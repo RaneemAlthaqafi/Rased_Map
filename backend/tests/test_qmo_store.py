@@ -180,13 +180,24 @@ def test_qmo_resource_table_reads_out_lanes_by_shift(monkeypatch, tmp_path):
 
     assert table["hasQmoData"] is True
     assert table["portName"] == "Al Batha"
+    assert len(table["rows"]) == 4
     first = table["rows"][0]
     assert first["direction"] == "Arrival"
     assert first["procedure"] == "Passport Registration"
-    assert first["shifts"][0]["recommendedLanes"] == 6
-    assert first["shifts"][0]["recommendedEmployees"] == 14
-    assert first["shifts"][1]["recommendedLanes"] == 5
-    assert first["shifts"][2]["recommendedLanes"] is None
+    assert first["hour"] == 8
+    assert first["shifts"][0]["hour"] == 8
+    assert first["shifts"][0]["recommendedLanes"] == 4
+    assert first["shifts"][0]["recommendedEmployees"] == 9
+
+    second = table["rows"][1]
+    assert second["hour"] == 13
+    assert second["shifts"][0]["recommendedLanes"] == 6
+    assert second["shifts"][0]["recommendedEmployees"] == 14
+
+    third = table["rows"][2]
+    assert third["hour"] == 17
+    assert third["shifts"][1]["recommendedLanes"] == 5
+    assert third["shifts"][1]["recommendedEmployees"] == 12
 
 
 def test_qmo_lanes_upload_endpoint_publishes_csv(monkeypatch, tmp_path):

@@ -325,50 +325,56 @@ def get_resource_table(port_cd: int, date: str) -> dict:
             "rows": [],
         }
 
-    grouped: dict[tuple[str, str, str], dict[str, object]] = {}
-    for row in lane_rows:
+    table_rows: list[dict] = []
+    for index, row in enumerate(lane_rows):
         direction_raw = _pick_text([row], DIRECTION_KEYS) or "—"
         direction_en, direction_ar = _direction_labels(direction_raw)
         procedure = _pick_text([row], STAGE_KEYS) or "—"
         lane_type = _pick_text([row], LANE_TYPE_KEYS)
-        key = (direction_en, procedure, lane_type or "")
-        entry = grouped.setdefault(
-            key,
+        shift_id = _row_shift_id(row)
+        hour = _row_hour(row)
+        shifts = []
+        for shift in SHIFT_DEFS:
+            if shift["shiftId"] != shift_id:
+                shifts.append({**shift, "hour": None})
+                continue
+
+            shifts.append(
+                {
+                    **shift,
+                    "hour": hour,
+                    "currentLanes": _first_int([row], CURRENT_LANES_KEYS),
+                    "recommendedLanes": _first_int([row], NEEDED_LANES_KEYS),
+                    "extraLanes": _first_int([row], EXTRA_LANES_KEYS),
+                    "currentEmployees": _first_int([row], CURRENT_EMPLOYEE_KEYS),
+                    "recommendedEmployees": _first_int([row], NEEDED_EMPLOYEE_KEYS),
+                    "extraEmployees": _first_int([row], EXTRA_EMPLOYEE_KEYS),
+                    "utilizationPct": _round(_row_utilization(row), 1),
+                    "status": _pick_text([row], RISK_KEYS),
+                }
+            )
+        table_rows.append(
             {
+                "rowId": str(index),
+                "hour": hour,
                 "direction": direction_en,
                 "directionAr": direction_ar,
                 "procedure": procedure,
                 "procedureAr": procedure,
                 "laneType": lane_type,
-                "shiftRows": {shift["shiftId"]: [] for shift in SHIFT_DEFS},
-            },
+                "shifts": shifts,
+            }
         )
-        shift_id = _row_shift_id(row)
-        entry["shiftRows"][shift_id].append(row)  # type: ignore[index,union-attr]
 
-    table_rows: list[dict] = []
-    for entry in grouped.values():
-        shift_rows = entry.pop("shiftRows")  # type: ignore[assignment]
-        shifts = []
-        for shift in SHIFT_DEFS:
-            rows = shift_rows.get(shift["shiftId"], [])  # type: ignore[union-attr]
-            peak = _select_peak_row(rows)
-            shifts.append(
-                {
-                    **shift,
-                    "currentLanes": _first_int([peak], CURRENT_LANES_KEYS) if peak else None,
-                    "recommendedLanes": _first_int([peak], NEEDED_LANES_KEYS) if peak else None,
-                    "extraLanes": _first_int([peak], EXTRA_LANES_KEYS) if peak else None,
-                    "currentEmployees": _first_int([peak], CURRENT_EMPLOYEE_KEYS) if peak else None,
-                    "recommendedEmployees": _first_int([peak], NEEDED_EMPLOYEE_KEYS) if peak else None,
-                    "extraEmployees": _first_int([peak], EXTRA_EMPLOYEE_KEYS) if peak else None,
-                    "utilizationPct": _round(_row_utilization(peak), 1) if peak else None,
-                    "status": _pick_text([peak], RISK_KEYS) if peak else None,
-                }
-            )
-        table_rows.append({**entry, "shifts": shifts})
-
-    table_rows.sort(key=lambda item: (_direction_sort(str(item["direction"])), str(item["procedure"])))
+    table_rows.sort(
+        key=lambda item: (
+            _direction_sort(str(item["direction"])),
+            str(item["procedure"]),
+            str(item.get("laneType") or ""),
+            int(item.get("hour") if item.get("hour") is not None else 99),
+            int(item.get("rowId") or 0),
+        )
+    )
     return {
         "portName": _port_name(lane_rows, port_cd),
         "sourceFreshness": freshness,

@@ -244,6 +244,7 @@ export interface QmoResourceShiftCell {
   shiftName: string;
   shiftNameEn: string;
   timeRange: string;
+  hour?: number | null;
   currentLanes?: number | null;
   recommendedLanes?: number | null;
   extraLanes?: number | null;
@@ -255,6 +256,8 @@ export interface QmoResourceShiftCell {
 }
 
 export interface QmoResourceTableRow {
+  rowId?: string | null;
+  hour?: number | null;
   direction: string;
   directionAr: string;
   procedure: string;

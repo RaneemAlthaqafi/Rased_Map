@@ -237,6 +237,7 @@ class QmoResourceShiftCell(BaseModel):
     shiftName: str
     shiftNameEn: str
     timeRange: str
+    hour: int | None = None
     currentLanes: int | None = None
     recommendedLanes: int | None = None
     extraLanes: int | None = None
@@ -248,6 +249,8 @@ class QmoResourceShiftCell(BaseModel):
 
 
 class QmoResourceTableRow(BaseModel):
+    rowId: str | None = None
+    hour: int | None = None
     direction: str
     directionAr: str
     procedure: str

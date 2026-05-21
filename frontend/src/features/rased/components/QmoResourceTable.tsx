@@ -205,6 +205,15 @@ function shiftShort(shiftId: string, lang: Lang): string {
   return shiftId;
 }
 
+function formatHour(hour: number | null | undefined, lang: Lang): string | null {
+  if (hour == null || !Number.isFinite(hour)) return null;
+  const formatted = new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
+    minimumIntegerDigits: 2,
+    useGrouping: false,
+  }).format(hour);
+  return `${formatted}:00`;
+}
+
 function formatNumber(value: number | null | undefined, lang: Lang): string {
   if (value == null || Number.isNaN(value)) return LABELS[lang].dash;
   return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
@@ -220,6 +229,19 @@ function resourceGap(
   if (explicitGap != null && Number.isFinite(explicitGap)) return Math.max(0, Math.round(explicitGap));
   if (current == null || needed == null) return null;
   return Math.max(0, Math.round(needed - current));
+}
+
+function hasCellData(cell: QmoResourceShiftCell): boolean {
+  return (
+    cell.currentLanes != null ||
+    cell.recommendedLanes != null ||
+    cell.extraLanes != null ||
+    cell.currentEmployees != null ||
+    cell.recommendedEmployees != null ||
+    cell.extraEmployees != null ||
+    cell.utilizationPct != null ||
+    Boolean(cell.status)
+  );
 }
 
 function classifyStatus(cell: QmoResourceShiftCell): StatusKind {
@@ -255,10 +277,11 @@ interface FlatRow {
 
 function buildFlatRows(rows: QmoResourceTableRow[]): FlatRow[] {
   const out: FlatRow[] = [];
-  for (const row of rows) {
-    for (const cell of row.shifts) {
+  rows.forEach((row, rowIndex) => {
+    row.shifts.forEach((cell, shiftIndex) => {
+      if (!hasCellData(cell)) return;
       out.push({
-        key: `${row.direction}|${row.procedure}|${row.laneType ?? ""}|${cell.shiftId}`,
+        key: `${row.rowId ?? rowIndex}|${row.direction}|${row.procedure}|${row.laneType ?? ""}|${cell.shiftId}|${cell.hour ?? row.hour ?? ""}|${shiftIndex}`,
         row,
         cell,
         shiftId: cell.shiftId,
@@ -266,8 +289,8 @@ function buildFlatRows(rows: QmoResourceTableRow[]): FlatRow[] {
         laneGap: resourceGap(cell.currentLanes, cell.recommendedLanes, cell.extraLanes),
         empGap: resourceGap(cell.currentEmployees, cell.recommendedEmployees, cell.extraEmployees),
       });
-    }
-  }
+    });
+  });
   return out;
 }
 
@@ -351,7 +374,9 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
       if (procDiff !== 0) return procDiff;
       const procName = procedureLabel(a.row, lang).localeCompare(procedureLabel(b.row, lang));
       if (procName !== 0) return procName;
-      return Number(a.shiftId) - Number(b.shiftId);
+      const shiftDiff = Number(a.shiftId) - Number(b.shiftId);
+      if (shiftDiff !== 0) return shiftDiff;
+      return (a.cell.hour ?? a.row.hour ?? 99) - (b.cell.hour ?? b.row.hour ?? 99);
     });
     return result;
   }, [flatRows, directionFilter, shiftFilter, procedureFilter, laneTypeFilter, lang]);
@@ -492,7 +517,14 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
                     <td>
                       <span className="rased-qmo-procedure-name">{procedureLabel(item.row, lang)}</span>
                     </td>
-                    <td>{shiftShort(item.shiftId, lang)}</td>
+                    <td>
+                      <span>{shiftShort(item.shiftId, lang)}</span>
+                      {formatHour(item.cell.hour ?? item.row.hour, lang) ? (
+                        <small className="rased-qmo-hour">
+                          {formatHour(item.cell.hour ?? item.row.hour, lang)}
+                        </small>
+                      ) : null}
+                    </td>
                     <td className="is-number">
                       <strong>{formatNumber(item.cell.recommendedLanes, lang)}</strong>
                       {item.laneGap && item.laneGap > 0 ? (
