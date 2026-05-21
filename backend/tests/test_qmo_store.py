@@ -169,9 +169,11 @@ def test_qmo_resource_table_reads_out_lanes_by_shift(monkeypatch, tmp_path):
         tmp_path / "out_lanes.csv",
         """
         Port Name,date,shift,hour,Lane Type,Journey Direction,Stage in correct order,ideal_lanes,Number of Lanes,ideal_emp_needed,employees_assigned,available_manpower,utilization_pct,status
-        Al Batha,2026-05-13,1,8,Passenger Vehicles,Arrival,Passport Registration,99,4,99,9,13,72,ok
-        Al Batha,2026-05-13,1,13,Passenger Vehicles,Arrival,Passport Registration,99,6,99,14,13,91,critical
-        Al Batha,2026-05-13,2,17,Passenger Vehicles,Arrival,Passport Registration,99,5,99,12,13,81,warning
+        Al Batha,2026-05-13,1,8,Passenger Vehicles,Arrival,X-ray,99,4,99,9,13,72,ok
+        Al Batha,2026-05-13,1,13,Passenger Vehicles,Arrival,X-ray,99,6,99,14,13,91,critical
+        Al Batha,2026-05-13,2,17,Passenger Vehicles,Arrival,X-ray,99,5,99,12,13,81,warning
+        Al Batha,2026-05-13,1,10,Passenger Vehicles,Arrival,Passport Registration,99,7,99,15,13,91,critical
+        Al Batha,2026-05-13,1,11,Passenger Vehicles,Arrival,Insurance,99,8,99,16,13,91,critical
         Al Batha,2026-05-13,3,23,Trucks,Departure,Vehicle Registration,99,2,99,5,8,51,ok
         """,
     )
@@ -180,24 +182,37 @@ def test_qmo_resource_table_reads_out_lanes_by_shift(monkeypatch, tmp_path):
 
     assert table["hasQmoData"] is True
     assert table["portName"] == "Al Batha"
-    assert len(table["rows"]) == 4
-    first = table["rows"][0]
+    assert len(table["rows"]) == 6
+
+    def find_row(procedure: str, hour: int) -> dict:
+        return next(row for row in table["rows"] if row["procedure"] == procedure and row["hour"] == hour)
+
+    first = find_row("X-ray", 8)
     assert first["direction"] == "Arrival"
-    assert first["procedure"] == "Passport Registration"
     assert first["hour"] == 8
     assert first["shifts"][0]["hour"] == 8
     assert first["shifts"][0]["recommendedLanes"] == 4
     assert first["shifts"][0]["recommendedEmployees"] == 9
 
-    second = table["rows"][1]
+    second = find_row("X-ray", 13)
     assert second["hour"] == 13
     assert second["shifts"][0]["recommendedLanes"] == 6
     assert second["shifts"][0]["recommendedEmployees"] == 14
 
-    third = table["rows"][2]
+    third = find_row("X-ray", 17)
     assert third["hour"] == 17
     assert third["shifts"][1]["recommendedLanes"] == 5
     assert third["shifts"][1]["recommendedEmployees"] == 12
+
+    passport = find_row("Passport Registration", 10)
+    assert passport["shifts"][0]["recommendedLanes"] is None
+    assert passport["shifts"][0]["recommendedEmployees"] is None
+    assert passport["shifts"][0]["status"] == "not_applicable"
+
+    insurance = find_row("Insurance", 11)
+    assert insurance["shifts"][0]["recommendedLanes"] is None
+    assert insurance["shifts"][0]["recommendedEmployees"] is None
+    assert insurance["shifts"][0]["status"] == "not_applicable"
 
 
 def test_qmo_lanes_upload_endpoint_publishes_csv(monkeypatch, tmp_path):
@@ -208,7 +223,7 @@ def test_qmo_lanes_upload_endpoint_publishes_csv(monkeypatch, tmp_path):
     csv_body = (
         "PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,"
         "STAGE_IN_CORRECT_ORDER,Number of Lanes,employees_assigned,UTILIZATION_PCT\n"
-        "31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport Registration,4,9,70\n"
+        "31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,X-ray,4,9,70\n"
     )
 
     response = client.post(
@@ -235,8 +250,8 @@ def test_qmo_assistant_answers_with_selected_port_evidence(monkeypatch, tmp_path
         tmp_path / "out_lanes.csv",
         """
         PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,STAGE_IN_CORRECT_ORDER,CURRENT_LANES,Number of Lanes,CURRENT_EMPLOYEES,employees_assigned,STATUS
-        31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,2,4,8,11,Critical
-        83,Causeway,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,1,8,2,20,Critical
+        31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,X-ray,2,4,8,11,Critical
+        83,Causeway,2026-05-13,8,1,Passenger Vehicles,Arrival,X-ray,1,8,2,20,Critical
         """,
     )
     app = FastAPI()
@@ -267,9 +282,9 @@ def test_qmo_assistant_understands_freeform_resource_questions(monkeypatch, tmp_
         tmp_path / "out_lanes.csv",
         """
         PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,STAGE_IN_CORRECT_ORDER,CURRENT_LANES,Number of Lanes,CURRENT_EMPLOYEES,employees_assigned,STATUS
-        31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,2,5,8,16,Critical
+        31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,X-ray,2,5,8,16,Critical
         31,Al Batha,2026-05-13,16,2,Trucks,Departure,Inspection,3,3,9,10,Warning
-        83,Causeway,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,1,8,2,20,Critical
+        83,Causeway,2026-05-13,8,1,Passenger Vehicles,Arrival,X-ray,1,8,2,20,Critical
         """,
     )
     app = FastAPI()

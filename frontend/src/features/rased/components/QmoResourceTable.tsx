@@ -215,7 +215,7 @@ function formatHour(hour: number | null | undefined, lang: Lang): string | null 
 }
 
 function formatNumber(value: number | null | undefined, lang: Lang): string {
-  if (value == null || Number.isNaN(value)) return LABELS[lang].dash;
+  if (value == null || Number.isNaN(value)) return "-";
   return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
     maximumFractionDigits: 0,
   }).format(value);

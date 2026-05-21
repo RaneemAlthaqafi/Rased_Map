@@ -330,6 +330,7 @@ def get_resource_table(port_cd: int, date: str) -> dict:
         direction_raw = _pick_text([row], DIRECTION_KEYS) or "—"
         direction_en, direction_ar = _direction_labels(direction_raw)
         procedure = _pick_text([row], STAGE_KEYS) or "—"
+        suppress_resources = _is_resource_suppressed_procedure(procedure)
         lane_type = _pick_text([row], LANE_TYPE_KEYS)
         shift_id = _row_shift_id(row)
         hour = _row_hour(row)
@@ -343,14 +344,14 @@ def get_resource_table(port_cd: int, date: str) -> dict:
                 {
                     **shift,
                     "hour": hour,
-                    "currentLanes": _first_int([row], CURRENT_LANES_KEYS),
-                    "recommendedLanes": _first_int([row], NEEDED_LANES_KEYS),
-                    "extraLanes": _first_int([row], EXTRA_LANES_KEYS),
-                    "currentEmployees": _first_int([row], CURRENT_EMPLOYEE_KEYS),
-                    "recommendedEmployees": _first_int([row], NEEDED_EMPLOYEE_KEYS),
-                    "extraEmployees": _first_int([row], EXTRA_EMPLOYEE_KEYS),
-                    "utilizationPct": _round(_row_utilization(row), 1),
-                    "status": _pick_text([row], RISK_KEYS),
+                    "currentLanes": None if suppress_resources else _first_int([row], CURRENT_LANES_KEYS),
+                    "recommendedLanes": None if suppress_resources else _first_int([row], NEEDED_LANES_KEYS),
+                    "extraLanes": None if suppress_resources else _first_int([row], EXTRA_LANES_KEYS),
+                    "currentEmployees": None if suppress_resources else _first_int([row], CURRENT_EMPLOYEE_KEYS),
+                    "recommendedEmployees": None if suppress_resources else _first_int([row], NEEDED_EMPLOYEE_KEYS),
+                    "extraEmployees": None if suppress_resources else _first_int([row], EXTRA_EMPLOYEE_KEYS),
+                    "utilizationPct": None if suppress_resources else _round(_row_utilization(row), 1),
+                    "status": "not_applicable" if suppress_resources else _pick_text([row], RISK_KEYS),
                 }
             )
         table_rows.append(
@@ -835,6 +836,21 @@ def _direction_sort(value: str) -> int:
     if key == "departure":
         return 1
     return 2
+
+
+def _is_resource_suppressed_procedure(value: object) -> bool:
+    key = _normalize_label(value).lower()
+    suppressed_tokens = (
+        "passport",
+        "passports",
+        "jawazat",
+        "جواز",
+        "الجواز",
+        "insurance",
+        "تأمين",
+        "التأمين",
+    )
+    return any(token in key for token in suppressed_tokens)
 
 
 def _filter_rows(
