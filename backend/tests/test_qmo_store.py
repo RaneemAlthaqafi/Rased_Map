@@ -182,34 +182,26 @@ def test_qmo_resource_table_reads_out_lanes_by_shift(monkeypatch, tmp_path):
 
     assert table["hasQmoData"] is True
     assert table["portName"] == "Al Batha"
-    assert len(table["rows"]) == 6
+    assert len(table["rows"]) == 4
 
-    def find_row(procedure: str, hour: int) -> dict:
-        return next(row for row in table["rows"] if row["procedure"] == procedure and row["hour"] == hour)
+    def find_row(procedure: str) -> dict:
+        return next(row for row in table["rows"] if row["procedure"] == procedure)
 
-    first = find_row("X-ray", 8)
-    assert first["direction"] == "Arrival"
-    assert first["hour"] == 8
-    assert first["shifts"][0]["hour"] == 8
-    assert first["shifts"][0]["recommendedLanes"] == 4
-    assert first["shifts"][0]["recommendedEmployees"] == 9
+    xray = find_row("X-ray")
+    assert xray["direction"] == "Arrival"
+    assert xray["hour"] is None
+    assert xray["shifts"][0]["hour"] is None
+    assert xray["shifts"][0]["recommendedLanes"] == 6
+    assert xray["shifts"][0]["recommendedEmployees"] == 14
+    assert xray["shifts"][1]["recommendedLanes"] == 5
+    assert xray["shifts"][1]["recommendedEmployees"] == 12
 
-    second = find_row("X-ray", 13)
-    assert second["hour"] == 13
-    assert second["shifts"][0]["recommendedLanes"] == 6
-    assert second["shifts"][0]["recommendedEmployees"] == 14
-
-    third = find_row("X-ray", 17)
-    assert third["hour"] == 17
-    assert third["shifts"][1]["recommendedLanes"] == 5
-    assert third["shifts"][1]["recommendedEmployees"] == 12
-
-    passport = find_row("Passport Registration", 10)
+    passport = find_row("Passport Registration")
     assert passport["shifts"][0]["recommendedLanes"] is None
     assert passport["shifts"][0]["recommendedEmployees"] is None
     assert passport["shifts"][0]["status"] == "not_applicable"
 
-    insurance = find_row("Insurance", 11)
+    insurance = find_row("Insurance")
     assert insurance["shifts"][0]["recommendedLanes"] is None
     assert insurance["shifts"][0]["recommendedEmployees"] is None
     assert insurance["shifts"][0]["status"] == "not_applicable"

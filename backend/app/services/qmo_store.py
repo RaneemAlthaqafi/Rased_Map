@@ -325,44 +325,61 @@ def get_resource_table(port_cd: int, date: str) -> dict:
             "rows": [],
         }
 
-    table_rows: list[dict] = []
-    for index, row in enumerate(lane_rows):
+    grouped: dict[tuple[str, str, str], dict[str, object]] = {}
+    for row in lane_rows:
         direction_raw = _pick_text([row], DIRECTION_KEYS) or "—"
         direction_en, direction_ar = _direction_labels(direction_raw)
         procedure = _pick_text([row], STAGE_KEYS) or "—"
         suppress_resources = _is_resource_suppressed_procedure(procedure)
         lane_type = _pick_text([row], LANE_TYPE_KEYS)
-        shift_id = _row_shift_id(row)
-        hour = _row_hour(row)
-        shifts = []
-        for shift in SHIFT_DEFS:
-            if shift["shiftId"] != shift_id:
-                shifts.append({**shift, "hour": None})
-                continue
-
-            shifts.append(
-                {
-                    **shift,
-                    "hour": hour,
-                    "currentLanes": None if suppress_resources else _first_int([row], CURRENT_LANES_KEYS),
-                    "recommendedLanes": None if suppress_resources else _first_int([row], NEEDED_LANES_KEYS),
-                    "extraLanes": None if suppress_resources else _first_int([row], EXTRA_LANES_KEYS),
-                    "currentEmployees": None if suppress_resources else _first_int([row], CURRENT_EMPLOYEE_KEYS),
-                    "recommendedEmployees": None if suppress_resources else _first_int([row], NEEDED_EMPLOYEE_KEYS),
-                    "extraEmployees": None if suppress_resources else _first_int([row], EXTRA_EMPLOYEE_KEYS),
-                    "utilizationPct": None if suppress_resources else _round(_row_utilization(row), 1),
-                    "status": "not_applicable" if suppress_resources else _pick_text([row], RISK_KEYS),
-                }
-            )
-        table_rows.append(
+        key = (direction_en, procedure, lane_type or "")
+        entry = grouped.setdefault(
+            key,
             {
-                "rowId": str(index),
-                "hour": hour,
                 "direction": direction_en,
                 "directionAr": direction_ar,
                 "procedure": procedure,
                 "procedureAr": procedure,
                 "laneType": lane_type,
+                "suppressResources": suppress_resources,
+                "shiftRows": {shift["shiftId"]: [] for shift in SHIFT_DEFS},
+            },
+        )
+        shift_id = _row_shift_id(row)
+        entry["shiftRows"][shift_id].append(row)  # type: ignore[index,union-attr]
+
+    table_rows: list[dict] = []
+    for index, entry in enumerate(grouped.values()):
+        shift_rows = entry.pop("shiftRows")  # type: ignore[assignment]
+        suppress_resources = bool(entry.pop("suppressResources", False))
+        shifts = []
+        for shift in SHIFT_DEFS:
+            rows = shift_rows.get(shift["shiftId"], [])  # type: ignore[union-attr]
+            if not rows:
+                shifts.append({**shift, "hour": None})
+                continue
+            status = _max_risk(_pick_text([row], RISK_KEYS) for row in rows)
+            utilization_values = clean_outliers(_row_utilization(row) for row in rows)
+
+            shifts.append(
+                {
+                    **shift,
+                    "hour": None,
+                    "currentLanes": None if suppress_resources else _max_int(rows, CURRENT_LANES_KEYS),
+                    "recommendedLanes": None if suppress_resources else _max_int(rows, NEEDED_LANES_KEYS),
+                    "extraLanes": None if suppress_resources else _max_int(rows, EXTRA_LANES_KEYS),
+                    "currentEmployees": None if suppress_resources else _max_int(rows, CURRENT_EMPLOYEE_KEYS),
+                    "recommendedEmployees": None if suppress_resources else _max_int(rows, NEEDED_EMPLOYEE_KEYS),
+                    "extraEmployees": None if suppress_resources else _max_int(rows, EXTRA_EMPLOYEE_KEYS),
+                    "utilizationPct": None if suppress_resources else _round(max(utilization_values) if utilization_values else None, 1),
+                    "status": "not_applicable" if suppress_resources else status,
+                }
+            )
+        table_rows.append(
+            {
+                "rowId": str(index),
+                "hour": None,
+                **entry,
                 "shifts": shifts,
             }
         )
@@ -372,7 +389,6 @@ def get_resource_table(port_cd: int, date: str) -> dict:
             _direction_sort(str(item["direction"])),
             str(item["procedure"]),
             str(item.get("laneType") or ""),
-            int(item.get("hour") if item.get("hour") is not None else 99),
             int(item.get("rowId") or 0),
         )
     )
@@ -1050,6 +1066,11 @@ def _first_number(
 
 def _first_int(rows: list[dict[str, str]], keys: tuple[str, ...]) -> int | None:
     value = _first_number(rows, keys)
+    return int(round(value)) if value is not None else None
+
+
+def _max_int(rows: list[dict[str, str]], keys: tuple[str, ...]) -> int | None:
+    value = _max_number(rows, keys)
     return int(round(value)) if value is not None else None
 
 
