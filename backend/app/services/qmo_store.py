@@ -107,16 +107,9 @@ CURRENT_LANES_KEYS = (
     "LANES_OPEN",
     "LANE_COUNT",
     "CURRENT_LANE_COUNT",
-    "NUMBER_OF_LANES",
 )
 NEEDED_LANES_KEYS = (
-    "NEEDED_LANES",
-    "IDEAL_LANES",
-    "NEEDED_LANES_TOTAL",
-    "REQUIRED_LANES",
-    "TARGET_LANES",
-    "LANES_NEEDED",
-    "RECOMMENDED_LANES",
+    "NUMBER_OF_LANES",
 )
 EXTRA_LANES_KEYS = (
     "EXTRA_LANES",
@@ -134,19 +127,11 @@ CURRENT_EMPLOYEE_KEYS = (
     "STAFF_COUNT",
     "HEADCOUNT",
     "CURRENT_EMPLOYEE_COUNT",
-    "EMPLOYEES_ASSIGNED",
     "AVAILABLE_MANPOWER",
 )
 NEEDED_EMPLOYEE_KEYS = (
-    "NEEDED_EMPLOYEES",
-    "IDEAL_EMP_NEEDED",
-    "IDEAL_EMPLOYEE_NEEDED",
-    "IDEAL_EMPLOYEES_NEEDED",
-    "REQUIRED_EMPLOYEES",
-    "NEEDED_STAFF",
-    "REQUIRED_STAFF",
-    "TARGET_EMPLOYEES",
-    "STAFF_NEEDED",
+    "EMPLOYEE_ASSIGNED",
+    "EMPLOYEES_ASSIGNED",
 )
 EXTRA_EMPLOYEE_KEYS = (
     "EXTRA_EMPLOYEES",
@@ -751,9 +736,9 @@ def _validate_lanes_rows(rows: list[dict[str, str]]) -> None:
     if not has_stage:
         missing.append("Stage in correct order")
     if not has_lane_signal:
-        missing.append("ideal_lanes or Number of Lanes")
+        missing.append("Number of Lanes")
     if not has_employee_signal:
-        missing.append("ideal_emp_needed or employees_assigned")
+        missing.append("employees_assigned")
     if missing:
         raise ValueError(f"QMO lanes file missing required signals: {', '.join(missing)}.")
 

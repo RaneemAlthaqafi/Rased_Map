@@ -44,9 +44,9 @@ def test_qmo_resource_board_sample_files(monkeypatch, tmp_path):
     _write(
         tmp_path / "out_lanes.csv",
         """
-        PORT_CD,PORT_NAME,DATE,HOUR,LANE_TYPE,DIRECTION,STAGE,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED,UTILIZATION_PCT,WAIT_P90_MIN,PCT_WITH_WAIT
-        31,Al Batha,2026-05-13,9,passenger_car,inbound,Inspection,2,4,10,14,92,35,45
-        31,Al Batha,2026-05-13,9,truck,outbound,Customs,1,1,8,8,58,12,10
+        PORT_CD,PORT_NAME,DATE,HOUR,LANE_TYPE,DIRECTION,STAGE,CURRENT_LANES,IDEAL_LANES,Number of Lanes,CURRENT_EMPLOYEES,employees_assigned,IDEAL_EMP_NEEDED,UTILIZATION_PCT,WAIT_P90_MIN,PCT_WITH_WAIT
+        31,Al Batha,2026-05-13,9,passenger_car,inbound,Inspection,2,99,4,10,14,99,92,35,45
+        31,Al Batha,2026-05-13,9,truck,outbound,Customs,1,99,1,8,8,99,58,12,10
         """,
     )
 
@@ -144,14 +144,14 @@ def test_qmo_uploaded_lanes_take_priority_over_mounted_exports(monkeypatch, tmp_
     _write(
         mounted_dir / "out_lanes.csv",
         """
-        PORT_CODE,PORT_NAME,DATE,HOUR,STAGE,UTILIZATION_PCT,IDEAL_LANES,IDEAL_EMP_NEEDED
+        PORT_CODE,PORT_NAME,DATE,HOUR,STAGE,UTILIZATION_PCT,Number of Lanes,employees_assigned
         31,Al Batha,2026-05-13,7,Mounted Plan,50,2,4
         """,
     )
     _write(
         upload_dir / "out_lanes.csv",
         """
-        PORT_CODE,PORT_NAME,DATE,HOUR,STAGE,UTILIZATION_PCT,IDEAL_LANES,IDEAL_EMP_NEEDED
+        PORT_CODE,PORT_NAME,DATE,HOUR,STAGE,UTILIZATION_PCT,Number of Lanes,employees_assigned
         31,Al Batha,2026-05-13,7,Uploaded Plan,91,6,14
         """,
     )
@@ -168,11 +168,11 @@ def test_qmo_resource_table_reads_out_lanes_by_shift(monkeypatch, tmp_path):
     _write(
         tmp_path / "out_lanes.csv",
         """
-        Port Name,date,shift,hour,Lane Type,Journey Direction,Stage in correct order,ideal_lanes,ideal_emp_needed,employees_assigned,available_manpower,utilization_pct,status
-        Al Batha,2026-05-13,1,8,Passenger Vehicles,Arrival,Passport Registration,4,11,9,13,72,ok
-        Al Batha,2026-05-13,1,13,Passenger Vehicles,Arrival,Passport Registration,6,14,10,13,91,critical
-        Al Batha,2026-05-13,2,17,Passenger Vehicles,Arrival,Passport Registration,5,12,10,13,81,warning
-        Al Batha,2026-05-13,3,23,Trucks,Departure,Vehicle Registration,2,5,5,8,51,ok
+        Port Name,date,shift,hour,Lane Type,Journey Direction,Stage in correct order,ideal_lanes,Number of Lanes,ideal_emp_needed,employees_assigned,available_manpower,utilization_pct,status
+        Al Batha,2026-05-13,1,8,Passenger Vehicles,Arrival,Passport Registration,99,4,99,9,13,72,ok
+        Al Batha,2026-05-13,1,13,Passenger Vehicles,Arrival,Passport Registration,99,6,99,14,13,91,critical
+        Al Batha,2026-05-13,2,17,Passenger Vehicles,Arrival,Passport Registration,99,5,99,12,13,81,warning
+        Al Batha,2026-05-13,3,23,Trucks,Departure,Vehicle Registration,99,2,99,5,8,51,ok
         """,
     )
 
@@ -196,7 +196,7 @@ def test_qmo_lanes_upload_endpoint_publishes_csv(monkeypatch, tmp_path):
     client = TestClient(app)
     csv_body = (
         "PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,"
-        "STAGE_IN_CORRECT_ORDER,IDEAL_LANES,IDEAL_EMP_NEEDED,UTILIZATION_PCT\n"
+        "STAGE_IN_CORRECT_ORDER,Number of Lanes,employees_assigned,UTILIZATION_PCT\n"
         "31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport Registration,4,9,70\n"
     )
 
@@ -223,7 +223,7 @@ def test_qmo_assistant_answers_with_selected_port_evidence(monkeypatch, tmp_path
     _write(
         tmp_path / "out_lanes.csv",
         """
-        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,STAGE_IN_CORRECT_ORDER,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED,STATUS
+        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,STAGE_IN_CORRECT_ORDER,CURRENT_LANES,Number of Lanes,CURRENT_EMPLOYEES,employees_assigned,STATUS
         31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,2,4,8,11,Critical
         83,Causeway,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,1,8,2,20,Critical
         """,
@@ -255,7 +255,7 @@ def test_qmo_assistant_understands_freeform_resource_questions(monkeypatch, tmp_
     _write(
         tmp_path / "out_lanes.csv",
         """
-        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,STAGE_IN_CORRECT_ORDER,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED,STATUS
+        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,LANE_TYPE,JOURNEY_DIRECTION,STAGE_IN_CORRECT_ORDER,CURRENT_LANES,Number of Lanes,CURRENT_EMPLOYEES,employees_assigned,STATUS
         31,Al Batha,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,2,5,8,16,Critical
         31,Al Batha,2026-05-13,16,2,Trucks,Departure,Inspection,3,3,9,10,Warning
         83,Causeway,2026-05-13,8,1,Passenger Vehicles,Arrival,Passport,1,8,2,20,Critical
@@ -319,7 +319,7 @@ def test_qmo_assistant_rejects_other_port_mentions(monkeypatch, tmp_path):
     _write(
         tmp_path / "out_lanes.csv",
         """
-        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,STAGE,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED
+        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,STAGE,CURRENT_LANES,Number of Lanes,CURRENT_EMPLOYEES,employees_assigned
         31,Al Batha,2026-05-13,8,1,Passport,2,4,8,11
         83,King Fahd Causeway,2026-05-13,8,1,Passport,1,8,2,20
         """,
@@ -349,7 +349,7 @@ def test_qmo_assistant_refuses_out_of_scope_and_requires_port(monkeypatch, tmp_p
     _write(
         tmp_path / "out_lanes.csv",
         """
-        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,STAGE,CURRENT_LANES,IDEAL_LANES,EMPLOYEES_ASSIGNED,IDEAL_EMP_NEEDED
+        PORT_CD,PORT_NAME,DATE,HOUR,SHIFT,STAGE,CURRENT_LANES,Number of Lanes,CURRENT_EMPLOYEES,employees_assigned
         31,Al Batha,2026-05-13,8,1,Passport,2,4,8,11
         """,
     )
