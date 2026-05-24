@@ -103,6 +103,8 @@ jobs:
               echo "${IMAGE_NAMESPACE}/rased-backend:main"
               echo "${IMAGE_NAMESPACE}/rased-backend:production"
               echo "${IMAGE_NAMESPACE}/rased-backend:latest"
+            elif [[ "$GITHUB_REF_NAME" == "feature/rased-production-deployment" ]]; then
+              echo "${IMAGE_NAMESPACE}/rased-backend:production"
             fi
             echo "EOF"
             echo "edge_tags<<EOF"
@@ -112,6 +114,18 @@ jobs:
               echo "${IMAGE_NAMESPACE}/rased-edge:main"
               echo "${IMAGE_NAMESPACE}/rased-edge:production"
               echo "${IMAGE_NAMESPACE}/rased-edge:latest"
+            elif [[ "$GITHUB_REF_NAME" == "feature/rased-production-deployment" ]]; then
+              echo "${IMAGE_NAMESPACE}/rased-edge:production"
+            fi
+            echo "EOF"
+            echo "production_frontend_tags<<EOF"
+            echo "${IMAGE_NAMESPACE}/rased-frontend:sha-$short_sha"
+            if [[ "$GITHUB_REF_NAME" == "main" ]]; then
+              echo "${IMAGE_NAMESPACE}/rased-frontend:main"
+              echo "${IMAGE_NAMESPACE}/rased-frontend:production"
+              echo "${IMAGE_NAMESPACE}/rased-frontend:latest"
+            elif [[ "$GITHUB_REF_NAME" == "feature/rased-production-deployment" ]]; then
+              echo "${IMAGE_NAMESPACE}/rased-frontend:production"
             fi
             echo "EOF"
             echo "ingestor_tags<<EOF"
@@ -158,17 +172,13 @@ jobs:
           cache-to: type=gha,mode=max,scope=rased-backend
 
       - name: Build and push production frontend
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/rased-production-deployment'
         uses: docker/build-push-action@v7
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
           push: true
-          tags: |
-            ${{ env.IMAGE_NAMESPACE }}/rased-frontend:${{ steps.meta.outputs.image_tag }}
-            ${{ env.IMAGE_NAMESPACE }}/rased-frontend:main
-            ${{ env.IMAGE_NAMESPACE }}/rased-frontend:production
-            ${{ env.IMAGE_NAMESPACE }}/rased-frontend:latest
+          tags: ${{ steps.meta.outputs.production_frontend_tags }}
           build-args: |
             GIT_SHA=${{ github.sha }}
             BUILD_DATE=${{ steps.meta.outputs.build_date }}
