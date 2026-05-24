@@ -19,6 +19,7 @@ interface Props {
   /** The exact chart filter active when the day was opened. */
   activeGroup?: 1 | 2 | 3 | 4 | null;
   lang: "ar" | "en";
+  onOpenResourceDetails?: (date: string) => void;
   onClose: () => void;
 }
 
@@ -40,7 +41,16 @@ const GROUP_META: Record<TrafficGroup, { ar: string; en: string; accent: string;
  * and shows that day's complete picture: per-group predicted/actual/CI plus a
  * 24-hour breakdown for each group.
  */
-export function DayDetailsPanel({ port, date, forecastRows, kind = "all", activeGroup = null, lang, onClose }: Props) {
+export function DayDetailsPanel({
+  port,
+  date,
+  forecastRows,
+  kind = "all",
+  activeGroup = null,
+  lang,
+  onOpenResourceDetails,
+  onClose,
+}: Props) {
   const isAr = lang === "ar";
   const portCdNum = parseInt(port.portCd, 10);
 
@@ -165,6 +175,32 @@ export function DayDetailsPanel({ port, date, forecastRows, kind = "all", active
         </section>
 
       </div>
+
+      {onOpenResourceDetails ? (
+        <nav
+          className="rased-day-panel-nav"
+          aria-label={isAr ? "تنقل تفاصيل اليوم" : "Day details navigation"}
+        >
+          <button
+            type="button"
+            className="rased-day-panel-nav-action"
+            onClick={() => onOpenResourceDetails(date)}
+          >
+            <span className="rased-day-panel-nav-icon" aria-hidden>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 7h16" />
+                <path d="M4 12h16" />
+                <path d="M4 17h16" />
+                <path d="M8 5v14" />
+                <path d="M16 5v14" />
+              </svg>
+            </span>
+            <span>
+              {isAr ? "تفاصيل الموارد" : "Resource details"}
+            </span>
+          </button>
+        </nav>
+      ) : null}
     </aside>
   );
 }

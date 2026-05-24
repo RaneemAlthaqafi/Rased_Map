@@ -971,6 +971,50 @@
   padding: 14px 18px 18px;
   display: flex; flex-direction: column; gap: 14px;
 }
+.rased-day-panel-nav {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  padding: 10px 18px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(4, 37, 42, 0.1), rgba(4, 37, 42, 0.45));
+}
+.rased-day-panel-nav-action {
+  width: 100%;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid rgba(79, 187, 189, 0.32);
+  border-radius: 12px;
+  color: #f4f7fd;
+  background: rgba(79, 187, 189, 0.12);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.rased-day-panel-nav-action:hover {
+  transform: translateY(-1px);
+  border-color: rgba(79, 187, 189, 0.58);
+  background: rgba(79, 187, 189, 0.18);
+}
+.rased-day-panel-nav-action:focus-visible {
+  outline: 2px solid #4fbbbd;
+  outline-offset: 2px;
+}
+.rased-day-panel-nav-icon {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: #4fbbbd;
+  background: rgba(79, 187, 189, 0.12);
+}
 
 /* Day-details framed sections */
 .rased-day-section {
@@ -1303,6 +1347,19 @@
 .rased-shell-light .rased-day-panel-head { border-bottom-color: rgba(10, 18, 36, 0.08); }
 .rased-shell-light .rased-day-panel-close {
   background: rgba(10, 18, 36, 0.06); border-color: rgba(10, 18, 36, 0.12); color: #04252a;
+}
+.rased-shell-light .rased-day-panel-nav {
+  border-top-color: rgba(10, 18, 36, 0.08);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(240, 246, 252, 0.72));
+}
+.rased-shell-light .rased-day-panel-nav-action {
+  color: #0d1b2a;
+  background: rgba(9, 150, 212, 0.08);
+  border-color: rgba(9, 150, 212, 0.22);
+}
+.rased-shell-light .rased-day-panel-nav-action:hover {
+  background: rgba(9, 150, 212, 0.12);
+  border-color: rgba(9, 150, 212, 0.36);
 }
 .rased-shell-light .rased-day-summary-card,
 .rased-shell-light .rased-day-group {

@@ -156,9 +156,10 @@ function RasedPageContent() {
       ? operationalState
       : null;
   const activeDayDetailGroup =
-    dayDetailKind === "passenger" ? passengerDirection :
-    dayDetailKind === "cargo" ? cargoDirection :
-    dayDetailGroup;
+    dayDetailGroup ??
+    (dayDetailKind === "passenger" ? passengerDirection :
+     dayDetailKind === "cargo" ? cargoDirection :
+     null);
 
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
@@ -302,6 +303,13 @@ function RasedPageContent() {
             kind={dayDetailKind}
             activeGroup={activeDayDetailGroup}
             lang={lang}
+            onOpenResourceDetails={(dateForResources) => {
+              setSelectedDate(dateForResources);
+              setDayDetailDate(null);
+              setDayDetailGroup(null);
+              setQmoAssistantOpen(false);
+              setResourceDetailOpen(true);
+            }}
             onClose={() => { setDayDetailDate(null); setDayDetailGroup(null); }}
           />
         )}
