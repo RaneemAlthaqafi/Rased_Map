@@ -9,6 +9,33 @@ from pathlib import Path
 DATA_DIR = Path(os.getenv("RASED_DATA_DIR", str(Path(__file__).resolve().parent.parent / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+# QMO resource-board exports are mounted separately from user uploads.
+# Do not create this directory on startup: missing mounts should degrade to
+# empty QMO responses instead of failing the app boot.
+QMO_DATA_DIR = Path(os.getenv("RASED_QMO_DATA_DIR", "/app/qmo-data"))
+
+# Admin-uploaded QMO data lives with the normal persistent app data so it
+# survives staging container recreates the same way traffic/actual/event uploads
+# do. The mounted QMO directory above remains a read fallback for shared exports.
+QMO_UPLOAD_DIR = Path(os.getenv("RASED_QMO_UPLOAD_DIR", str(DATA_DIR / "qmo-data")))
+
+# QMO CSVs bundled with the backend image (backend/qmo-seed). Read as the last
+# fallback so the resource table works out of the box from the shipped files,
+# while any admin upload or mounted export still takes precedence.
+QMO_SEED_DIR = Path(os.getenv("RASED_QMO_SEED_DIR", str(Path(__file__).resolve().parent.parent / "qmo-seed")))
+
+# QMO assistant runtime. The first implementation answers numeric questions
+# through local deterministic tools only; these settings reserve the on-prem
+# OpenAI-compatible vLLM/Ollama endpoint for later wording/RAG expansion.
+QMO_ASSISTANT_ENABLED = os.getenv("QMO_ASSISTANT_ENABLED", "true").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+QMO_LLM_BASE_URL = os.getenv("QMO_LLM_BASE_URL", "http://<on-prem-llm-host>:8000/v1")
+QMO_LLM_MODEL = os.getenv("QMO_LLM_MODEL", "qwen3-32b")
+
 # Where the latest uploaded Excel is stored (overwritten on each upload).
 EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"
 

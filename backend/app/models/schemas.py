@@ -4,7 +4,7 @@ Aligned with the Excel structure the forecasting team provides.
 """
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class PortMeta(BaseModel):
@@ -56,6 +56,10 @@ class PortSummary(BaseModel):
     total_volume: float
     avg_daily_volume: float
     max_daily_volume: float
+    normal_daily_volume: float | None = None
+    capacity_daily_volume: float | None = None
+    capacity_utilization_pct: float | None = None
+    capacity_baseline_type: str | None = None
     days_count: int
     date_min: str
     date_max: str
@@ -149,3 +153,175 @@ class EventsUploadResult(BaseModel):
     rows_parsed: int
     countries_found: list[str]
     date_range: str
+
+
+class QmoLanesUploadResult(BaseModel):
+    status: str
+    rows_parsed: int
+    ports_found: int
+    date_range: str
+    source_file: str = "out_lanes.csv"
+
+
+class QmoShiftSummary(BaseModel):
+    shiftId: str
+    shiftName: str
+    shiftNameEn: str
+    startTime: str | None = None
+    endTime: str | None = None
+    totalEmployees: int | None = None
+    activeLanes: int | None = None
+    checkpointAllocation: int | None = None
+    xrayAllocation: int | None = None
+    utilizationPercent: float | None = None
+    operationalLoad: float | None = None
+    statusColor: str = "green"
+
+
+class QmoStagePipelineItem(BaseModel):
+    stageName: str
+    bottleneckType: str | None = None
+    currentLanes: int | None = None
+    neededLanes: int | None = None
+    extraLanes: int | None = None
+    currentEmployees: int | None = None
+    neededEmployees: int | None = None
+    extraEmployees: int | None = None
+    utilizationPct: float | None = None
+    waitP90Min: float | None = None
+    pctWithWait: float | None = None
+
+
+class QmoRecommendation(BaseModel):
+    title: str
+    action: str | None = None
+    priority: str | None = None
+    riskLevel: str = "low"
+    stage: str | None = None
+    laneType: str | None = None
+    direction: str | None = None
+    shift: str | None = None
+    reason: str | None = None
+    impact: str | None = None
+    extraLanes: int | None = None
+    extraEmployees: int | None = None
+
+
+class QmoResourceBoardResponse(BaseModel):
+    portName: str
+    sourceFreshness: dict[str, str | None]
+    hasQmoData: bool
+    readinessScore: float | None = None
+    riskLevel: str = "unknown"
+    peakHour: int | None = None
+    peakLaneType: str | None = None
+    peakDirection: str | None = None
+    bottleneckStage: str | None = None
+    bottleneckType: str | None = None
+    currentLanes: int | None = None
+    neededLanes: int | None = None
+    extraLanes: int | None = None
+    currentEmployees: int | None = None
+    neededEmployees: int | None = None
+    extraEmployees: int | None = None
+    utilizationPct: float | None = None
+    waitP90Min: float | None = None
+    pctWithWait: float | None = None
+    shiftSummary: list[QmoShiftSummary] = Field(default_factory=list)
+    stagePipeline: list[QmoStagePipelineItem] = Field(default_factory=list)
+    topRecommendations: list[QmoRecommendation] = Field(default_factory=list)
+
+
+class QmoResourceShiftCell(BaseModel):
+    shiftId: str
+    shiftName: str
+    shiftNameEn: str
+    timeRange: str
+    hour: int | None = None
+    currentLanes: int | None = None
+    recommendedLanes: int | None = None
+    extraLanes: int | None = None
+    currentEmployees: int | None = None
+    recommendedEmployees: int | None = None
+    extraEmployees: int | None = None
+    utilizationPct: float | None = None
+    status: str | None = None
+
+
+class QmoResourceTableRow(BaseModel):
+    rowId: str | None = None
+    hour: int | None = None
+    direction: str
+    directionAr: str
+    procedure: str
+    procedureAr: str
+    laneType: str | None = None
+    shifts: list[QmoResourceShiftCell] = Field(default_factory=list)
+
+
+class QmoResourceTableResponse(BaseModel):
+    portName: str
+    sourceFreshness: dict[str, str | None]
+    hasQmoData: bool
+    date: str
+    rows: list[QmoResourceTableRow] = Field(default_factory=list)
+
+
+class QmoAssistantRequest(BaseModel):
+    selected_port_code: int = Field(..., ge=1)
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    message: str = Field(..., min_length=1, max_length=1000)
+    language: str | None = Field(default=None, pattern=r"^(ar|en)$")
+
+
+class QmoAssistantEvidenceRow(BaseModel):
+    portName: str
+    portCode: int
+    date: str
+    direction: str | None = None
+    procedure: str | None = None
+    laneType: str | None = None
+    shift: str | None = None
+    currentLanes: int | None = None
+    recommendedLanes: int | None = None
+    extraLanesNeeded: int | None = None
+    currentEmployees: int | None = None
+    recommendedEmployees: int | None = None
+    extraEmployeesNeeded: int | None = None
+    status: str | None = None
+    attentionFlag: str | None = None
+
+
+class QmoAssistantResponse(BaseModel):
+    assistantName: str = "مُعين"
+    subtitle: str = "مساعد راصد الذكي لتوزيع الموارد"
+    language: str = "ar"
+    portName: str | None = None
+    portCode: int | None = None
+    date: str | None = None
+    answer: str
+    recommendation: str | None = None
+    usedNumbers: bool = False
+    evidence: list[QmoAssistantEvidenceRow] = Field(default_factory=list)
+    refused: bool = False
+    unavailable: bool = False
+    source: str = "qmo_resource_tools"
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class AuthUserResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    role: str
+    last_login_ip: str = ""
+    last_login_at: str | None = None
+
+
+class LoginResponse(BaseModel):
+    token: str
+    user: AuthUserResponse

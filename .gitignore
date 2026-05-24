@@ -56,3 +56,6 @@ Rased_Tasks.xlsx
 # --- Deployment runtime state ---
 deploy/.active-slot
 deploy/.last-good-tag
+deploy/.env
+deploy/.env.*
+!deploy/.env*.example

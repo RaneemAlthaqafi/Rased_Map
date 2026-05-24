@@ -9,6 +9,9 @@ from pathlib import Path
 class Settings:
     api_base: str = os.getenv("RASED_API_BASE", "http://backend:8000").rstrip("/")
     timezone: str = os.getenv("RASED_TIMEZONE", "Asia/Riyadh")
+    auth_token: str = os.getenv("RASED_AUTH_TOKEN", "").strip()
+    admin_email: str = os.getenv("RASED_ADMIN_EMAIL", "").strip()
+    admin_password: str = os.getenv("RASED_ADMIN_PASSWORD", "").strip()
     incoming_dir: Path = Path(os.getenv("RASED_INCOMING_DIR", "/app/incoming"))
     processing_dir: Path = Path(os.getenv("RASED_PROCESSING_DIR", "/app/processing"))
     archive_dir: Path = Path(os.getenv("RASED_ARCHIVE_DIR", "/app/archive"))

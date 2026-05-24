@@ -11,11 +11,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api.router import router
 from .config import ACTUALS_PATH, ALIGNED_PATH, CORS_ORIGINS, EVENTS_PATH, EXCEL_PATH
-from .services import data_store
+from .services import auth_store, data_store
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        auth_store.init_auth_store()
+        print("[rased] Auth store ready")
+    except Exception as e:
+        print(f"[rased] Could not initialize auth store: {e}")
+        raise
+
     # Load the most recent predictions file (.xlsx or .csv).
     pred_candidates = [EXCEL_PATH, EXCEL_PATH.with_suffix(".csv")]
     pred_existing = [p for p in pred_candidates if p.exists()]
@@ -91,8 +98,36 @@ app.add_middleware(
 import os
 import time
 from fastapi import Request
+from fastapi.responses import JSONResponse
 
 _VERBOSE = os.getenv("RASED_VERBOSE", "1") == "1"
+
+_PUBLIC_API_PATHS = {
+    "/api/health",
+    "/api/auth/login",
+}
+
+
+@app.middleware("http")
+async def auth_guard(request: Request, call_next):
+    """Protect Rased API endpoints with the Baseer-style bearer token flow."""
+    path = request.url.path.rstrip("/") or "/"
+    if (
+        request.method != "OPTIONS"
+        and path.startswith("/api/")
+        and path not in _PUBLIC_API_PATHS
+    ):
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Missing or invalid Authorization header"},
+            )
+        try:
+            request.state.current_user = auth_store.verify_token(auth_header[7:].strip())
+        except auth_store.AuthError as exc:
+            return JSONResponse(status_code=401, content={"detail": str(exc)})
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -105,7 +140,7 @@ async def request_logger(request: Request, call_next):
     dur_ms = (time.perf_counter() - start) * 1000
     print(
         f"[req] {request.method} {request.url.path}"
-        f"{('?' + qs) if qs else ''} → {response.status_code} ({dur_ms:.1f} ms)",
+        f"{('?' + qs) if qs else ''} -> {response.status_code} ({dur_ms:.1f} ms)",
         flush=True,
     )
     return response

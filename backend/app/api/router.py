@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 
 from ..services.excel_parser import detect_schema
 
@@ -23,11 +23,18 @@ from ..models.schemas import (
     ForecastPoint,
     HeatmapPoint,
     HourlyForecastPoint,
+    LoginRequest,
+    LoginResponse,
     PortMeta,
     PortSummary,
+    QmoAssistantRequest,
+    QmoAssistantResponse,
+    QmoResourceBoardResponse,
+    QmoLanesUploadResult,
+    QmoResourceTableResponse,
     UploadResult,
 )
-from ..services import data_store
+from ..services import auth_store, data_store, qmo_assistant, qmo_store
 
 router = APIRouter(prefix="/api", tags=["rased"])
 
@@ -100,6 +107,7 @@ async def _validated_upload_replace(
 
 @router.get("/health")
 def health():
+    qmo_status = qmo_store.qmo_lanes_status()
     return {
         "status": "ok",
         "app": "rased-backend",
@@ -115,7 +123,34 @@ def health():
         "aligned_rows": data_store.get_aligned_row_count(),
         "events_loaded": data_store.has_events(),
         "events_rows": data_store.get_events_row_count(),
+        "qmo_lanes_loaded": qmo_status["loaded"],
+        "qmo_lanes_rows": qmo_status["rows"],
+        "qmo_lanes_ports": qmo_status["ports_found"],
+        "qmo_lanes_date_range": qmo_status["date_range"],
+        "qmo_lanes_source": qmo_status["storage_path"],
     }
+
+
+# ─── Auth ────────────────────────────────────────────────────────────────
+
+@router.post("/auth/login", response_model=LoginResponse)
+def login(payload: LoginRequest, request: Request):
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    login_ip = forwarded_for.split(",", 1)[0].strip() or (request.client.host if request.client else "")
+    try:
+        token, user = auth_store.authenticate(payload.email, payload.password, login_ip=login_ip)
+    except auth_store.AuthError as exc:
+        status = 400 if "required" in str(exc) else 401
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    return {"token": token, "user": user.to_api()}
+
+
+@router.get("/auth/me")
+def current_user(request: Request):
+    user = getattr(request.state, "current_user", None)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user.to_api()
 
 
 # ─── Upload ────────────────────────────────────────────────────────────────────
@@ -321,6 +356,45 @@ async def upload_events(file: UploadFile = File(...)):
     )
 
 
+# ─── QMO lanes upload (out_lanes.csv) ────────────────────────────────────────
+
+@router.post("/upload/qmo-lanes", response_model=QmoLanesUploadResult)
+async def upload_qmo_lanes(file: UploadFile = File(...)):
+    """Upload the QMO out_lanes export used by the Resource Status table."""
+    filename = file.filename or ""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".csv", ".xlsx", ".xls"}:
+        raise HTTPException(status_code=400, detail="Please upload a QMO .csv, .xlsx, or .xls file.")
+
+    data_dir = qmo_store.qmo_upload_dir()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".qmo-lanes-upload-",
+        suffix=suffix,
+        dir=data_dir,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with open(fd, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        status = qmo_store.publish_lanes_upload(tmp_path)
+        return QmoLanesUploadResult(
+            status="ok",
+            rows_parsed=int(status["rows"]),
+            ports_found=int(status["ports_found"]),
+            date_range=str(status["date_range"]),
+            source_file=str(status["source_file"]),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"QMO upload rejected: {exc}") from exc
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 # ─── Events query — what's happening for a port on a date / range ─────────────
 
 @router.get("/events", response_model=list[EventInfo])
@@ -337,6 +411,37 @@ def events(
     """
     return data_store.get_events_for_port(
         port_cd=port_cd, date=date, date_from=date_from, date_to=date_to
+    )
+
+
+# QMO resource-board intelligence.
+
+@router.get("/qmo/resource-board", response_model=QmoResourceBoardResponse)
+def qmo_resource_board(
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """QMO resource-board intelligence for a single port and date."""
+    return qmo_store.get_resource_board(port_cd=port_cd, date=date)
+
+
+@router.get("/qmo/resource-table", response_model=QmoResourceTableResponse)
+def qmo_resource_table(
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """QMO resource-status table for a single port/date, based on out_lanes.csv."""
+    return qmo_store.get_resource_table(port_cd=port_cd, date=date)
+
+
+@router.post("/qmo/assistant", response_model=QmoAssistantResponse)
+def qmo_resource_assistant(payload: QmoAssistantRequest):
+    """Read-only, selected-port-scoped QMO resource assistant."""
+    return qmo_assistant.answer_question(
+        selected_port_code=payload.selected_port_code,
+        date=payload.date,
+        message=payload.message,
+        language=payload.language,
     )
 
 

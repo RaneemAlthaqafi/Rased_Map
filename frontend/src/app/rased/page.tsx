@@ -6,8 +6,12 @@ import { NationwideKpiBar } from "@/features/rased/components/NationwideKpiBar";
 import { RasedMap } from "@/features/rased/components/RasedMap";
 import { OperationalPanel } from "@/features/rased/components/OperationalPanel";
 import { DayDetailsPanel } from "@/features/rased/components/DayDetailsPanel";
+import { QmoResourceDetailsPanel } from "@/features/rased/components/QmoResourceDetailsPanel";
+import { QmoAssistantPanel } from "@/features/rased/components/QmoAssistantLauncher";
 import { TimeframeStrip } from "@/features/rased/components/TimeframeStrip";
+import { RasedOnboarding } from "@/features/rased/components/RasedOnboarding";
 import { useRealData } from "@/features/rased/api/useRealData";
+import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
 import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
 import { useI18n } from "@/lib/i18n/context";
 import type {
@@ -22,7 +26,41 @@ function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+type RasedUiDensity = "standard" | "wide" | "executive";
+
+function getRasedUiDensity(): RasedUiDensity {
+  if (typeof window === "undefined") return "standard";
+  const width = window.innerWidth;
+  // Browser chrome reduces innerHeight on real Edge/Windows devices. Use the
+  // physical screen height as a floor so a 2560x1440 monitor keeps the approved
+  // enlarged baseline even when the tab bar is visible.
+  const screenHeight = window.screen?.height ?? 0;
+  const height = Math.max(window.innerHeight, screenHeight);
+  const area = width * height;
+
+  // 2560x1440 is the approved enlarged baseline. Wider screens with the same
+  // height keep that baseline instead of switching into a layout that squeezes
+  // the map. True executive density is reserved for taller 4K-style canvases.
+  if (height >= 1600 && (width >= 3300 || area >= 5_200_000)) {
+    return "executive";
+  }
+
+  if (height >= 1400 && (width >= 2560 || area >= 3_600_000)) {
+    return "wide";
+  }
+
+  return "standard";
+}
+
 export default function RasedPage() {
+  return (
+    <RasedAuthGate>
+      <RasedPageContent />
+    </RasedAuthGate>
+  );
+}
+
+function RasedPageContent() {
   const { ports, snapshots, buildState } = useRealData();
   const { lang } = useI18n();
 
@@ -33,19 +71,40 @@ export default function RasedPage() {
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [congestionFilter, setCongestionFilter] = useState<CongestionFilter>("all");
   const [panelSegment, setPanelSegment] = useState<PanelSegment>("general");
+  const [passengerDirection, setPassengerDirection] = useState<1 | 2>(1);
+  const [cargoDirection, setCargoDirection] = useState<3 | 4>(3);
   const [resetToken, setResetToken] = useState(0);
   const [shellTheme, setShellTheme] = useState<"dark" | "light">("dark");
+  const [uiDensity, setUiDensity] = useState<RasedUiDensity>("standard");
 
   // Day-details side panel — opens on chart click in General tab. The `kind`
   // remembers which chart was clicked so the panel only shows that family
   // (passenger groups 1+2 or cargo groups 3+4), not all four.
   type DayDetailKind = "passenger" | "cargo" | "all";
+  type DayDetailGroup = 1 | 2 | 3 | 4;
   const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
   const [dayDetailKind, setDayDetailKind] = useState<DayDetailKind>("all");
+  const [dayDetailGroup, setDayDetailGroup] = useState<DayDetailGroup | null>(null);
+  const [resourceDetailOpen, setResourceDetailOpen] = useState(false);
+  const [qmoAssistantOpen, setQmoAssistantOpen] = useState(false);
   const [forecastRowsForPort, setForecastRowsForPort] = useState<ForecastPoint[]>([]);
 
   useEffect(() => {
     setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    const updateDensity = () => {
+      setUiDensity(getRasedUiDensity());
+    };
+
+    updateDensity();
+    window.addEventListener("resize", updateDensity);
+    window.visualViewport?.addEventListener("resize", updateDensity);
+    return () => {
+      window.removeEventListener("resize", updateDensity);
+      window.visualViewport?.removeEventListener("resize", updateDensity);
+    };
   }, []);
 
   // Mirror the OperationalPanel's forecast fetch so the day-details panel can
@@ -96,6 +155,11 @@ export default function RasedPage() {
     selectedPort && operationalState?.portCd === selectedPort.portCd
       ? operationalState
       : null;
+  const activeDayDetailGroup =
+    dayDetailGroup ??
+    (dayDetailKind === "passenger" ? passengerDirection :
+     dayDetailKind === "cargo" ? cargoDirection :
+     null);
 
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
@@ -104,12 +168,36 @@ export default function RasedPage() {
       setPanelSegment("general");
     } else {
       setDayDetailDate(null);
+      setResourceDetailOpen(false);
+      setQmoAssistantOpen(false);
     }
   }, []);
+
+  const handlePassengerDirectionChange = useCallback((direction: 1 | 2) => {
+    setPassengerDirection(direction);
+    if (dayDetailDate) {
+      setResourceDetailOpen(false);
+      setQmoAssistantOpen(false);
+      setDayDetailKind("passenger");
+      setDayDetailGroup(direction);
+    }
+  }, [dayDetailDate]);
+
+  const handleCargoDirectionChange = useCallback((direction: 3 | 4) => {
+    setCargoDirection(direction);
+    if (dayDetailDate) {
+      setResourceDetailOpen(false);
+      setQmoAssistantOpen(false);
+      setDayDetailKind("cargo");
+      setDayDetailGroup(direction);
+    }
+  }, [dayDetailDate]);
 
   // Close day panel when port deselected, segment changes, or port changes.
   useEffect(() => {
     setDayDetailDate(null);
+    setResourceDetailOpen(false);
+    setQmoAssistantOpen(false);
   }, [selectedPortCd, panelSegment]);
 
   const lastUpdatedAt = useMemo(
@@ -119,7 +207,7 @@ export default function RasedPage() {
 
   if (!mounted) {
     return (
-      <div className={`rased-shell rased-shell-${shellTheme}`}>
+      <div className={`rased-shell rased-shell-${shellTheme} rased-density-${uiDensity}`}>
         <RasedHeader />
         <main className="rased-main">
           <div className="rased-hydration-loading" aria-hidden="true">
@@ -131,7 +219,7 @@ export default function RasedPage() {
   }
 
   return (
-    <div className={`rased-shell rased-shell-${shellTheme}`}>
+    <div className={`rased-shell rased-shell-${shellTheme} rased-density-${uiDensity}`}>
       <RasedHeader />
       <NationwideKpiBar
         snapshots={snapshots}
@@ -167,13 +255,37 @@ export default function RasedPage() {
               onSelectDate={setSelectedDate}
               segment={panelSegment}
               onSegmentChange={setPanelSegment}
+              passengerDirection={passengerDirection}
+              onPassengerDirectionChange={handlePassengerDirectionChange}
+              cargoDirection={cargoDirection}
+              onCargoDirectionChange={handleCargoDirectionChange}
               dateRange={dateRange}
-              onDayClick={(d, k) => { setDayDetailDate(d); setDayDetailKind(k ?? "all"); }}
+              onDayClick={(d, k, g) => {
+                setResourceDetailOpen(false);
+                setQmoAssistantOpen(false);
+                setDayDetailDate(d);
+                setDayDetailKind(k ?? "all");
+                setDayDetailGroup(g ?? null);
+              }}
+              onOpenResourceStatus={() => {
+                setDayDetailDate(null);
+                setDayDetailGroup(null);
+                setQmoAssistantOpen(false);
+                setResourceDetailOpen(true);
+              }}
+              onOpenQmoAssistant={() => {
+                setDayDetailDate(null);
+                setDayDetailGroup(null);
+                setResourceDetailOpen(false);
+                setQmoAssistantOpen(true);
+              }}
               onResetView={() => {
                 setSelectedPortCd(null);
                 setCongestionFilter("all");
                 setDateRange(null);
                 setPanelSegment("general");
+                setResourceDetailOpen(false);
+                setQmoAssistantOpen(false);
                 setResetToken((n) => n + 1);
               }}
               onClose={() => setSelectedPortCd(null)}
@@ -189,12 +301,46 @@ export default function RasedPage() {
             date={dayDetailDate}
             forecastRows={forecastRowsForPort}
             kind={dayDetailKind}
+            activeGroup={activeDayDetailGroup}
             lang={lang}
-            onClose={() => setDayDetailDate(null)}
+            onOpenResourceDetails={(dateForResources) => {
+              setSelectedDate(dateForResources);
+              setDayDetailDate(null);
+              setDayDetailGroup(null);
+              setQmoAssistantOpen(false);
+              setResourceDetailOpen(true);
+            }}
+            onClose={() => { setDayDetailDate(null); setDayDetailGroup(null); }}
+          />
+        )}
+
+        {selectedPort && resourceDetailOpen && (
+          <QmoResourceDetailsPanel
+            port={selectedPort}
+            selectedDate={selectedDate}
+            lang={lang}
+            onClose={() => setResourceDetailOpen(false)}
+          />
+        )}
+
+        {selectedPort && qmoAssistantOpen && (
+          <QmoAssistantPanel
+            key={`${selectedPort.portCd}-${selectedDate}`}
+            port={selectedPort}
+            selectedDate={selectedDate}
+            lang={lang}
+            onClose={() => setQmoAssistantOpen(false)}
           />
         )}
 
         <TimeframeStrip lastUpdatedAt={lastUpdatedAt} />
+        <RasedOnboarding
+          hasSelectedPort={!!selectedPortCd}
+          onOpenSamplePort={() => {
+            const firstPort = selectedPortCd ?? ports[0]?.portCd ?? null;
+            if (firstPort) handleSelect(firstPort);
+          }}
+        />
       </main>
     </div>
   );

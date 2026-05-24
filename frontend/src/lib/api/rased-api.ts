@@ -2,6 +2,7 @@
  * Rased backend API client.
  * Talks to the FastAPI backend for Excel upload, port data, and daily traffic.
  */
+import { clearRasedAuth, rasedAuthHeaders, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 
 /**
  * API base URL.
@@ -51,6 +52,10 @@ export interface PortSummary {
   total_volume: number;
   avg_daily_volume: number;
   max_daily_volume: number;
+  normal_daily_volume?: number | null;
+  capacity_daily_volume?: number | null;
+  capacity_utilization_pct?: number | null;
+  capacity_baseline_type?: "weekday" | "weekend" | string | null;
   days_count: number;
   date_min: string;
   date_max: string;
@@ -91,6 +96,9 @@ export interface HealthStatus {
   aligned_rows?: number;
   events_loaded?: boolean;
   events_rows?: number;
+  qmo_lanes_loaded?: boolean;
+  qmo_lanes_rows?: number;
+  qmo_lanes_date_range?: string;
 }
 
 export interface ActualsUploadResult {
@@ -126,6 +134,14 @@ export interface EventsUploadResult {
   date_range: string;
 }
 
+export interface QmoLanesUploadResult {
+  status: string;
+  rows_parsed: number;
+  ports_found: number;
+  date_range: string;
+  source_file: string;
+}
+
 export interface HourlyForecastPoint {
   port_cd: number;
   group: number;
@@ -152,15 +168,208 @@ export interface HeatmapPoint {
   intensity: number;
 }
 
+export type QmoApiRiskLevel = "unknown" | "low" | "medium" | "high" | string;
+
+export interface QmoShiftSummary {
+  shiftId: string;
+  shiftName: string;
+  shiftNameEn: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  totalEmployees?: number | null;
+  activeLanes?: number | null;
+  checkpointAllocation?: number | null;
+  xrayAllocation?: number | null;
+  utilizationPercent?: number | null;
+  operationalLoad?: number | null;
+  statusColor: "green" | "amber" | "red" | string;
+}
+
+export interface QmoStagePipelineItem {
+  stageName: string;
+  bottleneckType?: string | null;
+  currentLanes?: number | null;
+  neededLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
+  neededEmployees?: number | null;
+  extraEmployees?: number | null;
+  utilizationPct?: number | null;
+  waitP90Min?: number | null;
+  pctWithWait?: number | null;
+}
+
+export interface QmoRecommendation {
+  title: string;
+  action?: string | null;
+  priority?: string | null;
+  riskLevel: QmoApiRiskLevel;
+  stage?: string | null;
+  laneType?: string | null;
+  direction?: string | null;
+  shift?: string | null;
+  reason?: string | null;
+  impact?: string | null;
+  extraLanes?: number | null;
+  extraEmployees?: number | null;
+}
+
+export interface QmoResourceBoardResponse {
+  portName: string;
+  sourceFreshness: Record<string, string | null>;
+  hasQmoData: boolean;
+  readinessScore?: number | null;
+  riskLevel: QmoApiRiskLevel;
+  peakHour?: number | null;
+  peakLaneType?: string | null;
+  peakDirection?: string | null;
+  bottleneckStage?: string | null;
+  bottleneckType?: string | null;
+  currentLanes?: number | null;
+  neededLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
+  neededEmployees?: number | null;
+  extraEmployees?: number | null;
+  utilizationPct?: number | null;
+  waitP90Min?: number | null;
+  pctWithWait?: number | null;
+  shiftSummary: QmoShiftSummary[];
+  stagePipeline: QmoStagePipelineItem[];
+  topRecommendations: QmoRecommendation[];
+}
+
+export interface QmoResourceShiftCell {
+  shiftId: string;
+  shiftName: string;
+  shiftNameEn: string;
+  timeRange: string;
+  hour?: number | null;
+  currentLanes?: number | null;
+  recommendedLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
+  recommendedEmployees?: number | null;
+  extraEmployees?: number | null;
+  utilizationPct?: number | null;
+  status?: string | null;
+}
+
+export interface QmoResourceTableRow {
+  rowId?: string | null;
+  hour?: number | null;
+  direction: string;
+  directionAr: string;
+  procedure: string;
+  procedureAr: string;
+  laneType?: string | null;
+  shifts: QmoResourceShiftCell[];
+}
+
+export interface QmoResourceTableResponse {
+  portName: string;
+  sourceFreshness: Record<string, string | null>;
+  hasQmoData: boolean;
+  date: string;
+  rows: QmoResourceTableRow[];
+}
+
+export interface QmoAssistantEvidenceRow {
+  portName: string;
+  portCode: number;
+  date: string;
+  direction?: string | null;
+  procedure?: string | null;
+  laneType?: string | null;
+  shift?: string | null;
+  currentLanes?: number | null;
+  recommendedLanes?: number | null;
+  extraLanesNeeded?: number | null;
+  currentEmployees?: number | null;
+  recommendedEmployees?: number | null;
+  extraEmployeesNeeded?: number | null;
+  status?: string | null;
+  attentionFlag?: string | null;
+}
+
+export interface QmoAssistantResponse {
+  assistantName: string;
+  subtitle: string;
+  language: "ar" | "en" | string;
+  portName?: string | null;
+  portCode?: number | null;
+  date?: string | null;
+  answer: string;
+  recommendation?: string | null;
+  usedNumbers: boolean;
+  evidence: QmoAssistantEvidenceRow[];
+  refused: boolean;
+  unavailable: boolean;
+  source: string;
+}
+
 // ── API Functions ────────────────────────────────────────────────────────────
 
+function handleUnauthorized(): void {
+  clearRasedAuth();
+  redirectToRasedLogin();
+}
+
+async function rasedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const authHeaders = rasedAuthHeaders();
+  for (const [key, value] of Object.entries(authHeaders)) {
+    headers.set(key, value);
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401) handleUnauthorized();
+  return res;
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+  const res = await rasedFetch(url);
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${res.status}: ${body}`);
+    throw new Error(await apiErrorMessage(res, "API"));
   }
   return res.json();
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await rasedFetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(await apiErrorMessage(res, "API"));
+  }
+  return res.json();
+}
+
+function formatApiDetail(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((item) => formatApiDetail(item) ?? JSON.stringify(item)).join("; ");
+  if (detail && typeof detail === "object") {
+    const record = detail as Record<string, unknown>;
+    if (typeof record.msg === "string") return record.msg;
+    if (typeof record.message === "string") return record.message;
+    return JSON.stringify(detail);
+  }
+  return null;
+}
+
+async function apiErrorMessage(res: Response, label: string): Promise<string> {
+  const body = await res.text().catch(() => res.statusText);
+  if (body) {
+    try {
+      const parsed = JSON.parse(body) as { detail?: unknown };
+      const detail = formatApiDetail(parsed.detail);
+      if (detail) return `${label} (${res.status}): ${detail}`;
+    } catch {
+      // Fall through to raw body.
+    }
+  }
+  return `${label} (${res.status}): ${body || res.statusText}`;
 }
 
 export async function checkHealth(): Promise<HealthStatus> {
@@ -170,13 +379,12 @@ export async function checkHealth(): Promise<HealthStatus> {
 export async function uploadExcel(file: File): Promise<UploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload`, {
     method: "POST",
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Upload failed"));
   }
   return res.json();
 }
@@ -225,6 +433,33 @@ export async function fetchForecast(params?: {
   return fetchJson<ForecastPoint[]>(`${API_BASE}/api/forecast${qs ? `?${qs}` : ""}`);
 }
 
+export async function fetchQmoResourceBoard(params: {
+  port_cd: number;
+  date?: string;
+}): Promise<QmoResourceBoardResponse> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
+  if (params.date) sp.set("date", params.date);
+  return fetchJson<QmoResourceBoardResponse>(`${API_BASE}/api/qmo/resource-board?${sp.toString()}`);
+}
+
+export async function fetchQmoResourceTable(params: {
+  port_cd: number;
+  date?: string;
+}): Promise<QmoResourceTableResponse> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
+  if (params.date) sp.set("date", params.date);
+  return fetchJson<QmoResourceTableResponse>(`${API_BASE}/api/qmo/resource-table?${sp.toString()}`);
+}
+
+export async function askQmoAssistant(params: {
+  selected_port_code: number;
+  date: string;
+  message: string;
+  language?: "ar" | "en";
+}): Promise<QmoAssistantResponse> {
+  return postJson<QmoAssistantResponse>(`${API_BASE}/api/qmo/assistant`, params);
+}
+
 // Tiny in-flight cache for hourly forecasts. Multiple components (the segment
 // tab, the day-details panel, sparklines inside it) often fetch the same
 // (port, group, date) within milliseconds of each other; this dedupes them
@@ -259,13 +494,12 @@ export async function fetchHourlyForecast(params: {
 export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/actuals`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/actuals`, {
     method: "POST",
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Actuals upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Actuals upload failed"));
   }
   return res.json();
 }
@@ -273,13 +507,12 @@ export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
 export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/aligned`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/aligned`, {
     method: "POST",
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Aligned upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Aligned upload failed"));
   }
   return res.json();
 }
@@ -287,14 +520,24 @@ export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
 export async function uploadEvents(file: File): Promise<EventsUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/events`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/events`, {
     method: "POST",
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Events upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Events upload failed"));
   }
+  return res.json();
+}
+
+export async function uploadQmoLanes(file: File): Promise<QmoLanesUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await rasedFetch(`${API_BASE}/api/upload/qmo-lanes`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO upload failed"));
   return res.json();
 }
 

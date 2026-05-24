@@ -1,0 +1,933 @@
+/* ==========================================================================
+   Rased Login — two equal cards, full viewport, no scroll
+   ========================================================================== */
+
+.rased-login {
+  --teal-100: #6dffcf;
+  --teal-200: #4fbbbd;
+  --teal-300: #2c8a96;
+  --gold-300: #fabb33;
+  --gold-200: #f0c25a;
+  --ink-900: #03191d;
+  --ink-800: #04252a;
+  --ink-700: #052b30;
+  --paper-100: #f4f7fd;
+  --paper-200: #d0dae8;
+  --paper-300: #bfdfe3;
+
+  min-height: 100svh;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  color: #e7edf7;
+  font-family: var(--font-somar);
+  background:
+    radial-gradient(780px 460px at 18% 12%, rgba(79, 187, 189, 0.18), transparent 62%),
+    radial-gradient(640px 420px at 86% 88%, rgba(250, 187, 51, 0.085), transparent 60%),
+    radial-gradient(520px 380px at 50% 50%, rgba(9, 150, 212, 0.08), transparent 60%),
+    var(--ink-900);
+}
+
+/* -------------------------------------------------------------- background */
+
+.rased-login__aurora {
+  position: absolute;
+  inset: -22%;
+  z-index: -4;
+  background:
+    linear-gradient(118deg, transparent 14%, rgba(79, 187, 189, 0.14) 28%, transparent 44%),
+    linear-gradient(232deg, transparent 32%, rgba(250, 187, 51, 0.07) 48%, transparent 62%),
+    linear-gradient(312deg, transparent 46%, rgba(9, 150, 212, 0.1) 62%, transparent 76%);
+  filter: blur(46px);
+  opacity: 0.85;
+  transform-origin: center;
+  animation: rased-login-aurora 38s linear infinite;
+  will-change: transform;
+}
+
+.rased-login__mesh {
+  position: absolute;
+  inset: -8% -10% -2%;
+  z-index: -3;
+  opacity: 0.18;
+  background-image:
+    linear-gradient(rgba(79, 187, 189, 0.18) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(79, 187, 189, 0.18) 1px, transparent 1px);
+  background-size: 48px 48px;
+  transform: perspective(1100px) rotateX(62deg) translateY(18%);
+  transform-origin: center bottom;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 30%, transparent 92%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 30%, transparent 92%);
+  animation: rased-login-grid 48s linear infinite;
+  will-change: background-position;
+}
+
+.rased-login__grain {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  opacity: 0.05;
+  pointer-events: none;
+  background-image: repeating-radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.7) 0 1px, transparent 1px 6px);
+  mix-blend-mode: screen;
+}
+
+.rased-login__authLight {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: clamp(360px, 36vw, 560px);
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(380px 540px at 70% 50%, rgba(79, 187, 189, 0.16), transparent 68%),
+    radial-gradient(220px 320px at 80% 18%, rgba(250, 187, 51, 0.06), transparent 70%);
+}
+
+.rased-login--ar .rased-login__authLight {
+  inset: 0 auto 0 0;
+  background:
+    radial-gradient(380px 540px at 30% 50%, rgba(79, 187, 189, 0.16), transparent 68%),
+    radial-gradient(220px 320px at 20% 18%, rgba(250, 187, 51, 0.06), transparent 70%);
+}
+
+/* -------------------------------------------------------------- stage */
+
+.rased-login__stage {
+  min-height: 100svh;
+  width: min(1240px, calc(100% - 32px));
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: clamp(18px, 2.4vw, 36px);
+  row-gap: clamp(14px, 2vh, 22px);
+  padding: clamp(24px, 4vh, 48px) 0;
+  align-content: center;
+  align-items: stretch;
+  direction: ltr;
+}
+
+.rased-login__brandRail {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.rased-login--ar .rased-login__brandRail {
+  grid-column: 2;
+}
+
+.rased-login__mission {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.rased-login__auth {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.rased-login--ar .rased-login__mission {
+  grid-column: 1;
+}
+
+.rased-login--ar .rased-login__auth {
+  grid-column: 2;
+}
+
+.rased-login__mission {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.rased-login__auth {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  direction: ltr;
+}
+
+.rased-login--ar .rased-login__auth,
+.rased-login--ar .rased-login__brand {
+  direction: rtl;
+}
+
+/* -------------------------------------------------------------- language switcher (lives inside the card header) */
+
+.rased-login__lang {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(2, 18, 22, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.rased-login__lang button {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 16px;
+  color: var(--paper-300);
+  background: transparent;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 900;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.rased-login__lang button:hover {
+  color: var(--paper-100);
+}
+
+.rased-login__lang button:focus-visible {
+  outline: 2px solid rgba(109, 255, 207, 0.7);
+  outline-offset: 2px;
+}
+
+.rased-login__lang button.is-active {
+  color: var(--ink-900);
+  background: linear-gradient(135deg, var(--teal-100), var(--teal-200));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 0 18px rgba(79, 187, 189, 0.26);
+}
+
+/* -------------------------------------------------------------- map card (left) */
+
+.rased-login__mapCard {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: clamp(460px, 64vh, 580px);
+  border-radius: 24px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(79, 187, 189, 0.10), transparent 60%),
+    linear-gradient(180deg, rgba(7, 22, 28, 0.42), rgba(2, 12, 16, 0.66));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 0 90px rgba(79, 187, 189, 0.06),
+    0 26px 70px rgba(0, 0, 0, 0.46);
+}
+
+/* Static dual-tone outline so the map card and the form card feel like a pair. */
+.rased-login__mapCard::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    160deg,
+    rgba(109, 255, 207, 0.45) 0%,
+    rgba(79, 187, 189, 0.22) 32%,
+    rgba(255, 255, 255, 0.04) 62%,
+    rgba(250, 187, 51, 0.3) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.rased-login__mapCard::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(3, 18, 22, 0.7) 100%);
+}
+
+/* -------------------------------------------------------------- 3D lens */
+
+.rased-login__holo3d {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  contain: layout paint;
+  overflow: hidden;
+}
+
+.rased-login__holo3d canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  cursor: crosshair;
+}
+
+.rased-login__holo3d--loading {
+  background: radial-gradient(circle at 50% 55%, rgba(79, 187, 189, 0.16), transparent 60%);
+}
+
+.rased-login__holoFallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.rased-login__holoFallback svg {
+  width: 78%;
+  height: 78%;
+}
+
+/* Corner reticles — give the map an instrument feel. */
+.rased-login__mapCard > .rased-login__reticle {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(109, 255, 207, 0.42);
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0.55;
+}
+
+.rased-login__mapCard > .rased-login__reticle--tl { inset: 14px auto auto 14px; border-right: 0; border-bottom: 0; }
+.rased-login__mapCard > .rased-login__reticle--tr { inset: 14px 14px auto auto; border-left: 0; border-bottom: 0; }
+.rased-login__mapCard > .rased-login__reticle--bl { inset: auto auto 14px 14px; border-right: 0; border-top: 0; }
+.rased-login__mapCard > .rased-login__reticle--br { inset: auto 14px 14px auto; border-left: 0; border-top: 0; }
+
+/* -------------------------------------------------------------- form card (right) */
+
+.rased-login__card {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: clamp(460px, 64vh, 580px);
+  border-radius: 24px;
+  padding: clamp(24px, 3vw, 36px) clamp(26px, 3.4vw, 42px);
+  display: flex;
+  flex-direction: column;
+  background:
+    linear-gradient(158deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.018) 60%),
+    rgba(4, 32, 38, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 26px 70px rgba(0, 0, 0, 0.46),
+    0 0 60px rgba(79, 187, 189, 0.08);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+}
+
+/* The header row holds only the language switcher — sits cleanly at the top. */
+.rased-login__cardHeader {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+/* The body holds title, fields, forgot, submit — centered vertically in the card. */
+.rased-login__cardBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.rased-login__card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    160deg,
+    rgba(109, 255, 207, 0.55) 0%,
+    rgba(79, 187, 189, 0.32) 28%,
+    rgba(255, 255, 255, 0.04) 58%,
+    rgba(250, 187, 51, 0.36) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Gold corner accent follows the user's reading side: left in English, right in Arabic. */
+.rased-login__card::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 80px;
+  height: 80px;
+  background: radial-gradient(circle at 0% 0%, rgba(250, 187, 51, 0.32), transparent 60%);
+  border-start-start-radius: 24px;
+  pointer-events: none;
+}
+
+.rased-login--ar .rased-login__card::after {
+  background: radial-gradient(circle at 100% 0%, rgba(250, 187, 51, 0.32), transparent 60%);
+}
+
+.rased-login__cardGlow {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  inset-block-start: -100px;
+  inset-inline-start: -80px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(79, 187, 189, 0.18), transparent 68%);
+  pointer-events: none;
+}
+
+.rased-login__brand {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto 1px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  min-height: 82px;
+  gap: 18px;
+  padding: 16px 20px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)),
+    rgba(2, 18, 22, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 14px 34px rgba(0, 0, 0, 0.18);
+}
+
+.rased-login__brandLogo {
+  width: auto;
+  height: clamp(58px, 6.1vw, 72px);
+  max-width: clamp(38px, 4.2vw, 52px);
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.24));
+}
+
+.rased-login__brandDivider {
+  width: 1px;
+  min-height: 42px;
+  align-self: stretch;
+  background: linear-gradient(to bottom, transparent, rgba(109, 255, 207, 0.45), transparent);
+}
+
+.rased-login__brandText {
+  margin: 0;
+  color: rgba(231, 237, 247, 0.92);
+  font-size: clamp(16px, 1.35vw, 18px);
+  font-weight: 950;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+.rased-login__card h1 {
+  margin: 0 0 18px;
+  color: var(--paper-100);
+  font-size: clamp(30px, 3.6vw, 44px);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  font-weight: 800;
+}
+
+.rased-login--ar .rased-login__card h1 {
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+}
+
+/* -------------------------------------------------------------- fields */
+
+.rased-login__fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.rased-login__fields label {
+  display: grid;
+  gap: 8px;
+}
+
+.rased-login__fields label > span {
+  color: var(--paper-100);
+  font-size: 15.5px;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
+.rased-login__fieldShell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 13px;
+  background: rgba(2, 18, 22, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.rased-login__fieldShell:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.rased-login__fieldShell:focus-within {
+  border-color: var(--teal-100);
+  background: rgba(3, 24, 28, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 3px rgba(109, 255, 207, 0.16),
+    0 0 26px rgba(79, 187, 189, 0.14);
+}
+
+.rased-login__fieldIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 56px;
+  color: var(--paper-300);
+  opacity: 0.72;
+  flex: 0 0 auto;
+}
+
+.rased-login__fieldShell:focus-within .rased-login__fieldIcon {
+  color: var(--teal-100);
+  opacity: 1;
+}
+
+.rased-login__fieldIcon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.rased-login__emailShell {
+  direction: ltr;
+}
+
+.rased-login__fields input {
+  width: 100%;
+  min-width: 0;
+  height: 56px;
+  border: 0;
+  border-radius: inherit;
+  outline: none;
+  padding: 0 16px 0 4px;
+  color: var(--paper-100);
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0;
+  caret-color: var(--teal-100);
+}
+
+.rased-login__emailDomain {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  padding: 0 16px;
+  color: rgba(231, 237, 247, 0.86);
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 15.5px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.rased-login__emailShell:focus-within .rased-login__emailDomain {
+  color: var(--teal-100);
+  border-inline-start-color: rgba(109, 255, 207, 0.28);
+}
+
+.rased-login--ar .rased-login__fields input {
+  padding: 0 4px 0 16px;
+}
+
+.rased-login--ar .rased-login__emailShell input {
+  padding: 0 16px 0 4px;
+}
+
+.rased-login__fields input::placeholder {
+  color: rgba(208, 218, 232, 0.4);
+  font-weight: 500;
+}
+
+.rased-login__fields input:-webkit-autofill,
+.rased-login__fields input:-webkit-autofill:focus,
+.rased-login__fields input:-webkit-autofill:hover {
+  -webkit-text-fill-color: var(--paper-100);
+  -webkit-box-shadow: 0 0 0 1000px rgba(3, 24, 28, 0.95) inset;
+  caret-color: var(--teal-100);
+  transition: background-color 9999s ease-out;
+}
+
+.rased-login__error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(232, 74, 65, 0.38);
+  background: rgba(232, 74, 65, 0.12);
+  color: #ffd7d4;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.rased-login__togglePw {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 56px;
+  flex: 0 0 auto;
+  background: transparent;
+  border: 0;
+  color: var(--paper-300);
+  cursor: pointer;
+  border-radius: 8px;
+  margin-inline-end: 4px;
+  opacity: 0.78;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+.rased-login__togglePw:hover {
+  color: var(--paper-100);
+  opacity: 1;
+}
+
+.rased-login__togglePw:focus-visible {
+  outline: 2px solid rgba(109, 255, 207, 0.7);
+  outline-offset: 1px;
+}
+
+.rased-login__togglePw svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* -------------------------------------------------------------- submit */
+
+.rased-login__submit {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 58px;
+  margin-top: 22px;
+  border: 0;
+  border-radius: 15px;
+  color: var(--ink-900);
+  background: linear-gradient(135deg, var(--teal-100) 0%, var(--teal-200) 65%, var(--gold-200) 130%);
+  box-shadow:
+    0 14px 38px rgba(79, 187, 189, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  font: inherit;
+  font-size: 16.5px;
+  font-weight: 950;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.rased-login__submit:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 18px 46px rgba(79, 187, 189, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 0 36px rgba(250, 187, 51, 0.18);
+}
+
+.rased-login__submit:active {
+  transform: translateY(0);
+}
+
+.rased-login__submit:focus-visible {
+  outline: 3px solid rgba(109, 255, 207, 0.7);
+  outline-offset: 3px;
+}
+
+.rased-login__submit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 0 34%, rgba(255, 255, 255, 0.55) 50%, transparent 66% 100%);
+  transform: translateX(-100%);
+  transition: transform 0.7s ease;
+  pointer-events: none;
+}
+
+.rased-login__submit:hover::before {
+  transform: translateX(100%);
+}
+
+.rased-login__submit:disabled {
+  cursor: progress;
+  filter: saturate(0.6) brightness(0.92);
+}
+
+.rased-login__submit span {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rased-login__submit svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rased-login--ar .rased-login__submit svg {
+  transform: scaleX(-1);
+}
+
+.rased-login__submitSpinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid rgba(3, 25, 29, 0.18);
+  border-block-start-color: var(--ink-900);
+  animation: rased-login-spin 0.8s linear infinite;
+}
+
+.rased-login__card.is-unlocking {
+  animation: rased-login-unlock 0.72s ease both;
+}
+
+/* -------------------------------------------------------------- calm-on-typing */
+
+.rased-login:has(.rased-login__card:focus-within) .rased-login__aurora,
+.rased-login:has(.rased-login__card:focus-within) .rased-login__mesh {
+  opacity: 0.10;
+  transition: opacity 0.35s ease;
+}
+
+.rased-login:has(.rased-login__card:focus-within) .rased-login__holo3d {
+  opacity: 0.72;
+  transition: opacity 0.35s ease;
+}
+
+.rased-login:has(.rased-login__card:focus-within) .rased-login__mapCard > .rased-login__reticle {
+  opacity: 0.26;
+  transition: opacity 0.35s ease;
+}
+
+/* -------------------------------------------------------------- fallbacks */
+
+@supports not (backdrop-filter: blur(12px)) {
+  .rased-login__card,
+  .rased-login__lang {
+    background: rgba(4, 32, 38, 0.94);
+  }
+}
+
+/* -------------------------------------------------------------- responsive */
+
+@media (max-width: 980px) {
+  .rased-login__stage {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    align-items: start;
+    padding: 28px 0;
+    gap: 18px;
+  }
+
+  .rased-login__brandRail,
+  .rased-login__mission,
+  .rased-login__auth,
+  .rased-login--ar .rased-login__brandRail,
+  .rased-login--ar .rased-login__mission,
+  .rased-login--ar .rased-login__auth {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .rased-login__brandRail {
+    order: 1;
+  }
+
+  .rased-login__mission {
+    order: 3;
+  }
+
+  .rased-login__auth {
+    order: 2;
+  }
+
+  .rased-login__mapCard,
+  .rased-login__card {
+    height: clamp(380px, 60vh, 520px);
+  }
+
+  .rased-login__authLight {
+    inset: 0;
+    width: 100%;
+    background: radial-gradient(620px 480px at 50% 22%, rgba(79, 187, 189, 0.14), transparent 70%);
+  }
+}
+
+@media (max-width: 640px) {
+  .rased-login__stage {
+    width: min(100% - 22px, 520px);
+  }
+
+  .rased-login__mapCard,
+  .rased-login__card {
+    height: clamp(340px, 56vh, 460px);
+  }
+
+  .rased-login__card {
+    border-radius: 20px;
+    padding: 22px 20px;
+  }
+
+  .rased-login__brand {
+    width: 100%;
+    gap: 11px;
+    min-height: 70px;
+    padding: 9px 10px;
+    border-radius: 18px;
+  }
+
+  .rased-login__brandLogo {
+    height: clamp(48px, 13vw, 58px);
+    max-width: 42px;
+  }
+
+  .rased-login__brandText {
+    max-width: none;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  .rased-login__lang button {
+    padding: 7px 14px;
+    font-size: 13.5px;
+  }
+
+  .rased-login__fields label > span {
+    font-size: 14.5px;
+  }
+
+  .rased-login__fields input {
+    font-size: 15px;
+  }
+
+  .rased-login__emailDomain {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .rased-login__submit {
+    font-size: 15.5px;
+  }
+
+  .rased-login__card h1 {
+    font-size: clamp(26px, 7vw, 34px);
+  }
+
+  .rased-login__mapCard > .rased-login__reticle {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+@media (max-height: 720px) and (min-width: 981px) {
+  .rased-login__mapCard,
+  .rased-login__card {
+    height: clamp(380px, 80vh, 480px);
+  }
+
+  .rased-login__card {
+    padding: 20px 28px;
+  }
+
+  .rased-login__card h1 {
+    font-size: clamp(26px, 3vw, 36px);
+    margin: 0 0 14px;
+  }
+
+  .rased-login__brand {
+    min-height: 68px;
+    padding: 8px 10px;
+  }
+
+  .rased-login__brandLogo {
+    height: 50px;
+    max-width: 36px;
+  }
+
+  .rased-login__brandText {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+
+  .rased-login__fields label > span {
+    font-size: 14px;
+  }
+
+  .rased-login__fieldIcon,
+  .rased-login__togglePw,
+  .rased-login__fields input {
+    height: 50px;
+  }
+
+  .rased-login__emailDomain {
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+
+  .rased-login__submit {
+    height: 52px;
+    font-size: 15px;
+  }
+}
+
+/* -------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .rased-login *,
+  .rased-login *::before,
+  .rased-login *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* -------------------------------------------------------------- keyframes */
+
+@keyframes rased-login-aurora {
+  from { transform: translate3d(-2%, 0, 0) rotate(0deg); }
+  to { transform: translate3d(2%, 0, 0) rotate(360deg); }
+}
+
+@keyframes rased-login-grid {
+  from { background-position: 0 0; }
+  to { background-position: 0 480px; }
+}
+
+@keyframes rased-login-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rased-login-unlock {
+  0% { transform: scale(1); filter: brightness(1); }
+  38% { transform: scale(0.992); filter: brightness(1.18); }
+  100% { transform: scale(1.006); filter: brightness(1.06); }
+}

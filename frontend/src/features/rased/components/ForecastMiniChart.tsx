@@ -17,6 +17,19 @@ interface Props {
 const AR_WEEKDAY = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const EN_WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+function axisDateLabel(date: string, isAr: boolean, withTodayPrefix = false): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  const day = isAr ? AR_WEEKDAY[d.getUTCDay()] : EN_WEEKDAY[d.getUTCDay()];
+  const dayMonth = d.toLocaleDateString(isAr ? "ar-SA-u-ca-gregory" : "en-US", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+  const label = isAr ? `${day} ${dayMonth}` : `${day}, ${dayMonth}`;
+  if (!withTodayPrefix) return label;
+  return isAr ? `اليوم: ${label}` : `Today: ${label}`;
+}
+
 export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", accent = "#F08C3A", onPointClick }: Props) {
   const isAr = lang === "ar";
   if (!series.length) return null;
@@ -342,9 +355,9 @@ function MergedChart({
 
       {/* X-axis labels */}
       <div className="rased-mini-chart-axis" dir="ltr">
-        <span>{isAr ? "−١٠ يوم" : "−10d"}</span>
-        <span>{isAr ? "اليوم" : "Today"}</span>
-        <span>{isAr ? "+٢٠ يوم" : "+20d"}</span>
+        <span>{axisDateLabel(series[0].date, isAr)}</span>
+        <span>{axisDateLabel(todayIdx >= 0 ? series[todayIdx].date : new Date().toISOString().slice(0, 10), isAr, true)}</span>
+        <span>{axisDateLabel(series[series.length - 1].date, isAr)}</span>
       </div>
     </div>
   );

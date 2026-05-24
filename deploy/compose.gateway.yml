@@ -87,9 +87,12 @@ services:
     container_name: rased-staging-data-permissions
     user: "0:0"
     entrypoint: ["/bin/sh"]
-    command: ["-lc", "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"]
+    command: ["-lc", "mkdir -p /app/data/qmo-data /app/qmo-data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data && (chown -R 10001:10001 /app/qmo-data && chmod -R u+rwX,g+rwX /app/qmo-data || true)"]
     volumes:
       - rased-staging-data:/app/data
+      - type: volume
+        source: rased-staging-qmo-data
+        target: /app/qmo-data
     networks:
       - staging-internal
     restart: "no"
@@ -106,8 +109,17 @@ services:
       PYTHONUNBUFFERED: "1"
       RASED_DATA_DIR: /app/data
       RASED_CORS_ORIGINS: ${RASED_CORS_ORIGINS:-*}
+      RASED_ADMIN_EMAIL: ${RASED_ADMIN_EMAIL:-admin@rasid.com}
+      RASED_ADMIN_PASSWORD: ${RASED_ADMIN_PASSWORD:-Admin@123}
+      RASED_AUTH_SECRET: ${RASED_AUTH_SECRET:-rased-staging-auth-secret-change-me}
+      RASED_AUTH_HOURS: ${RASED_AUTH_HOURS:-8}
+      RASED_QMO_DATA_DIR: /app/qmo-data
+      RASED_QMO_UPLOAD_DIR: /app/data/qmo-data
     volumes:
       - rased-staging-data:/app/data
+      - type: volume
+        source: rased-staging-qmo-data
+        target: /app/qmo-data
     expose:
       - "8000"
     healthcheck:
@@ -205,3 +217,6 @@ volumes:
     name: rased-prod-data
   rased-staging-data:
     name: rased-staging-data
+  rased-staging-qmo-data:
+    name: ${RASED_QMO_VOLUME_NAME:-rased-staging-qmo-empty}
+    external: ${RASED_QMO_VOLUME_EXTERNAL:-false}
