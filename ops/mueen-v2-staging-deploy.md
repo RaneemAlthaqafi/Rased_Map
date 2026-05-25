@@ -24,6 +24,18 @@ be packaged on your primary build device and arrive on `C:\Rased` purely
 through `docker pull` (or a one-off image tarball transfer). The GPU runs
 on `C:\Rased`; only the model preparation happens elsewhere.
 
+Before packaging, pin both runtime and model:
+
+- `VLLM_IMAGE=<PINNED_VLLM_IMAGE_REF>`
+  - tag form: `vllm/vllm-openai:<PINNED_VLLM_TAG>`
+  - digest form: `vllm/vllm-openai@sha256:<PINNED_VLLM_DIGEST>`
+- `QWEN_MODEL=Qwen/Qwen3-32B`
+- `QWEN_REVISION=<PINNED_HF_REVISION_OR_COMMIT>`
+
+Do not use floating `latest` for the vLLM image or the Qwen model
+snapshot. The Qwen revision is the value that must be copied into
+`QMO_LLM_MODEL_REVISION`.
+
 Pick **one** packaging style.
 
 ### Style A — bake the model into a vLLM image (single `docker pull`)
@@ -35,7 +47,9 @@ Qwen3-32B; ~28 GB for Qwen3-14B).
 `Dockerfile.vllm-qwen` on your primary device:
 
 ```dockerfile
-FROM vllm/vllm-openai:latest
+ARG VLLM_IMAGE=<PINNED_VLLM_IMAGE_REF>
+FROM ${VLLM_IMAGE}
+
 RUN pip install --no-cache-dir huggingface_hub && \
     huggingface-cli download Qwen/Qwen3-32B \
       --revision <PINNED_HF_REVISION_OR_COMMIT> \
@@ -51,7 +65,10 @@ CMD ["--model", "/models/Qwen3-32B", \
 Build and publish:
 
 ```bash
-docker build -f Dockerfile.vllm-qwen -t raneemalan/rased-vllm-qwen:staging .
+docker build \
+  --build-arg VLLM_IMAGE=<PINNED_VLLM_IMAGE_REF> \
+  -f Dockerfile.vllm-qwen \
+  -t raneemalan/rased-vllm-qwen:staging .
 docker push raneemalan/rased-vllm-qwen:staging
 ```
 
@@ -83,7 +100,8 @@ docker run --rm `
   sh -c "cd /dest && tar -xzf /src/qwen3-32b.tar.gz"
 ```
 
-Mount `qwen-models` into the official `vllm/vllm-openai:<pinned-tag>`
+Mount `qwen-models` into the official
+`<PINNED_VLLM_IMAGE_REF>`
 image and pass `--model /models/Qwen3-32B` in the compose command.
 
 ### Fallback model
@@ -110,6 +128,68 @@ access (`deploy.resources.reservations.devices` or the legacy
 `runtime: nvidia` flag, depending on your Docker Desktop setup).
 
 The backend reaches it at `http://staging-vllm:8000/v1`.
+
+Example `staging-vllm` service for **Style A**:
+
+```yaml
+staging-vllm:
+  image: raneemalan/rased-vllm-qwen:staging
+  container_name: rased-staging-vllm
+  command:
+    - --model
+    - /models/Qwen3-32B
+    - --served-model-name
+    - Qwen/Qwen3-32B
+    - --host
+    - 0.0.0.0
+    - --port
+    - "8000"
+    - --trust-remote-code
+    - --gpu-memory-utilization
+    - "0.90"
+  networks:
+    - rased-network
+  restart: unless-stopped
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: 1
+            capabilities: [gpu]
+```
+
+Example service for **Style B**:
+
+```yaml
+staging-vllm:
+  image: <PINNED_VLLM_IMAGE_REF>
+  container_name: rased-staging-vllm
+  command:
+    - --model
+    - /models/Qwen3-32B
+    - --served-model-name
+    - Qwen/Qwen3-32B
+    - --host
+    - 0.0.0.0
+    - --port
+    - "8000"
+    - --trust-remote-code
+    - --gpu-memory-utilization
+    - "0.90"
+  volumes:
+    - qwen-models:/models
+  networks:
+    - rased-network
+  restart: unless-stopped
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: 1
+            capabilities: [gpu]
+```
 
 **Do not** use `docker compose down` or `-v`. Do not recreate the
 production stack.
@@ -205,8 +285,8 @@ QMO_RERANKER_MODEL=qwen3-reranker
 - Do not remove the `rased-data` volume.
 - Do not change the existing production-track branch
   (`feature/rased-production-deployment`).
-- Do not rely on floating "latest" for the Qwen model — always set
-  `QMO_LLM_MODEL_REVISION`.
+- Do not rely on floating "latest" for vLLM or the Qwen model — always pin
+  the vLLM image tag/digest and set `QMO_LLM_MODEL_REVISION`.
 - Do not enable RAG (`QMO_RAG_ENABLED=true`) until the governance reviewer
   has approved the source corpus. RAG must never be used for numbers.
 
