@@ -1,0 +1,30 @@
+ARG VLLM_IMAGE=vllm/vllm-openai@sha256:d623253f2ba246378421c9642e20885e65257f38418ff26d48c81aea1702521b
+FROM ${VLLM_IMAGE}
+
+ARG QWEN_MODEL=Qwen/Qwen3-32B-AWQ
+ARG QWEN_REVISION=0499c3ac83fdef8810b907a23894ba91e95eddd8
+ARG QWEN_MODEL_DIR=Qwen3-32B-AWQ
+
+LABEL ai.rasid.component="mueen-v2-vllm"
+LABEL ai.rasid.model="${QWEN_MODEL}"
+LABEL ai.rasid.model_revision="${QWEN_REVISION}"
+
+RUN test -n "${QWEN_REVISION}" && \
+    pip install --no-cache-dir --upgrade huggingface_hub && \
+    huggingface-cli download "${QWEN_MODEL}" \
+      --revision "${QWEN_REVISION}" \
+      --local-dir "/models/${QWEN_MODEL_DIR}" \
+      --local-dir-use-symlinks False
+
+ENV HF_HOME=/models
+ENV QMO_VLLM_MODEL_PATH=/models/${QWEN_MODEL_DIR}
+ENV QMO_VLLM_SERVED_MODEL_NAME=${QWEN_MODEL}
+
+CMD ["--model", "/models/Qwen3-32B-AWQ", \
+     "--served-model-name", "Qwen/Qwen3-32B-AWQ", \
+     "--host", "0.0.0.0", \
+     "--port", "8000", \
+     "--trust-remote-code", \
+     "--dtype", "auto", \
+     "--max-model-len", "8192", \
+     "--gpu-memory-utilization", "0.90"]

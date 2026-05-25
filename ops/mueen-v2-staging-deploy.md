@@ -29,8 +29,8 @@ Before packaging, pin both runtime and model:
 - `VLLM_IMAGE=<PINNED_VLLM_IMAGE_REF>`
   - tag form: `vllm/vllm-openai:<PINNED_VLLM_TAG>`
   - digest form: `vllm/vllm-openai@sha256:<PINNED_VLLM_DIGEST>`
-- `QWEN_MODEL=Qwen/Qwen3-32B`
-- `QWEN_REVISION=<PINNED_HF_REVISION_OR_COMMIT>`
+- `QWEN_MODEL=Qwen/Qwen3-32B-AWQ`
+- `QWEN_REVISION=0499c3ac83fdef8810b907a23894ba91e95eddd8`
 
 Do not use floating `latest` for the vLLM image or the Qwen model
 snapshot. The Qwen revision is the value that must be copied into
@@ -42,7 +42,19 @@ Pick **one** packaging style.
 
 Self-contained: the second device runs one `docker pull` and the model is
 already inside the image. Trade-off: the image is large (~60 GB+ for
-Qwen3-32B; ~28 GB for Qwen3-14B).
+full Qwen3-32B; the AWQ image is smaller and more realistic for RTX 4090).
+
+Use the checked-in helper from this repo:
+
+```powershell
+.\ops\build-mueen-vllm-image.ps1 -Push
+```
+
+The helper resolves the Hugging Face revision if you leave it blank, builds
+`raneemalan/rased-vllm-qwen:staging`, pushes it, and prints the exact
+staging env values to copy into `C:\Rased`.
+
+Manual equivalent:
 
 `Dockerfile.vllm-qwen` on your primary device:
 
@@ -51,12 +63,12 @@ ARG VLLM_IMAGE=<PINNED_VLLM_IMAGE_REF>
 FROM ${VLLM_IMAGE}
 
 RUN pip install --no-cache-dir huggingface_hub && \
-    huggingface-cli download Qwen/Qwen3-32B \
+    huggingface-cli download Qwen/Qwen3-32B-AWQ \
       --revision <PINNED_HF_REVISION_OR_COMMIT> \
-      --local-dir /models/Qwen3-32B
+      --local-dir /models/Qwen3-32B-AWQ
 ENV HF_HOME=/models
-CMD ["--model", "/models/Qwen3-32B", \
-     "--served-model-name", "Qwen/Qwen3-32B", \
+CMD ["--model", "/models/Qwen3-32B-AWQ", \
+     "--served-model-name", "Qwen/Qwen3-32B-AWQ", \
      "--host", "0.0.0.0", "--port", "8000", \
      "--trust-remote-code", \
      "--gpu-memory-utilization", "0.90"]
@@ -67,7 +79,10 @@ Build and publish:
 ```bash
 docker build \
   --build-arg VLLM_IMAGE=<PINNED_VLLM_IMAGE_REF> \
-  -f Dockerfile.vllm-qwen \
+  --build-arg QWEN_MODEL=Qwen/Qwen3-32B-AWQ \
+  --build-arg QWEN_REVISION=0499c3ac83fdef8810b907a23894ba91e95eddd8 \
+  --build-arg QWEN_MODEL_DIR=Qwen3-32B-AWQ \
+  -f ops/Dockerfile.vllm-qwen \
   -t raneemalan/rased-vllm-qwen:staging .
 docker push raneemalan/rased-vllm-qwen:staging
 ```
@@ -83,13 +98,13 @@ Trade-off: the image stays small but the model has to be transferred to
 On your primary device:
 
 ```bash
-huggingface-cli download Qwen/Qwen3-32B \
+huggingface-cli download Qwen/Qwen3-32B-AWQ \
   --revision <PINNED_HF_REVISION_OR_COMMIT> \
-  --local-dir ./Qwen3-32B
-tar -czf qwen3-32b.tar.gz ./Qwen3-32B
+  --local-dir ./Qwen3-32B-AWQ
+tar -czf qwen3-32b-awq.tar.gz ./Qwen3-32B-AWQ
 ```
 
-Transfer `qwen3-32b.tar.gz` to `C:\Rased`. There, populate a named
+Transfer `qwen3-32b-awq.tar.gz` to `C:\Rased`. There, populate a named
 Docker volume from it once:
 
 ```powershell
@@ -97,20 +112,20 @@ docker volume create qwen-models
 docker run --rm `
   -v qwen-models:/dest `
   -v ${PWD}:/src alpine `
-  sh -c "cd /dest && tar -xzf /src/qwen3-32b.tar.gz"
+  sh -c "cd /dest && tar -xzf /src/qwen3-32b-awq.tar.gz"
 ```
 
 Mount `qwen-models` into the official
 `<PINNED_VLLM_IMAGE_REF>`
-image and pass `--model /models/Qwen3-32B` in the compose command.
+image and pass `--model /models/Qwen3-32B-AWQ` in the compose command.
 
 ### Fallback model
 
-If Qwen3-32B does not fit on the second device's GPU or its latency is
-unacceptable, repeat the chosen style with `Qwen/Qwen3-14B` and set
-`QMO_LLM_MODEL=Qwen/Qwen3-14B` plus
-`QMO_LLM_FALLBACK_MODEL=Qwen/Qwen3-14B`. The backend's per-call fallback
-still kicks in for transient failures.
+If Qwen3-32B-AWQ does not fit on the second device's GPU or its latency is
+unacceptable, repeat the chosen style with `Qwen/Qwen3-14B-AWQ` and set
+`QMO_LLM_MODEL=Qwen/Qwen3-14B-AWQ` plus
+`QMO_LLM_FALLBACK_MODEL=Qwen/Qwen3-14B-AWQ`. The backend's per-call
+fallback still kicks in for transient failures.
 
 ### What the second-device operator never has to do
 
@@ -137,9 +152,9 @@ staging-vllm:
   container_name: rased-staging-vllm
   command:
     - --model
-    - /models/Qwen3-32B
+    - /models/Qwen3-32B-AWQ
     - --served-model-name
-    - Qwen/Qwen3-32B
+    - Qwen/Qwen3-32B-AWQ
     - --host
     - 0.0.0.0
     - --port
@@ -167,9 +182,9 @@ staging-vllm:
   container_name: rased-staging-vllm
   command:
     - --model
-    - /models/Qwen3-32B
+    - /models/Qwen3-32B-AWQ
     - --served-model-name
-    - Qwen/Qwen3-32B
+    - Qwen/Qwen3-32B-AWQ
     - --host
     - 0.0.0.0
     - --port
@@ -234,9 +249,9 @@ QMO_ASSISTANT_ENABLED=true
 QMO_LLM_ENABLED=true
 QMO_LLM_PROVIDER=vllm
 QMO_LLM_BASE_URL=http://staging-vllm:8000/v1
-QMO_LLM_MODEL=Qwen/Qwen3-32B
-QMO_LLM_MODEL_REVISION=<PINNED_HF_REVISION_OR_COMMIT>
-QMO_LLM_FALLBACK_MODEL=Qwen/Qwen3-14B
+QMO_LLM_MODEL=Qwen/Qwen3-32B-AWQ
+QMO_LLM_MODEL_REVISION=0499c3ac83fdef8810b907a23894ba91e95eddd8
+QMO_LLM_FALLBACK_MODEL=Qwen/Qwen3-14B-AWQ
 QMO_LLM_TIMEOUT_SECONDS=20
 QMO_LLM_MAX_TOKENS=700
 QMO_LLM_TEMPERATURE=0.2
@@ -263,7 +278,7 @@ QMO_RERANKER_MODEL=qwen3-reranker
    not-applicable refusal, no numbers.
 6. Tail the backend logs and look for `qmo_assistant_answer`. Confirm:
    - `llm_configured=True`
-   - `llm_model=Qwen/Qwen3-32B`
+   - `llm_model=Qwen/Qwen3-32B-AWQ`
    - `llm_revision=<your pinned SHA>`
    - `post_validation=passed` on most lines
    - `post_validation=failed:hallucinated_number:...` is the only acceptable

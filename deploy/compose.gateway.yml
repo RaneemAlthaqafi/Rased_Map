@@ -121,10 +121,20 @@ services:
       RASED_QMO_DATA_DIR: /app/qmo-data
       RASED_QMO_UPLOAD_DIR: /app/data/qmo-data
       QMO_ASSISTANT_ENABLED: ${QMO_ASSISTANT_ENABLED:-true}
-      QMO_LLM_BASE_URL: ${QMO_LLM_BASE_URL:-http://<on-prem-llm-host>:8000/v1}
-      QMO_LLM_MODEL: ${QMO_LLM_MODEL:-qwen3-32b}
+      QMO_LLM_ENABLED: ${QMO_LLM_ENABLED:-false}
+      QMO_LLM_PROVIDER: ${QMO_LLM_PROVIDER:-vllm}
+      QMO_LLM_BASE_URL: ${QMO_LLM_BASE_URL:-http://staging-vllm:8000/v1}
+      QMO_LLM_MODEL: ${QMO_LLM_MODEL:-Qwen/Qwen3-32B-AWQ}
+      QMO_LLM_MODEL_REVISION: ${QMO_LLM_MODEL_REVISION:-}
+      QMO_LLM_FALLBACK_MODEL: ${QMO_LLM_FALLBACK_MODEL:-Qwen/Qwen3-14B-AWQ}
       QMO_LLM_API_KEY: ${QMO_LLM_API_KEY:-}
-      QMO_LLM_TIMEOUT_SECONDS: ${QMO_LLM_TIMEOUT_SECONDS:-8}
+      QMO_LLM_TIMEOUT_SECONDS: ${QMO_LLM_TIMEOUT_SECONDS:-20}
+      QMO_LLM_MAX_TOKENS: ${QMO_LLM_MAX_TOKENS:-700}
+      QMO_LLM_TEMPERATURE: ${QMO_LLM_TEMPERATURE:-0.2}
+      QMO_RAG_ENABLED: ${QMO_RAG_ENABLED:-false}
+      QMO_VECTOR_STORE: ${QMO_VECTOR_STORE:-qdrant}
+      QMO_EMBEDDING_MODEL: ${QMO_EMBEDDING_MODEL:-qwen3-embedding}
+      QMO_RERANKER_MODEL: ${QMO_RERANKER_MODEL:-qwen3-reranker}
     volumes:
       - rased-staging-data:/app/data
       - type: volume
@@ -152,6 +162,53 @@ services:
       driver: json-file
       options:
         max-size: "10m"
+        max-file: "5"
+
+  staging-vllm:
+    profiles: ["qmo-llm"]
+    image: ${QMO_VLLM_IMAGE:-raneemalan/rased-vllm-qwen:staging}
+    container_name: rased-staging-vllm
+    command:
+      - --model
+      - ${QMO_VLLM_MODEL_PATH:-/models/Qwen3-32B-AWQ}
+      - --served-model-name
+      - ${QMO_VLLM_SERVED_MODEL_NAME:-Qwen/Qwen3-32B-AWQ}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --trust-remote-code
+      - --dtype
+      - auto
+      - --max-model-len
+      - ${QMO_VLLM_MAX_MODEL_LEN:-8192}
+      - --gpu-memory-utilization
+      - ${QMO_VLLM_GPU_MEMORY_UTILIZATION:-0.90}
+    expose:
+      - "8000"
+    ipc: host
+    networks:
+      - staging-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/models', timeout=10)\""]
+      interval: 30s
+      timeout: 15s
+      retries: 20
+      start_period: 600s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
         max-file: "5"
 
   staging-frontend:
