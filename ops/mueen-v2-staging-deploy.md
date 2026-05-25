@@ -16,62 +16,112 @@ CI builds the staging images from this branch
 images — it does not need git, internet model downloads, or the Qwen model
 on disk for the dashboard to keep working with the deterministic answer.
 
-## One-time: prepare the on-prem Qwen artefacts (primary host only)
+## One-time: prepare the Qwen image on your primary (internet-enabled) device
 
-The second device is firewalled and Docker-only. The Qwen model assets must
-be prepared on the primary build/GPU environment and made reachable from the
-second device.
+The `C:\Rased` second device is firewalled — no git, no huggingface
+download, no external pulls at container startup. The Qwen model has to
+be packaged on your primary build device and arrive on `C:\Rased` purely
+through `docker pull` (or a one-off image tarball transfer). The GPU runs
+on `C:\Rased`; only the model preparation happens elsewhere.
 
-1. On the primary GPU host, pull the pinned Hugging Face snapshot:
+Pick **one** packaging style.
 
-   ```bash
-   huggingface-cli download Qwen/Qwen3-32B \
-     --revision <PINNED_HF_REVISION_OR_COMMIT> \
-     --local-dir /opt/qwen/Qwen3-32B
-   ```
+### Style A — bake the model into a vLLM image (single `docker pull`)
 
-2. Record the resolved 40-char commit SHA. That value is what
-   `QMO_LLM_MODEL_REVISION` will hold on every backend container.
+Self-contained: the second device runs one `docker pull` and the model is
+already inside the image. Trade-off: the image is large (~60 GB+ for
+Qwen3-32B; ~28 GB for Qwen3-14B).
 
-3. Start the vLLM endpoint on the GPU host (or in a separate container
-   reachable from the second device):
+`Dockerfile.vllm-qwen` on your primary device:
 
-   ```bash
-   python -m vllm.entrypoints.openai.api_server \
-     --model Qwen/Qwen3-32B \
-     --served-model-name Qwen/Qwen3-32B \
-     --host 0.0.0.0 \
-     --port 8000 \
-     --trust-remote-code \
-     --gpu-memory-utilization 0.90
-   ```
+```dockerfile
+FROM vllm/vllm-openai:latest
+RUN pip install --no-cache-dir huggingface_hub && \
+    huggingface-cli download Qwen/Qwen3-32B \
+      --revision <PINNED_HF_REVISION_OR_COMMIT> \
+      --local-dir /models/Qwen3-32B
+ENV HF_HOME=/models
+CMD ["--model", "/models/Qwen3-32B", \
+     "--served-model-name", "Qwen/Qwen3-32B", \
+     "--host", "0.0.0.0", "--port", "8000", \
+     "--trust-remote-code", \
+     "--gpu-memory-utilization", "0.90"]
+```
 
-   Verify it answers:
+Build and publish:
 
-   ```bash
-   curl http://<on-prem-llm-host>:8000/v1/models
-   ```
+```bash
+docker build -f Dockerfile.vllm-qwen -t raneemalan/rased-vllm-qwen:staging .
+docker push raneemalan/rased-vllm-qwen:staging
+```
 
-4. If Qwen3-32B does not fit or its latency on the RTX 4090 is unacceptable,
-   serve `Qwen/Qwen3-14B` the same way and set
-   `QMO_LLM_FALLBACK_MODEL=Qwen/Qwen3-14B`. The backend will then fall
-   back automatically on Qwen3-32B failures.
+Record the resolved 40-char commit SHA — that becomes
+`QMO_LLM_MODEL_REVISION` on the backend.
 
-5. **Do not ask the second-device operator to run Git, run huggingface-cli,
-   or download Qwen.** Only prebuilt images and the running vLLM endpoint
-   need to be reachable from the second device.
+### Style B — ship the model as a volume tarball (smaller image + one file transfer)
+
+Trade-off: the image stays small but the model has to be transferred to
+`C:\Rased` once (USB drive, internal share).
+
+On your primary device:
+
+```bash
+huggingface-cli download Qwen/Qwen3-32B \
+  --revision <PINNED_HF_REVISION_OR_COMMIT> \
+  --local-dir ./Qwen3-32B
+tar -czf qwen3-32b.tar.gz ./Qwen3-32B
+```
+
+Transfer `qwen3-32b.tar.gz` to `C:\Rased`. There, populate a named
+Docker volume from it once:
+
+```powershell
+docker volume create qwen-models
+docker run --rm `
+  -v qwen-models:/dest `
+  -v ${PWD}:/src alpine `
+  sh -c "cd /dest && tar -xzf /src/qwen3-32b.tar.gz"
+```
+
+Mount `qwen-models` into the official `vllm/vllm-openai:<pinned-tag>`
+image and pass `--model /models/Qwen3-32B` in the compose command.
+
+### Fallback model
+
+If Qwen3-32B does not fit on the second device's GPU or its latency is
+unacceptable, repeat the chosen style with `Qwen/Qwen3-14B` and set
+`QMO_LLM_MODEL=Qwen/Qwen3-14B` plus
+`QMO_LLM_FALLBACK_MODEL=Qwen/Qwen3-14B`. The backend's per-call fallback
+still kicks in for transient failures.
+
+### What the second-device operator never has to do
+
+- Run git or `huggingface-cli`.
+- Hit any external network at container startup.
+- Download Qwen weights from Hugging Face.
 
 ## Second device (Docker-only, `C:\Rased`)
 
-Use only the staging compose file. **Do not** use `docker compose down` or
-`-v`. Do not recreate the production stack.
+Use only the staging compose file. Make sure the compose file defines a
+`staging-vllm` service that uses either the baked image (Style A) or the
+official `vllm/vllm-openai` image with the `qwen-models` volume mounted
+(Style B), exposes port 8000 inside the compose network, and has GPU
+access (`deploy.resources.reservations.devices` or the legacy
+`runtime: nvidia` flag, depending on your Docker Desktop setup).
+
+The backend reaches it at `http://staging-vllm:8000/v1`.
+
+**Do not** use `docker compose down` or `-v`. Do not recreate the
+production stack.
 
 ```powershell
 cd C:\Rased
 
-docker compose -f .\docker-compose.yml pull staging-backend staging-frontend
+docker compose -f .\docker-compose.yml pull staging-backend staging-frontend staging-vllm
 
 docker compose -f .\docker-compose.yml run --rm staging-data-permissions
+
+docker compose -f .\docker-compose.yml up -d --no-deps staging-vllm
 
 docker compose -f .\docker-compose.yml up -d --no-deps staging-backend
 
@@ -83,18 +133,27 @@ Invoke-WebRequest http://127.0.0.1:8080/staging/api/build-version -UseBasicParsi
 docker compose -f .\docker-compose.yml ps
 ```
 
+Confirm vLLM is healthy from the second device:
+
+```powershell
+docker compose -f .\docker-compose.yml exec staging-backend `
+  python -c "import urllib.request,json; print(urllib.request.urlopen('http://staging-vllm:8000/v1/models', timeout=5).read())"
+```
+
 ## Env vars to set on the second device for v2
 
 Set these on the staging backend service (`staging-backend`). All have
 backward-compatible defaults — Mu'een keeps answering deterministically if
 the LLM block is omitted, but turning the LLM on requires at minimum
-`QMO_LLM_ENABLED=true` and a real `QMO_LLM_BASE_URL`.
+`QMO_LLM_ENABLED=true` and a real `QMO_LLM_BASE_URL`. Since vLLM runs as
+the `staging-vllm` service inside the same compose network, the URL is
+the compose service name, not an external host.
 
 ```
 QMO_ASSISTANT_ENABLED=true
 QMO_LLM_ENABLED=true
 QMO_LLM_PROVIDER=vllm
-QMO_LLM_BASE_URL=http://<on-prem-llm-host>:8000/v1
+QMO_LLM_BASE_URL=http://staging-vllm:8000/v1
 QMO_LLM_MODEL=Qwen/Qwen3-32B
 QMO_LLM_MODEL_REVISION=<PINNED_HF_REVISION_OR_COMMIT>
 QMO_LLM_FALLBACK_MODEL=Qwen/Qwen3-14B
@@ -129,10 +188,14 @@ QMO_RERANKER_MODEL=qwen3-reranker
    - `post_validation=passed` on most lines
    - `post_validation=failed:hallucinated_number:...` is the only acceptable
      failure mode (and very rare)
-7. Stop the vLLM endpoint briefly. Re-ask a question. Confirm:
+7. Stop the `staging-vllm` container briefly
+   (`docker compose -f .\docker-compose.yml stop staging-vllm`). Re-ask a
+   question in Mu'een. Confirm:
    - Dashboard keeps working
    - Answer is the deterministic draft (Arabic, with evidence)
    - Audit line shows `llm_model_used=` empty + `error=` populated.
+   Restart with
+   `docker compose -f .\docker-compose.yml start staging-vllm`.
 
 ## What NOT to do
 
