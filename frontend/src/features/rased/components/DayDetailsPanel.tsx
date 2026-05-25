@@ -320,17 +320,6 @@ function GroupRow({
   // we can place the tooltip above it. xAt is in viewBox units; the SVG uses
   // preserveAspectRatio="none", so percentage mapping is straightforward.
   const hoverPctX = hoverHour != null ? (hoverHour / 23) * 100 : null;
-  const importantAxisHours = [peak, hoverHour]
-    .filter((hour): hour is number => hour != null && hour >= 0 && hour < 24);
-  const axisHours = Array.from(
-    new Set([
-      ...[0, 4, 8, 12, 16, 20, 23].filter((hour) =>
-        importantAxisHours.every((important) => hour === important || Math.abs(hour - important) > 1),
-      ),
-      ...importantAxisHours,
-    ]),
-  ).sort((a, b) => a - b);
-
   return (
     <div className="rased-day-group">
       <div className="rased-day-group-head">
@@ -412,33 +401,22 @@ function GroupRow({
               </div>
             )}
             <div className="rased-day-group-hour-axis" aria-label={isAr ? "محور الساعات وقيم التوقع" : "Hourly axis and forecast values"}>
-              <div className="rased-day-group-hour-ticks" aria-hidden>
+              <div className="rased-day-group-hour-grid">
                 {slots.map((value, hour) => (
                   <span
                     key={hour}
-                    className={`rased-day-group-hour-tick ${hour === peak ? "is-peak" : ""} ${hoverHour === hour ? "is-hover" : ""}`}
+                    className={`rased-day-group-hour-cell ${hour === peak ? "is-peak" : ""} ${hoverHour === hour ? "is-hover" : ""}`}
                     style={{
-                      left: `${(hour / 23) * 100}%`,
-                      height: value != null ? `${Math.max(6, Math.round((value / max) * 20))}px` : undefined,
                       "--accent": accent,
+                      "--bar-height": value != null ? `${Math.max(5, Math.round((value / max) * 18))}px` : "5px",
                     } as CSSProperties}
-                  />
+                    dir={isAr ? "rtl" : "ltr"}
+                  >
+                    <small>{fmtHourShort(hour)}</small>
+                    <strong>{value != null ? formatNum(Math.round(value), lang) : "—"}</strong>
+                  </span>
                 ))}
               </div>
-              {axisHours.map((hour) => {
-                const value = slots[hour];
-                return (
-                <span
-                  key={hour}
-                  className={`rased-day-group-hour-label ${hour === peak ? "is-peak" : ""} ${hoverHour === hour ? "is-hover" : ""} ${hour === 0 ? "is-start" : ""} ${hour === 23 ? "is-end" : ""}`}
-                  style={{ left: `${(hour / 23) * 100}%`, "--accent": accent } as CSSProperties}
-                  dir={isAr ? "rtl" : "ltr"}
-                >
-                  <small>{fmtHourShort(hour)}</small>
-                  <strong>{value != null ? formatNum(Math.round(value), lang) : "—"}</strong>
-                </span>
-                );
-              })}
             </div>
           </>
         ) : (
