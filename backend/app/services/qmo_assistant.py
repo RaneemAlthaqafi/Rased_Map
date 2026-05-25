@@ -1,9 +1,24 @@
-"""Read-only QMO resource assistant.
+"""Mu'een v2 — read-only QMO resource assistant.
 
-Mu'een is intentionally tool-first: every numeric answer is derived from the
-same port/date-scoped QMO resource queries that power the dashboard. The LLM
-runtime settings are present for future on-prem wording/RAG expansion, but this
-first version does not need an LLM to answer resource numbers.
+Architecture (hybrid, tool-first):
+
+1. Validate the request — selected_port_code, date, message, language.
+2. Classify intent deterministically (LLM is never allowed to bypass scope).
+3. Run the appropriate deterministic QMO tool (port-scoped, never cross-port).
+4. Compose the LLM prompt: system instructions + selected-port context +
+   structured tool result + short conversation memory. No raw CSVs, no other
+   ports, no personal data.
+5. Generate the Arabic-first answer via the local LLM (vLLM / Qwen) only
+   when configured. The LLM rewrites wording; it does not produce numbers.
+6. Post-validate the LLM output — every number it emits must already exist
+   in the tool result, no other port may be referenced, and the answer must
+   stay in QMO resource scope. If validation fails, fall back to the
+   deterministic draft.
+7. Audit — log request metadata, intent, tool used, evidence count, model,
+   pinned revision, fallback usage. No raw personal data, no row payloads.
+
+Numbers come from :mod:`app.services.qmo_tools` exclusively. The LLM is a
+language layer, never a calculator.
 """
 from __future__ import annotations
 
@@ -12,16 +27,8 @@ import re
 from dataclasses import dataclass
 from typing import Iterable
 
-import httpx
-
-from ..config import (
-    QMO_ASSISTANT_ENABLED,
-    QMO_LLM_API_KEY,
-    QMO_LLM_BASE_URL,
-    QMO_LLM_MODEL,
-    QMO_LLM_TIMEOUT_SECONDS,
-)
-from . import qmo_store
+from ..config import QMO_ASSISTANT_ENABLED
+from . import qmo_llm_client, qmo_rag, qmo_store, qmo_tools
 
 ASSISTANT_NAME = "مُعين"
 SUBTITLE = "مساعد راصد الذكي لتوزيع الموارد"
@@ -502,12 +509,33 @@ def answer_question(
         board=board,
         evidence=evidence,
     )
+
+    # Step 2 — classify intent (deterministic; LLM may rephrase later).
     conversation = _conversation_context(history)
     analysis_message = _analysis_message(message, conversation)
     intent = _classify_intent(message)
+    tool_name = _tool_for_intent(intent)
+
+    # Steps 3 + 4 — run the deterministic answer for the intent (tool-first).
     result = _answer_by_intent(ctx, intent, analysis_message)
-    result = _enhance_with_qwen_if_available(ctx, message, result, conversation)
-    _audit(selected_port_code, ctx.date, intent, result)
+    # Stash intent for the LLM-enhance step and strip before returning.
+    result["_intent"] = intent
+
+    # Steps 5 + 6 — LLM rewrite + post-validation. Falls back to deterministic
+    # answer whenever the LLM is unavailable or post-validation fails.
+    result, llm_meta = _enhance_with_llm(ctx, message, result, conversation)
+
+    # Step 7 — audit. No raw user text, no personal data, no row payloads.
+    _audit(
+        port_code=selected_port_code,
+        date=ctx.date,
+        intent=intent,
+        result=result,
+        llm_meta=llm_meta,
+        tool_name=tool_name,
+    )
+
+    result.pop("_intent", None)
     return result
 
 
@@ -1653,11 +1681,55 @@ def _refuse_out_of_scope(lang: str, port_name: str, port_code: int, date: str) -
     )
 
 
-def _llm_is_configured() -> bool:
-    base = (QMO_LLM_BASE_URL or "").strip()
-    if not base or "<" in base or "on-prem-llm-host" in base:
-        return False
-    return bool(QMO_LLM_MODEL.strip())
+# ─── Intent → deterministic-tool mapping (audit + future routing) ────────────
+#
+# The deterministic draft (steps 2-4) is built by the legacy ``_answer_by_intent``
+# router above. Each intent maps to one of the formal 12 tools in
+# :mod:`app.services.qmo_tools` so the audit log records which tool the answer
+# would have called even when the legacy router served the response directly.
+_INTENT_TOOL_MAP: dict[str, str] = {
+    "summary": "get_resource_summary",
+    "gaps": "get_resource_gaps",
+    "lane_gap": "get_lane_gaps",
+    "employee_gap": "get_employee_gaps",
+    "employee_shift": "get_shift_breakdown",
+    "shift_breakdown": "get_shift_breakdown",
+    "shift_stability_1": "get_shift_stability",
+    "shift_stability_2": "get_shift_stability",
+    "shift_stability_3": "get_shift_stability",
+    "critical_reason": "get_critical_reason",
+    "worst_area": "get_priority_rows",
+    "priority": "get_priority_rows",
+    "difference": "get_resource_summary",
+    "definitions": None,  # served from internal text, no QMO tool
+    "greeting": None,
+    "thanks": None,
+    "identity": None,
+    "wellbeing": None,
+    "ack": None,
+    "help": None,
+}
+
+
+def _tool_for_intent(intent: str) -> str | None:
+    return _INTENT_TOOL_MAP.get(intent, "get_resource_summary")
+
+
+# ─── LLM prompt assembly + response generation (steps 4-5) ───────────────────
+
+
+_SYSTEM_PROMPT = (
+    "You are Mu'een, RASID's read-only QMO resource assistant for Saudi land-port operations. "
+    "You run on an on-prem Qwen model through an OpenAI-compatible endpoint, but the deterministic QMO tools are the source of truth. "
+    "Follow Saudi government (SDAIA-aligned) responsible-AI expectations: data minimization, selected-port scope, traceable evidence, "
+    "no personal data, no hidden chain-of-thought, and no autonomous operational commands. "
+    "Answer only from the deterministic draft and the tool evidence rows. "
+    "Do not invent or recompute numbers. Every number in your answer must appear in the tool evidence verbatim. "
+    "Do not mention any port other than the selected one. "
+    "If the user asks for action, phrase it as a supervisor-review recommendation, not an instruction. "
+    "If evidence is thin or missing, say so plainly instead of guessing. "
+    "Use a concise, confident, helpful operator style. Arabic answers must be natural Saudi business Arabic."
+)
 
 
 def _evidence_for_prompt(rows: list[dict], limit: int = 6) -> list[dict]:
@@ -1681,92 +1753,265 @@ def _evidence_for_prompt(rows: list[dict], limit: int = 6) -> list[dict]:
 
 
 def _strip_qwen_thinking(text: str) -> str:
+    """Strip any <think>...</think> blocks Qwen may emit, plus surrounding quotes."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.IGNORECASE | re.DOTALL)
     return text.strip().strip("\"'")
 
 
-def _enhance_with_qwen_if_available(
+_NUMBER_TOKEN_RE = re.compile(r"\d+")
+
+
+def _allowed_numbers(ctx: AssistantContext, result: dict) -> set[str]:
+    """Numbers that may appear in the LLM rewrite.
+
+    Includes:
+      * every number in the deterministic draft answer or recommendation
+      * every number in any evidence row
+      * the selected port code and date components (year, month, day)
+    """
+    allowed: set[str] = set()
+
+    def _scan(value: object) -> None:
+        if value is None:
+            return
+        for match in _NUMBER_TOKEN_RE.finditer(str(value)):
+            allowed.add(match.group(0))
+
+    _scan(result.get("answer"))
+    _scan(result.get("recommendation"))
+    for row in result.get("evidence") or []:
+        for key in (
+            "currentLanes",
+            "recommendedLanes",
+            "extraLanesNeeded",
+            "currentEmployees",
+            "recommendedEmployees",
+            "extraEmployeesNeeded",
+        ):
+            _scan(row.get(key))
+        _scan(row.get("portCode"))
+        _scan(row.get("date"))
+    _scan(ctx.port_code)
+    _scan(ctx.date)
+    # Common standalone tokens that operators read as labels, not facts.
+    for token in ("1", "2", "3", "0"):
+        allowed.add(token)
+    return allowed
+
+
+def _mentions_other_port(text: str, selected_port_code: int) -> bool:
+    normalized = f" {_normalize_text(text)} "
+    for code, aliases in _PORT_ALIASES.items():
+        if code == selected_port_code:
+            continue
+        for alias in aliases:
+            alias_norm = _normalize_text(alias)
+            if len(alias_norm) >= 4 and f" {alias_norm} " in normalized:
+                return True
+    return False
+
+
+def _post_validate_llm_text(
+    *,
+    ctx: AssistantContext,
+    deterministic: dict,
+    llm_text: str,
+) -> tuple[bool, str | None]:
+    """Return ``(ok, reason)`` for an LLM rewrite candidate.
+
+    Hard checks:
+      * No number appears in the rewrite that wasn't already in the
+        deterministic answer/recommendation/evidence (or that isn't part of
+        the selected port code or date).
+      * No port other than the selected one is mentioned.
+      * The text is non-trivial (longer than just whitespace/punctuation).
+    """
+    text = (llm_text or "").strip()
+    if len(text) < 4:
+        return False, "empty_or_too_short"
+
+    if _mentions_other_port(text, ctx.port_code):
+        return False, "mentions_other_port"
+
+    allowed = _allowed_numbers(ctx, deterministic)
+    for match in _NUMBER_TOKEN_RE.finditer(text):
+        token = match.group(0)
+        if token in allowed:
+            continue
+        # Reject any number the model invented, no matter how small. Numbers
+        # are operational; the cost of one hallucinated headcount is high.
+        return False, f"hallucinated_number:{token}"
+
+    return True, None
+
+
+def _generate_via_llm(
+    *,
     ctx: AssistantContext,
     user_message: str,
-    result: dict,
-    conversation: list[dict] | None = None,
-) -> dict:
-    """Let an on-prem Qwen model improve wording, never facts.
+    deterministic: dict,
+    tool_name: str | None,
+    conversation: list[dict] | None,
+) -> tuple[str | None, dict]:
+    """Generate the LLM rewrite. Returns (validated_text, llm_meta).
 
-    The deterministic tool answer remains the source of truth. Qwen receives
-    only selected-port QMO facts and is instructed to preserve every number,
-    avoid new claims, and return a concise operator-facing answer.
+    ``validated_text`` is ``None`` whenever the LLM is unavailable, returns
+    nothing, or fails post-validation — in all cases the caller keeps the
+    deterministic draft.
     """
-    if result.get("refused") or result.get("unavailable") or not _llm_is_configured():
-        return result
+    rt = qmo_llm_client.runtime()
+    meta: dict = {
+        "configured": rt.configured,
+        "enabled": rt.enabled,
+        "provider": rt.provider,
+        "model": rt.model,
+        "revision": rt.revision or None,
+        "fallback_model": rt.fallback_model,
+        "model_used": None,
+        "fallback_used": False,
+        "post_validation": "skipped",
+        "latency_ms": None,
+        "error": None,
+    }
+    if not rt.configured:
+        meta["error"] = "not_configured"
+        return None, meta
 
-    evidence = _evidence_for_prompt(result.get("evidence") or [])
-    system = (
-        "You are Mu'een, RASID's read-only QMO resource assistant for Saudi land-port operations. "
-        "You run on an on-prem Qwen model through an OpenAI-compatible endpoint, but the deterministic QMO tools are the source of truth. "
-        "Follow Saudi government AI-safety expectations: data minimization, selected-port scope, traceable evidence, no personal data, no hidden chain-of-thought, and no autonomous operational commands. "
-        "Answer only from the deterministic draft and evidence rows. Do not invent numbers, ports, events, employee names, causes, or actions. "
-        "If the user asks for action, phrase it as a supervisor-review recommendation, not an instruction. "
-        "Keep the selected port and date scope. If evidence is thin, say that clearly. "
-        "Use a concise, confident, helpful operator style. Arabic answers must be natural Saudi business Arabic."
-    )
+    evidence = _evidence_for_prompt(deterministic.get("evidence") or [])
     history_text = "\n".join(
         f"{item['role']}: {item['content']}"
         for item in (conversation or [])[-6:]
     )
-    payload = {
-        "model": QMO_LLM_MODEL,
-        "messages": [
-            {"role": "system", "content": system},
-            {
-                "role": "user",
-                "content": (
-                    f"Language: {ctx.lang}\n"
-                    f"Selected port: {ctx.port_name} ({ctx.port_code})\n"
-                    f"Date: {ctx.date}\n"
-                    f"Recent conversation: {history_text or 'none'}\n"
-                    f"User question: {user_message}\n"
-                    f"Deterministic draft answer: {result.get('answer')}\n"
-                    f"Deterministic recommendation: {result.get('recommendation') or ''}\n"
-                    f"Evidence rows: {evidence}\n\n"
-                    "Rewrite the answer for the operator. Preserve the exact facts and numbers. "
-                    "Return only the final answer text, no markdown table."
-                ),
-            },
+
+    # Approved-context RAG (disabled by default). Never used for numeric
+    # answers; only to enrich definitions/explanations when the operator
+    # asks a policy-style question.
+    context_snippets: list[str] = []
+    if qmo_rag.is_enabled():
+        snippets = qmo_rag.retrieve_context(
+            selected_port_code=ctx.port_code,
+            question=user_message,
+        )
+        context_snippets = [snippet.text for snippet in snippets if snippet.text]
+
+    user_prompt = (
+        f"Language: {ctx.lang}\n"
+        f"Selected port: {ctx.port_name} ({ctx.port_code})\n"
+        f"Date: {ctx.date}\n"
+        f"Tool: {tool_name or 'none'}\n"
+        f"Recent conversation: {history_text or 'none'}\n"
+        f"User question: {user_message}\n"
+        f"Deterministic draft answer: {deterministic.get('answer')}\n"
+        f"Deterministic recommendation: {deterministic.get('recommendation') or ''}\n"
+        f"Evidence rows: {evidence}\n"
+    )
+    if context_snippets:
+        user_prompt += f"Approved context: {context_snippets}\n"
+    user_prompt += (
+        "\nRewrite the answer for the operator. Preserve every number exactly as in the draft and evidence. "
+        "Do not introduce any number that is not in the draft or evidence. "
+        "Do not mention any other port. Return only the final answer text, no markdown table."
+    )
+
+    llm_result = qmo_llm_client.chat(
+        [
+            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
         ],
-        "temperature": 0.15,
-        "max_tokens": 280,
-    }
-    headers = {"Content-Type": "application/json"}
-    if QMO_LLM_API_KEY:
-        headers["Authorization"] = f"Bearer {QMO_LLM_API_KEY}"
+        rt=rt,
+    )
 
-    url = f"{QMO_LLM_BASE_URL.rstrip('/')}/chat/completions"
-    try:
-        with httpx.Client(timeout=QMO_LLM_TIMEOUT_SECONDS) as client:
-            response = client.post(url, json=payload, headers=headers)
-            response.raise_for_status()
-            data = response.json()
-        content = data.get("choices", [{}])[0].get("message", {}).get("content")
-        if isinstance(content, str) and content.strip():
-            enhanced = dict(result)
-            enhanced["answer"] = _strip_qwen_thinking(content)
-            enhanced["source"] = f"{SOURCE}+{QMO_LLM_MODEL}"
-            return enhanced
-    except Exception as exc:  # pragma: no cover - depends on optional on-prem runtime.
-        _LOG.warning("qmo_assistant_qwen_fallback model=%s error=%s", QMO_LLM_MODEL, exc)
-    return result
+    meta.update(
+        {
+            "model_used": llm_result.model_used,
+            "fallback_used": llm_result.fallback_used,
+            "latency_ms": llm_result.latency_ms,
+            "error": llm_result.error,
+        }
+    )
+
+    if not llm_result.text:
+        return None, meta
+
+    candidate = _strip_qwen_thinking(llm_result.text)
+    ok, reason = _post_validate_llm_text(
+        ctx=ctx,
+        deterministic=deterministic,
+        llm_text=candidate,
+    )
+    meta["post_validation"] = "passed" if ok else f"failed:{reason}"
+    if not ok:
+        return None, meta
+    return candidate, meta
 
 
-def _audit(port_code: int, date: str, intent: str, result: dict) -> None:
-    # Redacted by design: no raw user text, no personal data, no row payloads.
+def _enhance_with_llm(
+    ctx: AssistantContext,
+    user_message: str,
+    result: dict,
+    conversation: list[dict] | None = None,
+) -> tuple[dict, dict]:
+    """Steps 5 + 6 of the pipeline. Returns (final_result, llm_meta)."""
+    if result.get("refused") or result.get("unavailable"):
+        return result, {
+            "configured": qmo_llm_client.is_configured(),
+            "post_validation": "skipped",
+            "error": "skipped_refused_or_unavailable",
+        }
+
+    intent = result.get("_intent")
+    tool_name = _tool_for_intent(str(intent or ""))
+
+    validated_text, meta = _generate_via_llm(
+        ctx=ctx,
+        user_message=user_message,
+        deterministic=result,
+        tool_name=tool_name,
+        conversation=conversation,
+    )
+    if not validated_text:
+        return result, meta
+
+    enhanced = dict(result)
+    enhanced["answer"] = validated_text
+    rt = qmo_llm_client.runtime()
+    enhanced["source"] = f"{SOURCE}+{meta.get('model_used') or rt.model}"
+    return enhanced, meta
+
+
+def _audit(
+    *,
+    port_code: int,
+    date: str,
+    intent: str,
+    result: dict,
+    llm_meta: dict | None = None,
+    tool_name: str | None = None,
+) -> None:
+    """Structured audit log for one assistant turn.
+
+    Redacted by design: no raw user text, no personal data, no evidence-row
+    payloads. Records which tool was selected, how the LLM behaved, and
+    whether post-validation accepted or rejected the rewrite.
+    """
+    meta = llm_meta or {}
     _LOG.info(
-        "qmo_assistant_answer port_code=%s date=%s intent=%s refused=%s evidence_count=%s llm_model=%s llm_base_configured=%s",
+        "qmo_assistant_answer port_code=%s date=%s intent=%s tool=%s refused=%s unavailable=%s "
+        "evidence_count=%s llm_configured=%s llm_provider=%s llm_model=%s llm_revision=%s "
+        "llm_model_used=%s llm_fallback_used=%s post_validation=%s llm_latency_ms=%s",
         port_code,
         date,
         intent,
+        tool_name or "",
         bool(result.get("refused")),
+        bool(result.get("unavailable")),
         len(result.get("evidence") or []),
-        QMO_LLM_MODEL,
-        bool(QMO_LLM_BASE_URL),
+        bool(meta.get("configured")),
+        meta.get("provider"),
+        meta.get("model"),
+        meta.get("revision") or "",
+        meta.get("model_used") or "",
+        bool(meta.get("fallback_used")),
+        meta.get("post_validation") or "skipped",
+        meta.get("latency_ms"),
     )

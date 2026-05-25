@@ -24,19 +24,53 @@ QMO_UPLOAD_DIR = Path(os.getenv("RASED_QMO_UPLOAD_DIR", str(DATA_DIR / "qmo-data
 # while any admin upload or mounted export still takes precedence.
 QMO_SEED_DIR = Path(os.getenv("RASED_QMO_SEED_DIR", str(Path(__file__).resolve().parent.parent / "qmo-seed")))
 
-# QMO assistant runtime. Numeric answers are grounded in deterministic QMO
-# tools; when configured, an on-prem Qwen runtime (vLLM/Ollama OpenAI-compatible
-# API on the RTX 4090 host) only improves wording and conversational flow.
-QMO_ASSISTANT_ENABLED = os.getenv("QMO_ASSISTANT_ENABLED", "true").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
-}
+# Mu'een v2 assistant runtime.
+#
+# Numeric answers are derived from deterministic QMO tools — never from the LLM.
+# When configured, an on-prem Qwen runtime (vLLM OpenAI-compatible API on the
+# RTX 4090 host) is used only for:
+#   - intent understanding fallback
+#   - Arabic response generation
+#   - summarization, explanation, definitions
+#   - conversational smoothness
+#
+# Every number in the final answer must come from a trusted tool result. The
+# pipeline post-validates the LLM output and falls back to the deterministic
+# answer if the model invents a number or references a different port.
+
+
+def _bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+QMO_ASSISTANT_ENABLED = _bool_env("QMO_ASSISTANT_ENABLED", True)
+
+# LLM runtime — vLLM is the staging primary; ollama is only a dev-machine POC.
+QMO_LLM_ENABLED = _bool_env("QMO_LLM_ENABLED", False)
+QMO_LLM_PROVIDER = os.getenv("QMO_LLM_PROVIDER", "vllm").strip().lower() or "vllm"
 QMO_LLM_BASE_URL = os.getenv("QMO_LLM_BASE_URL", "http://<on-prem-llm-host>:8000/v1")
-QMO_LLM_MODEL = os.getenv("QMO_LLM_MODEL", "qwen3-32b")
+
+# Pin the exact Hugging Face snapshot revision/commit before deployment.
+# Do not rely on floating "latest". Operators set this from the model card
+# (e.g. a 40-char commit SHA) so the staging build is reproducible.
+QMO_LLM_MODEL = os.getenv("QMO_LLM_MODEL", "Qwen/Qwen3-32B")
+QMO_LLM_MODEL_REVISION = os.getenv("QMO_LLM_MODEL_REVISION", "").strip()
+QMO_LLM_FALLBACK_MODEL = os.getenv("QMO_LLM_FALLBACK_MODEL", "Qwen/Qwen3-14B")
+
 QMO_LLM_API_KEY = os.getenv("QMO_LLM_API_KEY", "").strip()
-QMO_LLM_TIMEOUT_SECONDS = float(os.getenv("QMO_LLM_TIMEOUT_SECONDS", "8"))
+QMO_LLM_TIMEOUT_SECONDS = float(os.getenv("QMO_LLM_TIMEOUT_SECONDS", "20"))
+QMO_LLM_MAX_TOKENS = int(os.getenv("QMO_LLM_MAX_TOKENS", "700"))
+QMO_LLM_TEMPERATURE = float(os.getenv("QMO_LLM_TEMPERATURE", "0.2"))
+
+# RAG is OFF by default in staging. When enabled later, it MUST NOT be used for
+# numeric QMO answers — only for approved policy/context/definitions material.
+QMO_RAG_ENABLED = _bool_env("QMO_RAG_ENABLED", False)
+QMO_VECTOR_STORE = os.getenv("QMO_VECTOR_STORE", "qdrant").strip().lower() or "qdrant"
+QMO_EMBEDDING_MODEL = os.getenv("QMO_EMBEDDING_MODEL", "qwen3-embedding").strip()
+QMO_RERANKER_MODEL = os.getenv("QMO_RERANKER_MODEL", "qwen3-reranker").strip()
 
 # Where the latest uploaded Excel is stored (overwritten on each upload).
 EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"

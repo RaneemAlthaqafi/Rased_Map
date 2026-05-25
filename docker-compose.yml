@@ -29,11 +29,25 @@ services:
       - RASED_ADMIN_PASSWORD=${RASED_ADMIN_PASSWORD:-Admin@123}
       - RASED_AUTH_SECRET=${RASED_AUTH_SECRET:-rased-local-auth-secret-change-me}
       - RASED_AUTH_HOURS=${RASED_AUTH_HOURS:-8}
+      # Mu'een v2 assistant — tool-first; LLM is an optional language layer.
       - QMO_ASSISTANT_ENABLED=${QMO_ASSISTANT_ENABLED:-true}
+      - QMO_LLM_ENABLED=${QMO_LLM_ENABLED:-false}
+      - QMO_LLM_PROVIDER=${QMO_LLM_PROVIDER:-vllm}
       - QMO_LLM_BASE_URL=${QMO_LLM_BASE_URL:-http://<on-prem-llm-host>:8000/v1}
-      - QMO_LLM_MODEL=${QMO_LLM_MODEL:-qwen3-32b}
+      - QMO_LLM_MODEL=${QMO_LLM_MODEL:-Qwen/Qwen3-32B}
+      # Pin the exact Hugging Face snapshot revision before deployment. Empty
+      # string here means "not pinned" — staging deploys MUST set this from
+      # the model card so the audit log records the served snapshot.
+      - QMO_LLM_MODEL_REVISION=${QMO_LLM_MODEL_REVISION:-}
+      - QMO_LLM_FALLBACK_MODEL=${QMO_LLM_FALLBACK_MODEL:-Qwen/Qwen3-14B}
       - QMO_LLM_API_KEY=${QMO_LLM_API_KEY:-}
-      - QMO_LLM_TIMEOUT_SECONDS=${QMO_LLM_TIMEOUT_SECONDS:-8}
+      - QMO_LLM_TIMEOUT_SECONDS=${QMO_LLM_TIMEOUT_SECONDS:-20}
+      - QMO_LLM_MAX_TOKENS=${QMO_LLM_MAX_TOKENS:-700}
+      - QMO_LLM_TEMPERATURE=${QMO_LLM_TEMPERATURE:-0.2}
+      - QMO_RAG_ENABLED=${QMO_RAG_ENABLED:-false}
+      - QMO_VECTOR_STORE=${QMO_VECTOR_STORE:-qdrant}
+      - QMO_EMBEDDING_MODEL=${QMO_EMBEDDING_MODEL:-qwen3-embedding}
+      - QMO_RERANKER_MODEL=${QMO_RERANKER_MODEL:-qwen3-reranker}
     volumes:
       - rased-data:/app/data
     healthcheck:
