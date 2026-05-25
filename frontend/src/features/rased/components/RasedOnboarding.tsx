@@ -46,6 +46,7 @@ type CardPosition = {
 interface Props {
   hasSelectedPort: boolean;
   onOpenSamplePort?: () => void;
+  onPrepareResourceStatus?: () => void;
 }
 
 const TOUR_STEPS: TourStep[] = [
@@ -181,7 +182,7 @@ const TOUR_STEPS: TourStep[] = [
   },
   {
     id: "resource-status",
-    selector: ".rased-resource-status-button, .rased-qmo-board, .rased-panel",
+    selector: ".rased-qmo-board, .rased-resource-status-button",
     accent: "#34B27C",
     title: {
       ar: "حالة الموارد",
@@ -198,6 +199,29 @@ const TOUR_STEPS: TourStep[] = [
     targetLabel: {
       ar: "حالة الموارد",
       en: "Resource status",
+    },
+    action: "openPort",
+    requiresPort: true,
+  },
+  {
+    id: "mueen-assistant",
+    selector: ".rased-qmo-assistant-launcher",
+    accent: "#0996D4",
+    title: {
+      ar: "مُعين داخل حالة الموارد",
+      en: "Mu'een in Resource Status",
+    },
+    body: {
+      ar: "مُعين هو مساعد راصد الذكي لتوزيع الموارد. يجيب فقط من بيانات QMO الخاصة بالمنفذ المفتوح، ويعرض الدليل بنفس منطق جدول حالة الموارد حتى تكون الأرقام قابلة للمراجعة.",
+      en: "Mu'een is RASID's intelligent resource-distribution assistant. It answers only from the open port's QMO data and shows evidence using the same logic as the Resource Status table.",
+    },
+    objective: {
+      ar: "استخدمه للسؤال عن الأولوية، النقص، المناوبات، الركاب، الشحن، أو سبب الحالة.",
+      en: "Use it for priority, gaps, shifts, passengers, cargo, or why a row needs attention.",
+    },
+    targetLabel: {
+      ar: "مُعين",
+      en: "Mu'een",
     },
     action: "openPort",
     requiresPort: true,
@@ -312,7 +336,38 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
+function scrollTourTargetIntoView(target: HTMLElement | null, stepId: string): void {
+  if (!target) return;
+
+  const behavior: ScrollBehavior = prefersReducedMotion() ? "auto" : "smooth";
+  const isResourceStep = stepId === "resource-status" || stepId === "mueen-assistant";
+  const panelBody = isResourceStep
+    ? target.closest(".rased-panel")?.querySelector<HTMLElement>(".rased-panel-body")
+    : null;
+
+  if (panelBody) {
+    const targetRect = target.getBoundingClientRect();
+    const bodyRect = panelBody.getBoundingClientRect();
+    const nextTop =
+      panelBody.scrollTop +
+      targetRect.top -
+      bodyRect.top -
+      Math.max(18, panelBody.clientHeight * 0.28);
+
+    panelBody.scrollTo({
+      top: Math.max(0, nextTop),
+      behavior,
+    });
+  }
+
+  target.scrollIntoView({
+    block: isResourceStep ? "center" : "nearest",
+    inline: "nearest",
+    behavior,
+  });
+}
+
+export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort, onPrepareResourceStatus }: Props) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -466,13 +521,21 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    const target = visibleElement(currentStep.selector);
-    target?.scrollIntoView({
-      block: currentStep.id === "resource-status" ? "center" : "nearest",
-      inline: "nearest",
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-    });
-  }, [currentStep.selector, open, stepIndex]);
+    const isResourceStep = currentStep.id === "resource-status" || currentStep.id === "mueen-assistant";
+    if (isResourceStep) {
+      onPrepareResourceStatus?.();
+    }
+
+    const delays = isResourceStep ? [40, 220, 520] : [0];
+    const timers = delays.map((delay) =>
+      window.setTimeout(() => {
+        const target = visibleElement(currentStep.selector);
+        scrollTourTargetIntoView(target, currentStep.id);
+        measure();
+      }, delay),
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [currentStep.id, currentStep.selector, measure, onPrepareResourceStatus, open, stepIndex]);
 
   useEffect(() => {
     if (!open) return;

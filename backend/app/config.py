@@ -24,9 +24,9 @@ QMO_UPLOAD_DIR = Path(os.getenv("RASED_QMO_UPLOAD_DIR", str(DATA_DIR / "qmo-data
 # while any admin upload or mounted export still takes precedence.
 QMO_SEED_DIR = Path(os.getenv("RASED_QMO_SEED_DIR", str(Path(__file__).resolve().parent.parent / "qmo-seed")))
 
-# QMO assistant runtime. The first implementation answers numeric questions
-# through local deterministic tools only; these settings reserve the on-prem
-# OpenAI-compatible vLLM/Ollama endpoint for later wording/RAG expansion.
+# QMO assistant runtime. Numeric answers are grounded in deterministic QMO
+# tools; when configured, an on-prem Qwen runtime (vLLM/Ollama OpenAI-compatible
+# API on the RTX 4090 host) only improves wording and conversational flow.
 QMO_ASSISTANT_ENABLED = os.getenv("QMO_ASSISTANT_ENABLED", "true").strip().lower() in {
     "1",
     "true",

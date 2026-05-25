@@ -44,8 +44,8 @@ const LABELS = {
     unavailable: "مُعين غير متاح مؤقتا. حاول مرة أخرى لاحقا.",
     recommendation: "توصية تشغيلية",
     evidence: "الدليل من بيانات QMO",
-    quickPrompts: ["وش الأولوية الآن؟", "وين أكبر نقص؟", "لخّص المناوبة الثانية", "هل الوضع مستقر؟"],
-    initial: (portName: string) => `أنا مُعين، مربوط الآن ببيانات QMO لمنفذ ${portName} فقط. اسألني عن النقص، الأولوية، المناوبات، المسارات أو الموظفين، وسأجيب بأرقام ودليل مختصر بدون الخروج عن بيانات هذا المنفذ.`,
+    quickPrompts: ["رتّب الأولويات", "وين أكبر نقص؟", "قارن المناوبات", "ركّز على الشحن", "ركّز على الركاب"],
+    initial: (portName: string) => `أنا مُعين، مربوط الآن ببيانات QMO لمنفذ ${portName} فقط. أقدر أتحاور معك عن الأولوية، النقص، المناوبات، الشحن، الركاب، والمسارات، وأعرض الدليل بنفس منطق جدول حالة الموارد بدون اختراع أرقام.`,
     cols: {
       port: "المنفذ",
       code: "الرمز",
@@ -71,15 +71,15 @@ const LABELS = {
     ready: "Ready",
     inactive: "Inactive",
     close: "Close",
-    aiDisclosure: "Operational resource assistant",
-    inputPlaceholder: "Ask about resources for this port...",
+    aiDisclosure: "QMO-grounded assistant, Qwen-enhanced when the on-prem model is enabled",
+    inputPlaceholder: "Ask about priorities, gaps, shifts, cargo, passengers...",
     send: "Send",
-    loading: "Checking trusted QMO data...",
+    loading: "Checking QMO evidence for the selected port...",
     unavailable: "Mu'een is temporarily unavailable. Please try again later.",
     recommendation: "Operational recommendation",
     evidence: "Evidence",
-    quickPrompts: ["What is the priority now?", "Where is the biggest gap?", "Summarize shift 2", "Is the situation stable?"],
-    initial: (portName: string) => `I am Mu'een, currently connected to ${portName}. I only answer from trusted QMO data for this port.`,
+    quickPrompts: ["Rank priorities", "Where is the biggest gap?", "Compare shifts", "Focus on cargo", "Focus on passengers"],
+    initial: (portName: string) => `I am Mu'een, connected only to trusted QMO data for ${portName}. Ask me about priorities, gaps, shifts, cargo, passengers, lanes, or staffing; I will answer with evidence from the Resource Status logic.`,
     cols: {
       port: "Port",
       code: "Code",
@@ -127,6 +127,52 @@ function formatCell(value: string | number | null | undefined, lang: "ar" | "en"
   return value;
 }
 
+function evidenceLaneKind(row: QmoAssistantEvidenceRow): "cargo" | "passenger" | null {
+  const text = `${row.laneType ?? ""} ${row.procedure ?? ""}`.toLowerCase();
+  if (text.includes("cargo") || text.includes("truck") || text.includes("شحن")) return "cargo";
+  if (text.includes("passenger") || text.includes("vehicle") || text.includes("ركاب")) return "passenger";
+  return null;
+}
+
+function evidenceDirectionKind(row: QmoAssistantEvidenceRow): "arrival" | "departure" | null {
+  const text = `${row.direction ?? ""}`.toLowerCase();
+  if (text.includes("depart") || text.includes("out") || text.includes("export") || text.includes("مغادرة") || text.includes("تصدير")) {
+    return "departure";
+  }
+  if (text.includes("arrival") || text.includes("in") || text.includes("import") || text.includes("قدوم") || text.includes("استيراد")) {
+    return "arrival";
+  }
+  return null;
+}
+
+function evidenceLaneTypeLabel(row: QmoAssistantEvidenceRow, lang: "ar" | "en"): string {
+  const kind = evidenceLaneKind(row);
+  if (kind === "cargo") return lang === "ar" ? "شحن" : "Cargo";
+  if (kind === "passenger") return lang === "ar" ? "ركاب" : "Passenger";
+  return formatCell(row.laneType, lang);
+}
+
+function evidenceDirectionLabel(row: QmoAssistantEvidenceRow, lang: "ar" | "en"): string {
+  const direction = evidenceDirectionKind(row);
+  const lane = evidenceLaneKind(row);
+  if (!direction) return formatCell(row.direction, lang);
+  if (lane === "cargo") {
+    if (lang === "ar") return direction === "arrival" ? "استيراد" : "تصدير";
+    return direction === "arrival" ? "Import" : "Export";
+  }
+  if (lang === "ar") return direction === "arrival" ? "قدوم" : "مغادرة";
+  return direction === "arrival" ? "Arrival" : "Departure";
+}
+
+function gapCell(value: number | null | undefined, gap: number | null | undefined, lang: "ar" | "en") {
+  return (
+    <span className="rased-qmo-assistant-metric">
+      <strong>{formatCell(value, lang)}</strong>
+      {gap && gap > 0 ? <small>+{formatCell(gap, lang)}</small> : null}
+    </span>
+  );
+}
+
 function EvidenceTable({
   rows,
   lang,
@@ -143,38 +189,24 @@ function EvidenceTable({
         <table>
           <thead>
             <tr>
-              <th>{labels.port}</th>
-              <th>{labels.code}</th>
-              <th>{labels.date}</th>
+              <th>{labels.laneType}</th>
               <th>{labels.direction}</th>
               <th>{labels.procedure}</th>
-              <th>{labels.laneType}</th>
               <th>{labels.shift}</th>
-              <th>{labels.currentLanes}</th>
               <th>{labels.recommendedLanes}</th>
-              <th>{labels.extraLanes}</th>
-              <th>{labels.currentEmployees}</th>
               <th>{labels.recommendedEmployees}</th>
-              <th>{labels.extraEmployees}</th>
               <th>{labels.status}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row, index) => (
               <tr key={`${row.portCode}-${row.date}-${row.procedure ?? "row"}-${row.shift ?? ""}-${index}`}>
-                <td>{formatCell(row.portName, lang)}</td>
-                <td>{formatCell(row.portCode, lang)}</td>
-                <td>{formatCell(row.date, lang)}</td>
-                <td>{formatCell(row.direction, lang)}</td>
+                <td>{evidenceLaneTypeLabel(row, lang)}</td>
+                <td>{evidenceDirectionLabel(row, lang)}</td>
                 <td>{formatCell(row.procedure, lang)}</td>
-                <td>{formatCell(row.laneType, lang)}</td>
                 <td>{formatCell(row.shift, lang)}</td>
-                <td>{formatCell(row.currentLanes, lang)}</td>
-                <td>{formatCell(row.recommendedLanes, lang)}</td>
-                <td>{formatCell(row.extraLanesNeeded, lang)}</td>
-                <td>{formatCell(row.currentEmployees, lang)}</td>
-                <td>{formatCell(row.recommendedEmployees, lang)}</td>
-                <td>{formatCell(row.extraEmployeesNeeded, lang)}</td>
+                <td>{gapCell(row.recommendedLanes, row.extraLanesNeeded, lang)}</td>
+                <td>{gapCell(row.recommendedEmployees, row.extraEmployeesNeeded, lang)}</td>
                 <td>
                   <span className={`rased-qmo-assistant-status is-${row.attentionFlag ?? row.status ?? "stable"}`}>
                     {formatCell(row.status, lang)}
@@ -264,6 +296,13 @@ export function QmoAssistantPanel({
     const text = rawText.trim();
     if (!text || !active || sending) return;
 
+    const history = messages
+      .slice(-8)
+      .map((message) => ({
+        role: message.role,
+        content: message.content,
+      }));
+
     const userMessage: ChatMessage = {
       id: `user-${Date.now()}`,
       role: "user",
@@ -279,6 +318,7 @@ export function QmoAssistantPanel({
         date: selectedDate,
         message: text,
         language: lang,
+        history,
       });
       setMessages((current) => [
         ...current,
@@ -321,6 +361,8 @@ export function QmoAssistantPanel({
       <header className="rased-day-panel-head rased-qmo-assistant-panel-head">
         <div className="rased-qmo-assistant-title">
           <strong>{labels.name}</strong>
+          <span>{labels.subtitle}</span>
+          <small>{labels.aiDisclosure}</small>
         </div>
         <button
           type="button"

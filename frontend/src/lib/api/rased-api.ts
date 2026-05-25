@@ -456,6 +456,7 @@ export async function askQmoAssistant(params: {
   date: string;
   message: string;
   language?: "ar" | "en";
+  history?: Array<{ role: "assistant" | "user"; content: string }>;
 }): Promise<QmoAssistantResponse> {
   return postJson<QmoAssistantResponse>(`${API_BASE}/api/qmo/assistant`, params);
 }

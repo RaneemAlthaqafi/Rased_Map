@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { ForecastPoint, EventInfo } from "@/lib/api/rased-api";
 import { fetchHourlyForecast, fetchEvents, type HourlyForecastPoint } from "@/lib/api/rased-api";
 import type { PortSeed } from "../data/ports";
@@ -306,6 +306,11 @@ function GroupRow({
     const hh = h % 12 === 0 ? 12 : h % 12;
     return `${hh}:00 ${period}`;
   };
+  const fmtHourShort = (h: number) => {
+    const period = isAr ? (h >= 12 ? "م" : "ص") : (h >= 12 ? "p" : "a");
+    const hh = h % 12 === 0 ? 12 : h % 12;
+    return `${hh}${period}`;
+  };
   const peak12 = fmtHour(peak);
 
   const hasAny = slots.some((v) => v != null);
@@ -408,6 +413,21 @@ function GroupRow({
                 </span>
               </div>
             )}
+            <div
+              className="rased-day-group-hour-strip"
+              aria-label={isAr ? "قيم التوقع لكل ساعة" : "Forecast value by hour"}
+            >
+              {slots.map((value, hour) => (
+                <span
+                  key={hour}
+                  className={`rased-day-group-hour-cell ${hour === peak ? "is-peak" : ""} ${hoverHour === hour ? "is-hover" : ""}`}
+                  style={hour === peak ? { "--accent": accent } as CSSProperties : undefined}
+                >
+                  <small>{fmtHourShort(hour)}</small>
+                  <strong>{value != null ? formatNum(Math.round(value), lang) : "—"}</strong>
+                </span>
+              ))}
+            </div>
           </>
         ) : (
           <span className="rased-day-group-spark-empty">{isAr ? "لا توزيع ساعي" : "No hourly data"}</span>
