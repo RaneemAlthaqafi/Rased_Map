@@ -33,18 +33,19 @@ const LABELS = {
     name: "مُعين",
     subtitle: "مساعد راصد الذكي لتوزيع الموارد",
     currentPort: "المنفذ الحالي",
-    choosePort: "اختر منفذا من الخريطة أو الجدول لتفعيل مُعين",
+    choosePort: "اختر منفذاً من الخريطة لتفعيل مُعين",
     ready: "جاهز",
     inactive: "غير مفعل",
     close: "إغلاق",
-    aiDisclosure: "مساعد موارد تشغيلي",
-    inputPlaceholder: "اسأل عن الموارد في هذا المنفذ...",
+    aiDisclosure: "مساعد موارد تشغيلي مدعوم بتحليل QMO و Qwen عند تفعيله",
+    inputPlaceholder: "اسأل عن الأولوية، النقص، المناوبة، أو الإجراء...",
     send: "إرسال",
-    loading: "جاري التحقق من بيانات QMO...",
+    loading: "مُعين يحلل بيانات QMO للمنفذ المحدد...",
     unavailable: "مُعين غير متاح مؤقتا. حاول مرة أخرى لاحقا.",
     recommendation: "توصية تشغيلية",
-    evidence: "الأدلة",
-    initial: (portName: string) => `أنا مُعين. اسألني عن احتياج المسارات والموظفين في منفذ ${portName}.`,
+    evidence: "الدليل من بيانات QMO",
+    quickPrompts: ["وش الأولوية الآن؟", "وين أكبر نقص؟", "لخّص المناوبة الثانية", "هل الوضع مستقر؟"],
+    initial: (portName: string) => `أنا مُعين، مربوط الآن ببيانات QMO لمنفذ ${portName} فقط. اسألني عن النقص، الأولوية، المناوبات، المسارات أو الموظفين، وسأجيب بأرقام ودليل مختصر بدون الخروج عن بيانات هذا المنفذ.`,
     cols: {
       port: "المنفذ",
       code: "الرمز",
@@ -77,6 +78,7 @@ const LABELS = {
     unavailable: "Mu'een is temporarily unavailable. Please try again later.",
     recommendation: "Operational recommendation",
     evidence: "Evidence",
+    quickPrompts: ["What is the priority now?", "Where is the biggest gap?", "Summarize shift 2", "Is the situation stable?"],
     initial: (portName: string) => `I am Mu'een, currently connected to ${portName}. I only answer from trusted QMO data for this port.`,
     cols: {
       port: "Port",
@@ -258,9 +260,8 @@ export function QmoAssistantPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  async function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const text = input.trim();
+  async function submitText(rawText: string) {
+    const text = rawText.trim();
     if (!text || !active || sending) return;
 
     const userMessage: ChatMessage = {
@@ -300,6 +301,11 @@ export function QmoAssistantPanel({
     } finally {
       setSending(false);
     }
+  }
+
+  async function sendMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await submitText(input);
   }
 
   return (
@@ -353,6 +359,19 @@ export function QmoAssistantPanel({
             </article>
           ) : null}
           <div ref={endRef} />
+        </div>
+
+        <div className="rased-qmo-assistant-prompts" aria-label={isAr ? "أسئلة مقترحة" : "Suggested prompts"}>
+          {labels.quickPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              onClick={() => submitText(prompt)}
+              disabled={!active || sending}
+            >
+              {prompt}
+            </button>
+          ))}
         </div>
 
         <form className="rased-qmo-assistant-composer" onSubmit={sendMessage}>
