@@ -193,7 +193,7 @@
 
 .route {
   display: grid;
-  grid-template-columns: repeat(8, minmax(14px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(14px, 1fr));
   gap: 5px;
   align-items: center;
 }

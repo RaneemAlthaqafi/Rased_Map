@@ -267,11 +267,17 @@ class QmoResourceTableResponse(BaseModel):
     rows: list[QmoResourceTableRow] = Field(default_factory=list)
 
 
+class QmoAssistantHistoryMessage(BaseModel):
+    role: str = Field(..., pattern=r"^(assistant|user)$")
+    content: str = Field(..., min_length=1, max_length=1200)
+
+
 class QmoAssistantRequest(BaseModel):
     selected_port_code: int = Field(..., ge=1)
     date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
     message: str = Field(..., min_length=1, max_length=1000)
     language: str | None = Field(default=None, pattern=r"^(ar|en)$")
+    history: list[QmoAssistantHistoryMessage] = Field(default_factory=list, max_length=10)
 
 
 class QmoAssistantEvidenceRow(BaseModel):

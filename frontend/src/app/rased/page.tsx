@@ -173,6 +173,25 @@ function RasedPageContent() {
     }
   }, []);
 
+  const handlePrepareResourceStatusTour = useCallback(() => {
+    const samplePort =
+      selectedPortCd ??
+      ports.find((port) => port.portCd === "35")?.portCd ??
+      ports[0]?.portCd ??
+      null;
+
+    if (samplePort && samplePort !== selectedPortCd) {
+      handleSelect(samplePort);
+    } else if (samplePort) {
+      setPanelSegment("general");
+    }
+
+    setDayDetailDate(null);
+    setDayDetailGroup(null);
+    setResourceDetailOpen(false);
+    setQmoAssistantOpen(false);
+  }, [handleSelect, ports, selectedPortCd]);
+
   const handlePassengerDirectionChange = useCallback((direction: 1 | 2) => {
     setPassengerDirection(direction);
     if (dayDetailDate) {
@@ -336,6 +355,7 @@ function RasedPageContent() {
         <TimeframeStrip lastUpdatedAt={lastUpdatedAt} />
         <RasedOnboarding
           hasSelectedPort={!!selectedPortCd}
+          onPrepareResourceStatus={handlePrepareResourceStatusTour}
           onOpenSamplePort={() => {
             const samplePort =
               selectedPortCd ??

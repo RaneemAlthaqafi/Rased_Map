@@ -442,6 +442,7 @@ def qmo_resource_assistant(payload: QmoAssistantRequest):
         date=payload.date,
         message=payload.message,
         language=payload.language,
+        history=[item.model_dump() for item in payload.history],
     )
 
 

@@ -296,6 +296,10 @@ _VAGUE_RESOURCE_TERMS = (
     "action",
     "recommend",
     "recommendation",
+    "rank",
+    "compare",
+    "plan",
+    "best action",
     "bottleneck",
     "worst",
     "highest",
@@ -304,6 +308,12 @@ _VAGUE_RESOURCE_TERMS = (
     "ready",
     "healthy",
     "ok",
+    "رتب",
+    "رتّب",
+    "قارن",
+    "خطة",
+    "الخطة",
+    "تصرف",
     "زبدة",
     "الخلاصة",
     "مختصر",
@@ -418,6 +428,7 @@ def answer_question(
     date: str,
     message: str,
     language: str | None = None,
+    history: list[dict] | None = None,
 ) -> dict:
     """Answer one QMO resource-management question for one selected port."""
     lang = _detect_language(message, language)
@@ -491,11 +502,45 @@ def answer_question(
         board=board,
         evidence=evidence,
     )
+    conversation = _conversation_context(history)
+    analysis_message = _analysis_message(message, conversation)
     intent = _classify_intent(message)
-    result = _answer_by_intent(ctx, intent, message)
-    result = _enhance_with_qwen_if_available(ctx, message, result)
+    result = _answer_by_intent(ctx, intent, analysis_message)
+    result = _enhance_with_qwen_if_available(ctx, message, result, conversation)
     _audit(selected_port_code, ctx.date, intent, result)
     return result
+
+
+def _conversation_context(history: list[dict] | None) -> list[dict]:
+    """Return a tiny, redacted conversation window for follow-up questions.
+
+    The assistant remains selected-port scoped. This history is used only to
+    resolve conversational references like "what about cargo?" or "and shift 2?"
+    and to help the optional on-prem Qwen model keep tone coherent.
+    """
+    clean: list[dict] = []
+    for item in (history or [])[-8:]:
+        role = str(item.get("role") or "").strip()
+        content = re.sub(r"\s+", " ", str(item.get("content") or "")).strip()
+        if role not in {"assistant", "user"} or not content:
+            continue
+        clean.append({"role": role, "content": content[:700]})
+    return clean
+
+
+def _analysis_message(message: str, conversation: list[dict]) -> str:
+    """Blend recent context into short follow-ups without overriding the ask."""
+    normalized = _normalize_text(message)
+    if len(normalized) > 28 or not conversation:
+        return message
+    if _has_any_term(normalized, _GREETING_TERMS + _THANKS_TERMS + _IDENTITY_TERMS + _WELLBEING_TERMS):
+        return message
+    recent_user = " ".join(
+        item["content"]
+        for item in conversation[-4:]
+        if item["role"] == "user"
+    )
+    return f"{recent_user}\nFollow-up: {message}".strip()
 
 
 def _detect_language(message: str, requested: str | None) -> str:
@@ -716,8 +761,16 @@ def _classify_intent(message: str) -> str:
         "action",
         "recommend",
         "recommendation",
+        "rank",
+        "plan",
+        "best action",
         "what should",
         "next step",
+        "رتب",
+        "رتّب",
+        "خطة",
+        "الخطة",
+        "تصرف",
         "الأولوية",
         "الاولوية",
         "الأولويات",
@@ -749,6 +802,8 @@ def _classify_intent(message: str) -> str:
         "by shift",
         "shift breakdown",
         "compare shifts",
+        "compare",
+        "قارن",
         "كل شفت",
         "كل مناوبة",
         "حسب الشفت",
@@ -1630,7 +1685,12 @@ def _strip_qwen_thinking(text: str) -> str:
     return text.strip().strip("\"'")
 
 
-def _enhance_with_qwen_if_available(ctx: AssistantContext, user_message: str, result: dict) -> dict:
+def _enhance_with_qwen_if_available(
+    ctx: AssistantContext,
+    user_message: str,
+    result: dict,
+    conversation: list[dict] | None = None,
+) -> dict:
     """Let an on-prem Qwen model improve wording, never facts.
 
     The deterministic tool answer remains the source of truth. Qwen receives
@@ -1643,10 +1703,16 @@ def _enhance_with_qwen_if_available(ctx: AssistantContext, user_message: str, re
     evidence = _evidence_for_prompt(result.get("evidence") or [])
     system = (
         "You are Mu'een, RASID's read-only QMO resource assistant for Saudi land-port operations. "
-        "Answer only from the provided deterministic draft and evidence. "
-        "Do not invent numbers, ports, events, names, employees, causes, or actions. "
-        "Keep the selected port and date scope. If the evidence is thin, say that clearly. "
-        "Use a concise, confident operator style. Arabic answers must be natural Saudi business Arabic."
+        "You run on an on-prem Qwen model through an OpenAI-compatible endpoint, but the deterministic QMO tools are the source of truth. "
+        "Follow Saudi government AI-safety expectations: data minimization, selected-port scope, traceable evidence, no personal data, no hidden chain-of-thought, and no autonomous operational commands. "
+        "Answer only from the deterministic draft and evidence rows. Do not invent numbers, ports, events, employee names, causes, or actions. "
+        "If the user asks for action, phrase it as a supervisor-review recommendation, not an instruction. "
+        "Keep the selected port and date scope. If evidence is thin, say that clearly. "
+        "Use a concise, confident, helpful operator style. Arabic answers must be natural Saudi business Arabic."
+    )
+    history_text = "\n".join(
+        f"{item['role']}: {item['content']}"
+        for item in (conversation or [])[-6:]
     )
     payload = {
         "model": QMO_LLM_MODEL,
@@ -1658,6 +1724,7 @@ def _enhance_with_qwen_if_available(ctx: AssistantContext, user_message: str, re
                     f"Language: {ctx.lang}\n"
                     f"Selected port: {ctx.port_name} ({ctx.port_code})\n"
                     f"Date: {ctx.date}\n"
+                    f"Recent conversation: {history_text or 'none'}\n"
                     f"User question: {user_message}\n"
                     f"Deterministic draft answer: {result.get('answer')}\n"
                     f"Deterministic recommendation: {result.get('recommendation') or ''}\n"
