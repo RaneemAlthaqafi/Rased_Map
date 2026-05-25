@@ -6,6 +6,13 @@ import { fetchHourlyForecast, fetchEvents, type HourlyForecastPoint } from "@/li
 import type { PortSeed } from "../data/ports";
 import { formatDateFull, formatNum } from "../lib/format";
 import { colorForGroup } from "../lib/colors";
+import {
+  eventDisplayName,
+  eventMetaText,
+  translateEventCategory,
+  translateEventCountry,
+  translateEventType,
+} from "../lib/eventLabels";
 
 interface Props {
   port: PortSeed;
@@ -207,49 +214,30 @@ export function DayDetailsPanel({
 
 /* ── Event row — pretty pill with country + category + name ──────────────── */
 function EventRow({ ev, lang }: { ev: EventInfo; lang: "ar" | "en" }) {
-  const isAr = lang === "ar";
   const sev = (ev.type || "").toLowerCase();
   const sevClass =
     sev === "major" ? "is-major" :
     sev === "event" ? "is-event" :
     "is-minor";
-
-  // Translate common country names to Arabic.
-  const COUNTRY_AR: Record<string, string> = {
-    "KSA": "السعودية", "UAE": "الإمارات", "Kuwait": "الكويت",
-    "Bahrain": "البحرين", "Qatar": "قطر", "Jordan": "الأردن",
-    "Oman": "عُمان", "ME": "الشرق الأوسط",
-  };
-  const country = isAr ? (COUNTRY_AR[ev.country] ?? ev.country) : ev.country;
-
-  // Strip mojibake (the dataset has some Arabic embedded as cp1256 -> garbled).
-  // Keep ASCII / clean Arabic only; if the name is mostly garbage, fall back.
-  const cleanName = (() => {
-    const raw = (ev.name || "").trim();
-    // Heuristic: if more than 25% of chars are unmapped placeholder chars, drop.
-    const bad = (raw.match(/[\uFFFD\u00BF\u00C2-\u00C3]/g) || []).length;
-    if (raw.length > 0 && bad / raw.length > 0.25) {
-      return raw.split("|")[0].trim() || raw;
-    }
-    return raw;
-  })();
+  const country = translateEventCountry(ev.country, lang);
+  const category = translateEventCategory(ev.category, lang);
+  const type = translateEventType(ev.type, lang);
+  const meta = eventMetaText(ev, lang);
 
   return (
     <div className={`rased-day-event ${sevClass}`}>
       <div className="rased-day-event-meta">
         <span className="rased-day-event-country">{country}</span>
         {ev.category && (
-          <span className="rased-day-event-cat">{ev.category}</span>
+          <span className="rased-day-event-cat">{category}</span>
         )}
         {ev.type && (
           <span className={`rased-day-event-sev ${sevClass}`}>
-            {isAr
-              ? (sev === "major" ? "حدث رئيسي" : sev === "event" ? "حدث" : "ثانوي")
-              : ev.type}
+            {type}
           </span>
         )}
       </div>
-      <div className="rased-day-event-name">{cleanName}</div>
+      <div className="rased-day-event-name" title={meta || undefined}>{eventDisplayName(ev, lang)}</div>
     </div>
   );
 }

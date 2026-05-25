@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import type { EventInfo } from "@/lib/api/rased-api";
 import type { ForecastSeriesPoint } from "../types";
 import { formatNum } from "../lib/format";
+import { eventSummary } from "../lib/eventLabels";
 
 interface Props {
   series: ForecastSeriesPoint[];
@@ -10,6 +12,7 @@ interface Props {
   compact?: boolean;
   metric?: "vehicles" | "passengers" | "trucks";
   accent?: string;
+  eventsByDate?: Map<string, EventInfo[]>;
   /** Called with the YYYY-MM-DD date when the user clicks a point on the chart. */
   onPointClick?: (date: string) => void;
 }
@@ -30,7 +33,7 @@ function axisDateLabel(date: string, isAr: boolean, withTodayPrefix = false): st
   return isAr ? `اليوم: ${label}` : `Today: ${label}`;
 }
 
-export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", accent = "#F08C3A", onPointClick }: Props) {
+export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", accent = "#F08C3A", eventsByDate, onPointClick }: Props) {
   const isAr = lang === "ar";
   if (!series.length) return null;
 
@@ -69,6 +72,7 @@ export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", 
       todayIdx={todayIdx}
       isAr={isAr}
       lang={lang}
+      eventsByDate={eventsByDate}
       onPointClick={onPointClick}
     />
   );
@@ -76,7 +80,7 @@ export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", 
 
 /* ── Single merged chart with actual + predicted overlaid ─────────────────── */
 function MergedChart({
-  series, pickPredicted, pickActual, accent, todayIdx, isAr, lang, onPointClick,
+  series, pickPredicted, pickActual, accent, todayIdx, isAr, lang, eventsByDate, onPointClick,
 }: {
   series: ForecastSeriesPoint[];
   pickPredicted: (s: ForecastSeriesPoint) => number;
@@ -85,6 +89,7 @@ function MergedChart({
   todayIdx: number;
   isAr: boolean;
   lang: "ar" | "en";
+  eventsByDate?: Map<string, EventInfo[]>;
   onPointClick?: (date: string) => void;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -158,6 +163,10 @@ function MergedChart({
   const prevPath = prevSegs.join(" ");
 
   const hasActual = actVals.some((v) => v != null);
+  const eventMarkers = series
+    .map((point, index) => ({ point, index, events: eventsByDate?.get(point.date) ?? [] }))
+    .filter((item) => item.events.length > 0);
+  const hasEvents = eventMarkers.length > 0;
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -171,6 +180,7 @@ function MergedChart({
   const hovAct = hovered ? pickActual(hovered) : null;
   const hovPrev = (hovered && hovered.prevYearActual != null && hovered.prevYearActual > 0)
     ? hovered.prevYearActual : null;
+  const hoverEvents = hovered ? (eventsByDate?.get(hovered.date) ?? []) : [];
   const hovDow = hovered ? new Date(hovered.date + "T00:00:00Z").getUTCDay() : 0;
   const hovDay = hovered ? (isAr ? AR_WEEKDAY[hovDow] : EN_WEEKDAY[hovDow]) : "";
   const hovDate = hovered
@@ -198,6 +208,12 @@ function MergedChart({
             <span>
               <span className="rased-dot" style={{ background: "#FABB33", boxShadow: "0 0 4px rgba(250,187,51,0.7)" }} />
               {isAr ? "اليوم" : "Today"}
+            </span>
+          )}
+          {hasEvents && (
+            <span>
+              <span className="rased-chart-event-dot-inline" />
+              {isAr ? "أحداث" : "Events"}
             </span>
           )}
           <button
@@ -319,6 +335,18 @@ function MergedChart({
             />
           )}
 
+          {/* Event days: subtle pulsing red marker near the timeline. */}
+          {eventMarkers.map(({ point, index, events }) => (
+            <g
+              key={`${point.date}-${events.length}`}
+              className="rased-chart-event-marker"
+              aria-hidden
+            >
+              <circle className="rased-chart-event-ring" cx={xAt(index)} cy={padY + 2} r="4.5" />
+              <circle className="rased-chart-event-dot" cx={xAt(index)} cy={padY + 2} r="2.6" />
+            </g>
+          ))}
+
           {/* Hover cursor + dots */}
           {hoverIdx != null && (
             <>
@@ -349,6 +377,12 @@ function MergedChart({
           >
             <span className="rased-dual-tip-day">{hovDay}</span>
             <span className="rased-dual-tip-date">{hovDate}</span>
+            {hoverEvents.length > 0 && (
+              <span className="rased-dual-tip-event">
+                <span className="rased-chart-event-dot-inline" />
+                {eventSummary(hoverEvents, lang)}
+              </span>
+            )}
           </div>
         )}
       </div>
