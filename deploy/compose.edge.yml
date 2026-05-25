@@ -1,0 +1,38 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: rased-edge-caddy
+    ports:
+      - "${RASED_HTTP_PORT:-80}:80"
+      - "${RASED_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile.active:/etc/caddy/Caddyfile:ro
+      - rased-caddy-data:/data
+      - rased-caddy-config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/build-version >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    networks:
+      - edge
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  edge:
+    external: true
+    name: rased-edge
+
+volumes:
+  rased-caddy-data:
+    name: rased-caddy-data
+  rased-caddy-config:
+    name: rased-caddy-config

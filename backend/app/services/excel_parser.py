@@ -313,9 +313,14 @@ def _parse_csv(path: Path) -> pd.DataFrame:
         df = df.dropna(subset=geo_cols)
 
     if "HOUR" in df.columns and "GROUP" in df.columns:
-        dedup_keys = [c for c in ["DATE_STR", "PORT_CD", "GROUP"] if c in df.columns]
-        if dedup_keys:
-            df = df.drop_duplicates(subset=dedup_keys, keep="first").reset_index(drop=True)
+        hour_keys = [c for c in ["DATE_STR", "PORT_CD", "GROUP", "HOUR"] if c in df.columns]
+        if "PREDICT" in df.columns:
+            hour_sum = df.groupby(hour_keys, as_index=False)["PREDICT"].sum()
+            hour_sum = hour_sum.rename(columns={"PREDICT": "PREDICT_HOUR"})
+            df = df.drop_duplicates(subset=hour_keys, keep="first").reset_index(drop=True)
+            df = df.merge(hour_sum, on=hour_keys, how="left")
+        elif hour_keys:
+            df = df.drop_duplicates(subset=hour_keys, keep="first").reset_index(drop=True)
 
     print(f"[excel_parser] Parsed CSV: {len(df)} rows, columns: {list(df.columns)[:15]}...")
     return df
@@ -425,6 +430,17 @@ def parse_actuals(path: Path) -> pd.DataFrame:
     df = df[(df["ACTUAL"].isna()) | (df["ACTUAL"] >= 0)]
     if len(df) < n_before:
         print(f"[excel_parser] Dropped {n_before - len(df)} actuals rows with negative values")
+
+    detail_rows = len(df)
+    df = (
+        df.groupby(["DATE_STR", "PORT_CD", "GROUP"], as_index=False)
+        .agg(ACTUAL=("ACTUAL", lambda values: values.sum(min_count=1)))
+    )
+    if len(df) < detail_rows:
+        print(
+            f"[excel_parser] Aggregated actuals from {detail_rows} detail rows "
+            f"to {len(df)} daily port/group rows"
+        )
 
     present = int(df["ACTUAL"].notna().sum())
     print(f"[excel_parser] Parsed actuals: {len(df)} rows, "

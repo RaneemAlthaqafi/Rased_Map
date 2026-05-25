@@ -1,0 +1,92 @@
+services:
+  data-permissions:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_IMAGE_TAG:-latest}
+    user: "0:0"
+    entrypoint: ["/bin/sh"]
+    command: ["-lc", "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"]
+    volumes:
+      - rased-staging-data:/app/data
+    networks:
+      - internal
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  backend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_IMAGE_TAG:-latest}
+    environment:
+      PYTHONUNBUFFERED: "1"
+      RASED_DATA_DIR: /app/data
+      RASED_CORS_ORIGINS: ${RASED_CORS_ORIGINS:-*}
+      RASED_ADMIN_EMAIL: ${RASED_ADMIN_EMAIL:-admin@rasid.com}
+      RASED_ADMIN_PASSWORD: ${RASED_ADMIN_PASSWORD:-Admin@123}
+      RASED_AUTH_SECRET: ${RASED_AUTH_SECRET:-rased-staging-auth-secret-change-me}
+      RASED_AUTH_HOURS: ${RASED_AUTH_HOURS:-8}
+      QMO_ASSISTANT_ENABLED: ${QMO_ASSISTANT_ENABLED:-true}
+      QMO_LLM_BASE_URL: ${QMO_LLM_BASE_URL:-http://<on-prem-llm-host>:8000/v1}
+      QMO_LLM_MODEL: ${QMO_LLM_MODEL:-qwen3-32b}
+      QMO_LLM_API_KEY: ${QMO_LLM_API_KEY:-}
+      QMO_LLM_TIMEOUT_SECONDS: ${QMO_LLM_TIMEOUT_SECONDS:-8}
+    volumes:
+      - rased-staging-data:/app/data
+    ports:
+      - "${RASED_STAGING_BACKEND_PORT:-13000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=10)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      - internal
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  frontend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-frontend:${RASED_IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      RASED_BACKEND_URL: http://backend:8000
+    ports:
+      - "${RASED_STAGING_FRONTEND_PORT:-18080}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/staging/api/build-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - internal
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  rased-staging-data:
+    name: rased-staging-data

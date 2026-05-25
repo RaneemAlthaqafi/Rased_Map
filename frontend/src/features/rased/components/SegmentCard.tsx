@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import type { ForecastSeriesPoint } from "../types";
 import { formatCompact, formatNum } from "../lib/format";
 
@@ -9,7 +9,7 @@ interface Props {
   lang: "ar" | "en";
   metric: "passengers" | "trucks";
   accent: string;
-  icon: JSX.Element;
+  icon: ReactElement;
   label: string;
   active: boolean;
   onClick: () => void;

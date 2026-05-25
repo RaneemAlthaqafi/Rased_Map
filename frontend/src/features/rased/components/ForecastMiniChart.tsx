@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import type { EventInfo } from "@/lib/api/rased-api";
 import type { ForecastSeriesPoint } from "../types";
 import { formatNum } from "../lib/format";
+import { eventSummary } from "../lib/eventLabels";
 
 interface Props {
   series: ForecastSeriesPoint[];
@@ -10,6 +12,8 @@ interface Props {
   compact?: boolean;
   metric?: "vehicles" | "passengers" | "trucks";
   accent?: string;
+  eventsByDate?: Map<string, EventInfo[]>;
+  showTodayMarker?: boolean;
   /** Called with the YYYY-MM-DD date when the user clicks a point on the chart. */
   onPointClick?: (date: string) => void;
 }
@@ -17,7 +21,20 @@ interface Props {
 const AR_WEEKDAY = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const EN_WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", accent = "#F08C3A", onPointClick }: Props) {
+function axisDateLabel(date: string, isAr: boolean, withTodayPrefix = false): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  const day = isAr ? AR_WEEKDAY[d.getUTCDay()] : EN_WEEKDAY[d.getUTCDay()];
+  const dayMonth = d.toLocaleDateString(isAr ? "ar-SA-u-ca-gregory" : "en-US", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+  const label = isAr ? `${day} ${dayMonth}` : `${day}, ${dayMonth}`;
+  if (!withTodayPrefix) return label;
+  return isAr ? `اليوم: ${label}` : `Today: ${label}`;
+}
+
+export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", accent = "#F08C3A", eventsByDate, showTodayMarker = true, onPointClick }: Props) {
   const isAr = lang === "ar";
   if (!series.length) return null;
 
@@ -56,6 +73,8 @@ export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", 
       todayIdx={todayIdx}
       isAr={isAr}
       lang={lang}
+      eventsByDate={eventsByDate}
+      showTodayMarker={showTodayMarker}
       onPointClick={onPointClick}
     />
   );
@@ -63,7 +82,7 @@ export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", 
 
 /* ── Single merged chart with actual + predicted overlaid ─────────────────── */
 function MergedChart({
-  series, pickPredicted, pickActual, accent, todayIdx, isAr, lang, onPointClick,
+  series, pickPredicted, pickActual, accent, todayIdx, isAr, lang, eventsByDate, showTodayMarker, onPointClick,
 }: {
   series: ForecastSeriesPoint[];
   pickPredicted: (s: ForecastSeriesPoint) => number;
@@ -72,6 +91,8 @@ function MergedChart({
   todayIdx: number;
   isAr: boolean;
   lang: "ar" | "en";
+  eventsByDate?: Map<string, EventInfo[]>;
+  showTodayMarker: boolean;
   onPointClick?: (date: string) => void;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -145,6 +166,22 @@ function MergedChart({
   const prevPath = prevSegs.join(" ");
 
   const hasActual = actVals.some((v) => v != null);
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const eventMarkers = series
+    .map((point, index) => {
+      const events = eventsByDate?.get(point.date) ?? [];
+      const markerValue = actVals[index] ?? predVals[index] ?? prevVals[index];
+      if (events.length === 0 || markerValue == null) return null;
+      return {
+        point,
+        index,
+        events,
+        y: yAt(markerValue),
+        isPast: point.date < todayKey,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item != null);
+  const hasEvents = eventMarkers.length > 0;
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -158,6 +195,7 @@ function MergedChart({
   const hovAct = hovered ? pickActual(hovered) : null;
   const hovPrev = (hovered && hovered.prevYearActual != null && hovered.prevYearActual > 0)
     ? hovered.prevYearActual : null;
+  const hoverEvents = hovered ? (eventsByDate?.get(hovered.date) ?? []) : [];
   const hovDow = hovered ? new Date(hovered.date + "T00:00:00Z").getUTCDay() : 0;
   const hovDay = hovered ? (isAr ? AR_WEEKDAY[hovDow] : EN_WEEKDAY[hovDow]) : "";
   const hovDate = hovered
@@ -181,10 +219,16 @@ function MergedChart({
             <span className="rased-merged-legend-dash" style={{ borderColor: accent }} />
             {isAr ? "التنبؤ" : "Predicted"}
           </span>
-          {todayIdx >= 0 && (
+          {showTodayMarker && todayIdx >= 0 && (
             <span>
               <span className="rased-dot" style={{ background: "#FABB33", boxShadow: "0 0 4px rgba(250,187,51,0.7)" }} />
               {isAr ? "اليوم" : "Today"}
+            </span>
+          )}
+          {hasEvents && (
+            <span>
+              <span className="rased-chart-event-dot-inline" />
+              {isAr ? "أحداث" : "Events"}
             </span>
           )}
           <button
@@ -298,13 +342,25 @@ function MergedChart({
           )}
 
           {/* Today vertical marker */}
-          {todayIdx >= 0 && (
+          {showTodayMarker && todayIdx >= 0 && (
             <line
               x1={xAt(todayIdx)} x2={xAt(todayIdx)}
               y1={padY - 2} y2={H - padY}
               stroke="#FABB33" strokeDasharray="3 3" strokeWidth="1" opacity="0.7"
             />
           )}
+
+          {/* Event days: anchored to the visible curve. Past events are quiet. */}
+          {eventMarkers.map(({ point, index, events, y, isPast }) => (
+            <g
+              key={`${point.date}-${events.length}`}
+              className={`rased-chart-event-marker ${isPast ? "is-past" : "is-active"}`}
+              aria-hidden
+            >
+              <circle className="rased-chart-event-ring" cx={xAt(index)} cy={y} r="4.5" />
+              <circle className="rased-chart-event-dot" cx={xAt(index)} cy={y} r="2.7" />
+            </g>
+          ))}
 
           {/* Hover cursor + dots */}
           {hoverIdx != null && (
@@ -336,15 +392,23 @@ function MergedChart({
           >
             <span className="rased-dual-tip-day">{hovDay}</span>
             <span className="rased-dual-tip-date">{hovDate}</span>
+            {hoverEvents.length > 0 && (
+              <span className="rased-dual-tip-event">
+                <span className={`rased-chart-event-dot-inline ${hovered.date < todayKey ? "is-past" : ""}`} />
+                {eventSummary(hoverEvents, lang)}
+              </span>
+            )}
           </div>
         )}
       </div>
 
       {/* X-axis labels */}
-      <div className="rased-mini-chart-axis" dir="ltr">
-        <span>{isAr ? "−١٠ يوم" : "−10d"}</span>
-        <span>{isAr ? "اليوم" : "Today"}</span>
-        <span>{isAr ? "+٢٠ يوم" : "+20d"}</span>
+      <div className={`rased-mini-chart-axis ${showTodayMarker ? "" : "is-two-point"}`} dir="ltr">
+        <span>{axisDateLabel(series[0].date, isAr)}</span>
+        {showTodayMarker && (
+          <span>{axisDateLabel(todayIdx >= 0 ? series[todayIdx].date : new Date().toISOString().slice(0, 10), isAr, true)}</span>
+        )}
+        <span>{axisDateLabel(series[series.length - 1].date, isAr)}</span>
       </div>
     </div>
   );

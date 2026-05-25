@@ -4,6 +4,7 @@ docs/build/node_modules
 frontend/.next
 frontend/out
 frontend/*.tsbuildinfo
+/fonts/
 
 # --- Backend ---
 backend/__pycache__
@@ -11,6 +12,8 @@ backend/app/__pycache__
 backend/app/**/__pycache__
 backend/data/
 backend/*.pyc
+**/__pycache__/
+*.pyc
 backend/.venv
 backend/venv
 
@@ -35,6 +38,8 @@ Rased_Tasks.xlsx
 
 # --- Build artifacts (Docker image exports) ---
 *.tar.gz
+/dist/
+/dist-nozip/
 
 # --- Local agent / tooling config ---
 .claude/
@@ -45,3 +50,12 @@ Rased_Tasks.xlsx
 /Last_year_Actuals.xlsx
 /port_volume_forecasting_holiday_dataset_updated.xlsx
 /table_PORT_VOLUME_DAILY_V2_FULL*.csv
+/latest_update/
+.env.rpa
+
+# --- Deployment runtime state ---
+deploy/.active-slot
+deploy/.last-good-tag
+deploy/.env
+deploy/.env.*
+!deploy/.env*.example

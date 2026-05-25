@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import type { PortSeed } from "../data/ports";
 import type {
@@ -16,11 +16,19 @@ import {
 } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
-import { SegmentCard } from "./SegmentCard";
+import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
+import { eventDisplayName, eventMetaText } from "../lib/eventLabels";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
-import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
+import {
+  fetchEvents,
+  fetchForecast,
+  fetchHourlyForecast,
+  type EventInfo,
+  type ForecastPoint,
+  type HourlyForecastPoint,
+} from "@/lib/api/rased-api";
 
 interface Props {
   port: PortSeed;
@@ -33,17 +41,24 @@ interface Props {
   onSelectDate: (d: string) => void;
   segment: PanelSegment;
   onSegmentChange: (s: PanelSegment) => void;
+  passengerDirection: 1 | 2;
+  onPassengerDirectionChange: (group: 1 | 2) => void;
+  cargoDirection: 3 | 4;
+  onCargoDirectionChange: (group: 3 | 4) => void;
   dateRange: DateRange | null;
   /** Open the day-details side panel for this date. */
-  onDayClick?: (date: string, kind?: "passenger" | "cargo") => void;
+  onDayClick?: (date: string, kind?: "passenger" | "cargo" | "all", group?: 1 | 2 | 3 | 4) => void;
+  /** Open resource-status side panel. */
+  onOpenResourceStatus?: () => void;
+  /** Open Mu'een resource assistant side panel. */
+  onOpenQmoAssistant?: () => void;
   /** Deselect port + fit map to the whole country. */
   onResetView: () => void;
   onClose: () => void;
 }
 
 type View = "list" | "day";
-type GroupStat = { avgPred: number; totalPred: number; latestActual: number | null };
-type GroupStats = Record<number, GroupStat>;
+type TrafficGroup = 1 | 2 | 3 | 4;
 
 function segmentToGroup(seg: PanelSegment): number {
   if (seg === "car_in") return 1;
@@ -53,50 +68,435 @@ function segmentToGroup(seg: PanelSegment): number {
   return 0;
 }
 
-function kpisForSegment(
-  segment: PanelSegment,
-  snap: PortOperationalState["snapshot"],
-  gs: GroupStats,
-) {
-  const inbound = snap.inboundVehicles;
-  const outbound = snap.outboundVehicles;
-  switch (segment) {
-    case "car_out": {
-      const g = gs[2];
-      return [
-        { key: "avg", val: g.avgPred, lblAr: "متوسط مغادرة يومي", lblEn: "Avg daily departures" },
-        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
-      ];
-    }
-    case "car_in": {
-      const g = gs[1];
-      return [
-        { key: "avg", val: g.avgPred, lblAr: "متوسط قدوم يومي", lblEn: "Avg daily arrivals" },
-        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
-      ];
-    }
-    case "truck_out": {
-      const g = gs[4];
-      return [
-        { key: "avg", val: g.avgPred, lblAr: "متوسط تصدير يومي", lblEn: "Avg daily export" },
-        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
-      ];
-    }
-    case "truck_in": {
-      const g = gs[3];
-      return [
-        { key: "avg", val: g.avgPred, lblAr: "متوسط استيراد يومي", lblEn: "Avg daily import" },
-        { key: "tot", val: g.totalPred, lblAr: "إجمالي التنبؤ", lblEn: "Total predicted" },
-      ];
-    }
-    case "general":
-    default:
-      return [
-        { key: "veh", val: inbound + outbound, lblAr: "مركبة/الساعة", lblEn: "Vehicles / hr" },
-        { key: "trv", val: snap.passengers, lblAr: "مسافرون", lblEn: "Passengers" },
-        { key: "trk", val: snap.trucks, lblAr: "شاحنات", lblEn: "Cargo" },
-      ];
+function groupDetailKind(group: number): "passenger" | "cargo" {
+  return group === 1 || group === 2 ? "passenger" : "cargo";
+}
+
+function formatHour(hour: number, isAr: boolean): string {
+  const period = isAr ? (hour >= 12 ? "م" : "ص") : (hour >= 12 ? "PM" : "AM");
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${hour12}:00 ${period}`;
+}
+
+function localDateKey(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function numberText(value: number, lang: "ar" | "en"): string {
+  return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+// Compact human duration: minutes under an hour stay in minutes, otherwise
+// roll up to hours (+ remaining minutes) so the user never reads "300 دقيقة".
+function durationText(minutes: number, lang: "ar" | "en"): string {
+  const isAr = lang === "ar";
+  if (minutes < 60) {
+    return isAr ? `${numberText(minutes, lang)} دقيقة` : `${numberText(minutes, lang)} min`;
   }
+  const hours = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  let hoursText: string;
+  if (isAr) {
+    if (hours === 1) hoursText = "ساعة";
+    else if (hours === 2) hoursText = "ساعتان";
+    else if (hours <= 10) hoursText = `${numberText(hours, lang)} ساعات`;
+    else hoursText = `${numberText(hours, lang)} ساعة`;
+  } else {
+    hoursText = `${numberText(hours, lang)} hr`;
+  }
+  if (rem === 0) return hoursText;
+  const minText = isAr ? `${numberText(rem, lang)} دقيقة` : `${numberText(rem, lang)} min`;
+  return isAr ? `${hoursText} و${minText}` : `${hoursText} ${minText}`;
+}
+
+type UpcomingPeak = {
+  group: TrafficGroup;
+  hour: number;
+  value: number;
+  minutesUntil: number;
+  durationMinutes: number;
+};
+
+function pickUpcomingPeaks(
+  rowsByGroup: Array<{ group: TrafficGroup; rows: HourlyForecastPoint[] }>,
+  date: string,
+): UpcomingPeak[] {
+  const now = new Date();
+  const today = localDateKey(now);
+  const isToday = date === today;
+  const isPast = date < today;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  if (isPast) return [];
+
+  const candidates: UpcomingPeak[] = [];
+  rowsByGroup.forEach(({ group, rows }) => {
+    const byHour = new Map<number, number>();
+    rows.forEach((row) => {
+      if (row.predicted == null || row.predicted <= 0) return;
+      byHour.set(row.hour, (byHour.get(row.hour) ?? 0) + row.predicted);
+    });
+    const values = Array.from({ length: 24 }, (_, hour) => byHour.get(hour) ?? 0);
+    const nonZero = values.filter((value) => value > 0);
+    if (nonZero.length === 0) return;
+
+    const max = Math.max(...nonZero);
+    const avg = nonZero.reduce((sum, value) => sum + value, 0) / nonZero.length;
+    const threshold = Math.max(avg * 1.15, max * 0.72);
+
+    const groupPeaks: UpcomingPeak[] = [];
+    values.forEach((value, hour) => {
+      if (value <= 0 || value < threshold) return;
+      const startMinute = hour * 60;
+      if (isToday && startMinute < nowMinutes) return;
+      const prev = values[hour - 1] ?? 0;
+      const next = values[hour + 1] ?? 0;
+      if (value < prev || value < next) return;
+
+      let span = 1;
+      for (let nextHour = hour + 1; nextHour < 24; nextHour += 1) {
+        if ((values[nextHour] ?? 0) < threshold) break;
+        span += 1;
+      }
+
+      groupPeaks.push({
+        group,
+        hour,
+        value,
+        minutesUntil: isToday ? Math.max(0, startMinute - nowMinutes) : startMinute,
+        durationMinutes: span > 1 ? span * 60 : 15,
+      });
+    });
+
+    if (groupPeaks.length === 0) {
+      values
+        .map((value, hour) => ({ value, hour }))
+        .filter(({ value, hour }) => value > 0 && (!isToday || hour * 60 >= nowMinutes))
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 1)
+        .forEach(({ value, hour }) => {
+          groupPeaks.push({
+            group,
+            hour,
+            value,
+            minutesUntil: isToday ? Math.max(0, hour * 60 - nowMinutes) : hour * 60,
+            durationMinutes: 15,
+          });
+        });
+    }
+
+    candidates.push(...groupPeaks);
+  });
+
+  return candidates
+    .sort((a, b) => a.minutesUntil - b.minutesUntil || b.value - a.value)
+    .slice(0, 3);
+}
+
+type PeakSeverity = "critical" | "warning" | "watch";
+
+function peakSeverity(peak: UpcomingPeak, isToday: boolean): PeakSeverity {
+  if (!isToday) return "watch";
+  if (peak.minutesUntil <= 30) return "critical";
+  if (peak.minutesUntil <= 90) return "warning";
+  return "watch";
+}
+
+function severityLabel(sev: PeakSeverity, isAr: boolean): string {
+  if (sev === "critical") return isAr ? "ذروة قريبة" : "Peak soon";
+  if (sev === "warning") return isAr ? "تنبيه" : "Alert";
+  return isAr ? "مراقبة" : "Watch";
+}
+
+function groupShort(group: TrafficGroup, isAr: boolean): string {
+  const labels: Record<TrafficGroup, { ar: string; en: string }> = {
+    1: { ar: "قدوم", en: "Arrival" },
+    2: { ar: "مغادرة", en: "Departure" },
+    3: { ar: "استيراد", en: "Import" },
+    4: { ar: "تصدير", en: "Export" },
+  };
+  return isAr ? labels[group].ar : labels[group].en;
+}
+
+function SeverityIcon({ sev }: { sev: PeakSeverity }) {
+  if (sev === "critical") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden>
+        <path d="M12 3 2.5 20h19L12 3Z" />
+        <path d="M12 10v4" />
+        <path d="M12 17.5v.01" />
+      </svg>
+    );
+  }
+  if (sev === "warning") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden>
+        <path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z" />
+        <path d="M10 20a2 2 0 0 0 4 0" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="2.5" />
+    </svg>
+  );
+}
+
+function IconClock() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  );
+}
+
+function IconHourglass() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M6 3h12M6 21h12" />
+      <path d="M7 3c0 4 5 5 5 9s-5 5-5 9M17 3c0 4-5 5-5 9s5 5 5 9" />
+    </svg>
+  );
+}
+
+function IconTimer() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M10 2.5h4" />
+      <circle cx="12" cy="13" r="7.5" />
+      <path d="M12 9.5V13l2.5 1.5" />
+    </svg>
+  );
+}
+
+function IconTrendUp() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M3 16.5 9 10l4 4 8-8" />
+      <path d="M16 6h5v5" />
+    </svg>
+  );
+}
+
+function IconArrowDownRight() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M7 7h10v10" />
+      <path d="M7 17 17 7" />
+    </svg>
+  );
+}
+
+function GroupIcon({ kind }: { kind: "passenger" | "cargo" }) {
+  if (kind === "cargo") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden>
+        <path d="M2 6h11v9H2zM13 9h5l3 3v3h-8z" />
+        <circle cx="6.5" cy="17.5" r="1.7" />
+        <circle cx="17.5" cy="17.5" r="1.7" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="9" cy="7.5" r="3" />
+      <path d="M3.5 20c0-3.6 2.5-6 5.5-6s5.5 2.4 5.5 6" />
+      <path d="M16 5.2a3 3 0 0 1 0 5.6M17.5 20c0-2.7-1-4.8-2.7-5.6" />
+    </svg>
+  );
+}
+
+function IconCalm() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 12.5 11 15l4.5-5" />
+    </svg>
+  );
+}
+
+function eventPriority(event: EventInfo): number {
+  const type = String(event.type ?? "").toLowerCase();
+  if (type.includes("major")) return 3;
+  if (type.includes("event")) return 2;
+  return 1;
+}
+
+function pickPeakEvent(events: EventInfo[]): EventInfo | null {
+  return [...events].sort((a, b) => eventPriority(b) - eventPriority(a))[0] ?? null;
+}
+
+function UpcomingPeakAlerts({
+  portCd,
+  date,
+  lang,
+  onInspectPeak,
+}: {
+  portCd: number;
+  date: string;
+  lang: "ar" | "en";
+  onInspectPeak?: (date: string, group: TrafficGroup) => void;
+}) {
+  const isAr = lang === "ar";
+  const isToday = date === localDateKey();
+  const [loading, setLoading] = useState(true);
+  const [peaks, setPeaks] = useState<UpcomingPeak[]>([]);
+  const [events, setEvents] = useState<EventInfo[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setPeaks([]);
+    setEvents([]);
+
+    if (!Number.isFinite(portCd)) {
+      setLoading(false);
+      return;
+    }
+
+    const groups: TrafficGroup[] = [1, 2, 3, 4];
+    Promise.all(
+      groups.map((group) =>
+        fetchHourlyForecast({ port_cd: portCd, group, date })
+          .then((rows) => ({ group, rows }))
+          .catch(() => ({ group, rows: [] })),
+      ),
+    )
+      .then((rowsByGroup) => {
+        if (cancelled) return;
+        setPeaks(pickUpcomingPeaks(rowsByGroup, date));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [portCd, date]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!Number.isFinite(portCd)) {
+      setEvents([]);
+      return;
+    }
+    fetchEvents({ port_cd: portCd, date })
+      .then((items) => {
+        if (!cancelled) setEvents(items);
+      })
+      .catch(() => {
+        if (!cancelled) setEvents([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [portCd, date]);
+
+  const title = isAr ? "تنبيهات الذروة القادمة" : "Upcoming peak alerts";
+  const subtitle = isAr ? "تنبيه مبكر قبل ارتفاع الحركة" : "Early warning before traffic rises";
+
+  return (
+    <section className="rased-peak-alerts" aria-label={title}>
+      <div className="rased-peak-alerts-head">
+        <div>
+          <h3>{title}</h3>
+          <p>{subtitle}</p>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="rased-peak-alert-loading">
+          {isAr ? "جاري تحليل الذروة القادمة..." : "Analyzing upcoming peaks..."}
+        </div>
+      ) : peaks.length === 0 ? (
+        <div className="rased-peak-alert-empty">
+          <IconCalm />
+          <span>{isAr ? "لا ذروة قادمة متوقعة اليوم" : "No upcoming peaks expected"}</span>
+        </div>
+      ) : (
+        <div className="rased-peak-alert-list">
+          {peaks.map((peak) => {
+            const sev = peakSeverity(peak, isToday);
+            const event = pickPeakEvent(events);
+            const eventName = event ? eventDisplayName(event, lang) : "";
+            const eventMeta = event ? eventMetaText(event, lang) : "";
+            const soonText =
+              peak.minutesUntil <= 0
+                ? (isAr ? "الآن" : "Now")
+                : (isAr
+                    ? `بعد ${durationText(peak.minutesUntil, lang)}`
+                    : `in ${durationText(peak.minutesUntil, lang)}`);
+            const durationLabel = isAr
+              ? `لمدة ${durationText(peak.durationMinutes, lang)}`
+              : durationText(peak.durationMinutes, lang);
+            return (
+              <article key={`${peak.group}-${peak.hour}`} className={`rased-peak-alert is-${sev}`}>
+                <header className="rased-peak-alert-top">
+                  <span className="rased-peak-alert-sev">
+                    <SeverityIcon sev={sev} />
+                    <strong>{severityLabel(sev, isAr)}</strong>
+                  </span>
+                  <span className="rased-peak-alert-hour">
+                    <IconClock />
+                    <b>{formatHour(peak.hour, isAr)}</b>
+                  </span>
+                </header>
+
+                <div className="rased-peak-alert-chips">
+                  {isToday ? (
+                    <span className="rased-peak-chip">
+                      <IconHourglass />
+                      {soonText}
+                    </span>
+                  ) : null}
+                  <span className="rased-peak-chip">
+                    <IconTimer />
+                    {durationLabel}
+                  </span>
+                  <span className="rased-peak-chip is-trend">
+                    <IconTrendUp />
+                    {isAr ? "ارتفاع" : "Rise"}
+                  </span>
+                </div>
+
+                <footer className={`rased-peak-alert-group is-g${peak.group}`}>
+                  <GroupIcon kind={groupDetailKind(peak.group)} />
+                  <span>{groupShort(peak.group, isAr)}</span>
+                  <strong className="rased-peak-alert-count">{numberText(Math.round(peak.value), lang)}</strong>
+                </footer>
+
+                {event ? (
+                  <div className="rased-peak-alert-event">
+                    <span>{isAr ? "حدث مؤثر" : "Event factor"}</span>
+                    <strong>{eventName}</strong>
+                    {eventMeta ? <small>{eventMeta}</small> : null}
+                  </div>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="rased-peak-alert-action"
+                  onClick={() => onInspectPeak?.(date, peak.group)}
+                >
+                  <span>{isAr ? "فتح تفاصيل اليوم" : "Open day details"}</span>
+                  <IconArrowDownRight />
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function OperationalPanel({
@@ -108,8 +508,14 @@ export function OperationalPanel({
   onSelectDate,
   segment,
   onSegmentChange,
+  passengerDirection,
+  onPassengerDirectionChange,
+  cargoDirection,
+  onCargoDirectionChange,
   dateRange,
   onDayClick,
+  onOpenResourceStatus,
+  onOpenQmoAssistant,
   onResetView,
   onClose,
 }: Props) {
@@ -157,16 +563,12 @@ export function OperationalPanel({
     );
   }
 
-  const snap = state.snapshot;
-
   const [view, setView] = useState<View>("list");
   const [showShifts, setShowShifts] = useState(false);
   const [showLanes, setShowLanes] = useState(false);
-  // Toggles on the General tab: pick which direction to display per traffic class.
-  // Passengers: 1 = قدوم (Arrival), 2 = مغادرة (Departure).
-  // Cargo:      3 = استيراد (Import), 4 = تصدير (Export).
-  const [paxDir, setPaxDir] = useState<1 | 2>(1);
-  const [cargoDir, setCargoDir] = useState<3 | 4>(3);
+  // Toggles on the General tab: page-owned so open detail panels update live.
+  const paxDir = passengerDirection;
+  const cargoDir = cargoDirection;
   // Forecast rows for this port from the backend (empty when offline or no data).
   const [forecastRows, setForecastRows] = useState<ForecastPoint[]>([]);
   const [forecastLoading, setForecastLoading] = useState(true);
@@ -195,6 +597,47 @@ export function OperationalPanel({
       .catch(() => { if (!cancelled) { setForecastRows([]); setForecastLoading(false); } });
     return () => { cancelled = true; };
   }, [port.portCd, dateRange?.from, dateRange?.to]);
+
+  const chartEventRange = useMemo(() => {
+    const dates = (forecastRows.length > 0 ? forecastRows.map((row) => row.date) : state.forecast30d.map((row) => row.date))
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    if (dates.length === 0) return null;
+    return { from: dates[0], to: dates[dates.length - 1] };
+  }, [forecastRows, state.forecast30d]);
+  const [chartEvents, setChartEvents] = useState<EventInfo[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setChartEvents([]);
+    const portCdNum = parseInt(port.portCd, 10);
+    if (!Number.isFinite(portCdNum) || !chartEventRange) return;
+
+    fetchEvents({
+      port_cd: portCdNum,
+      date_from: chartEventRange.from,
+      date_to: chartEventRange.to,
+    })
+      .then((items) => {
+        if (!cancelled) setChartEvents(items);
+      })
+      .catch(() => {
+        if (!cancelled) setChartEvents([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [port.portCd, chartEventRange?.from, chartEventRange?.to]);
+  const chartEventsByDate = useMemo(() => {
+    const map = new Map<string, EventInfo[]>();
+    chartEvents.forEach((event) => {
+      const key = event.date;
+      if (!key) return;
+      const bucket = map.get(key) ?? [];
+      bucket.push(event);
+      map.set(key, bucket);
+    });
+    return map;
+  }, [chartEvents]);
 
   // Year-over-year baseline: fetch the FULL actuals history for this port
   // (no date filter), then index every actual by (group, MM-DD). For each
@@ -316,57 +759,6 @@ export function OperationalPanel({
     [forecastRows, prevYearMap],
   );
 
-  // Convert per-group ForecastPoint rows → ForecastSeriesPoint[] for SegmentCard
-  const groupRowsToSeries = useCallback(
-    (group: number): import("../types").ForecastSeriesPoint[] => {
-      const rows = forecastRows.filter((r) => r.group === group);
-      if (rows.length > 0) {
-        const todayStr = new Date().toISOString().slice(0, 10);
-        return rows.map((r) => ({
-          portCd: String(r.port_cd),
-          date: r.date,
-          predictedVehicles: r.predicted ?? 0,
-          predictedPassengers: r.predicted ?? 0,
-          predictedTrucks: r.predicted ?? 0,
-          congestionEstimate: 50,
-          isToday: r.date === todayStr,
-          isPrediction: r.date >= todayStr,
-          actualVehicles: r.actual !== null ? r.actual : undefined,
-        }));
-      }
-      // No real data — scale simulation series by group-specific factor so each card
-      // shows a distinct plausible value rather than the same total for all groups.
-      const pB = port.passengerBias;
-      const tB = port.truckBias;
-      const factor =
-        group === 1 ? pB * 0.55        // passengers arriving
-        : group === 2 ? pB * 0.45      // passengers departing
-        : group === 3 ? tB * 0.55      // cargo inbound
-        : tB * 0.45;                   // cargo outbound
-      return state.forecast30d.map((s) => ({
-        ...s,
-        predictedVehicles: Math.round(s.predictedVehicles * factor),
-        predictedPassengers: Math.round(s.predictedPassengers * factor),
-        predictedTrucks: Math.round(s.predictedTrucks * factor),
-      }));
-    },
-    [forecastRows, state.forecast30d, port.passengerBias, port.truckBias],
-  );
-
-  const groupStats = useMemo((): GroupStats => {
-    const make = (g: number): GroupStat => {
-      const rows = forecastRows.filter((r) => r.group === g);
-      const preds = rows.map((r) => r.predicted).filter((v): v is number => v != null);
-      const acts = rows.map((r) => r.actual).filter((v): v is number => v != null);
-      return {
-        avgPred: preds.length ? preds.reduce((a, b) => a + b, 0) / preds.length : 0,
-        totalPred: preds.reduce((a, b) => a + b, 0),
-        latestActual: acts.length ? acts[acts.length - 1] : null,
-      };
-    };
-    return { 1: make(1), 2: make(2), 3: make(3), 4: make(4) };
-  }, [forecastRows]);
-
   const visibleCards = useMemo(() => {
     let days = state.recentDays;
     if (dateRange) {
@@ -387,8 +779,6 @@ export function OperationalPanel({
   const selectedCard =
     visibleCards.find((x) => x.date === selectedDate) ??
     visibleCards[0];
-  const flowBalance = snap.inboundVehicles + snap.outboundVehicles;
-  const inboundPct = flowBalance ? Math.round((snap.inboundVehicles / flowBalance) * 100) : 50;
 
   const goBack = () => setView("list");
 
@@ -398,8 +788,6 @@ export function OperationalPanel({
 
   const portName = isAr ? port.nameAr : port.nameEn;
   const region = isAr ? port.regionHint : port.regionHintEn;
-
-  const kpis = kpisForSegment(segment, snap, groupStats);
 
   // Person silhouette — used for passenger tabs.
   // Arrow direction: right = departure (مغادرة), left = arrival (قدوم).
@@ -441,7 +829,7 @@ export function OperationalPanel({
     key: PanelSegment;
     ar: string;
     en: string;
-    icon: JSX.Element;
+    icon: ReactElement;
   }> = [
     {
       key: "general", ar: "عام", en: "General",
@@ -491,7 +879,7 @@ export function OperationalPanel({
       {/* HEADER */}
       <div className="rased-panel-head">
         <div className="rased-panel-head-top">
-          {view === "day" ? (
+          {view !== "list" ? (
             <button
               type="button"
               className="rased-panel-back"
@@ -536,34 +924,7 @@ export function OperationalPanel({
             </div>
             <div className="rased-panel-day-title">{formatDateFull(selectedCard.date, lang)}</div>
           </div>
-        ) : (
-          <>
-            {/* KPIs + flow: hidden from header on General (moved under the
-                chart in the body). Visible in header for other segments. */}
-            {segment !== "general" && forecastRows.length > 0 && (
-              <>
-                <div className={`rased-panel-kpis rased-panel-kpis-${kpis.length}`}>
-                  {kpis.map((k) => (
-                    <div key={k.key} className="rased-kpi">
-                      <div className="rased-kpi-val">{formatCompact(k.val, lang)}</div>
-                      <div className="rased-kpi-lbl">{isAr ? k.lblAr : k.lblEn}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="rased-flow">
-                  <div className="rased-flow-lbls">
-                    <span>{isAr ? "قدوم" : "Arrival"} {inboundPct}%</span>
-                    <span>{isAr ? "مغادرة" : "Departure"} {100 - inboundPct}%</span>
-                  </div>
-                  <div className="rased-flow-bar">
-                    <div className="rased-flow-in" style={{ width: `${inboundPct}%` }} />
-                    <div className="rased-flow-out" style={{ width: `${100 - inboundPct}%` }} />
-                  </div>
-                </div>
-              </>
-            )}
-          </>
-        )}
+        ) : null}
       </div>
 
       {/* BODY */}
@@ -626,13 +987,23 @@ export function OperationalPanel({
                       {isAr ? "لا توجد بيانات مرفوعة لهذا القسم" : "No uploaded data for this segment"}
                     </div>
                   ) : (
-                    <ForecastMiniChart series={windowSeries(segSeries)} lang={lang} accent={accent} />
+                    <ForecastMiniChart
+                      series={windowSeries(segSeries)}
+                      lang={lang}
+                      accent={accent}
+                      eventsByDate={chartEventsByDate}
+                      onPointClick={(date) => onDayClick?.(
+                        date,
+                        groupDetailKind(grp),
+                        grp as TrafficGroup,
+                      )}
+                    />
                   )}
                 </section>
               )}
 
               {/* Hourly breakdown for the target date — predictions only. */}
-              {!forecastLoading && segSeries.length > 0 && Number.isFinite(portCdNum) && hourlyDate && (
+              {isDay && !forecastLoading && segSeries.length > 0 && Number.isFinite(portCdNum) && hourlyDate && (
                 <section className="rased-sec">
                   <HourlyForecastChart
                     portCd={portCdNum}
@@ -648,17 +1019,6 @@ export function OperationalPanel({
         })()}
 
         {(forecastLoading || hasPredictions) && view === "list" && segment === "general" && (() => {
-          const portCdNum = parseInt(port.portCd, 10);
-          const todayStr = new Date().toISOString().slice(0, 10);
-          const isDay = timeframe === "day";
-
-          // Pick the active date for the hourly view: today if covered by the data,
-          // otherwise the earliest date the panel currently has predictions for.
-          const datesPax = mergedSeries([paxDir]).filter((p) => p.predictedVehicles > 0).map((p) => p.date);
-          const datesCargo = mergedSeries([cargoDir]).filter((p) => p.predictedVehicles > 0).map((p) => p.date);
-          const hourlyDatePax = datesPax.includes(todayStr) ? todayStr : (datesPax[0] ?? selectedDate);
-          const hourlyDateCargo = datesCargo.includes(todayStr) ? todayStr : (datesCargo[0] ?? selectedDate);
-
           return (
           <>
             {/* Prominent no-data state — shown when the port has zero rows in
@@ -687,138 +1047,23 @@ export function OperationalPanel({
             )}
 
             <section className="rased-sec">
-              {forecastLoading ? (
-                <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
-              ) : forecastRows.length === 0 ? (
-                <ForecastMiniChart series={state.forecast30d} lang={lang} />
-              ) : (
-                <div className="rased-general-charts">
-                  {/* PASSENGERS — choose between قدوم (1) and مغادرة (2) */}
-                  {(() => { const paxAccent = colorForGroup(paxDir); return (
-                  <div className="rased-general-chart-block">
-                    <div className="rased-general-chart-head">
-                      <div className="rased-general-chart-title">
-                        <span className="rased-general-chart-dot" style={{ background: paxAccent }} />
-                        {isAr ? "المسافرون" : "Passengers"}
-                      </div>
-                      <div className="rased-dir-toggle" role="tablist">
-                        <button
-                          type="button" role="tab" aria-selected={paxDir === 1 ? "true" : "false"}
-                          className={`rased-dir-toggle-btn ${paxDir === 1 ? "is-active" : ""}`}
-                          onClick={() => setPaxDir(1)}
-                        >
-                          {isAr ? "قدوم" : "Arrival"}
-                        </button>
-                        <button
-                          type="button" role="tab" aria-selected={paxDir === 2 ? "true" : "false"}
-                          className={`rased-dir-toggle-btn ${paxDir === 2 ? "is-active" : ""}`}
-                          onClick={() => setPaxDir(2)}
-                        >
-                          {isAr ? "مغادرة" : "Departure"}
-                        </button>
-                      </div>
-                    </div>
-                    {isDay && Number.isFinite(portCdNum) && hourlyDatePax ? (
-                      <HourlyForecastChart
-                        portCd={portCdNum} group={paxDir} date={hourlyDatePax}
-                        lang={lang} accent={paxAccent}
-                      />
-                    ) : (
-                      <ForecastMiniChart
-                        series={windowSeries(mergedSeries([paxDir]))} lang={lang} accent={paxAccent}
-                        onPointClick={(d) => onDayClick?.(d, "passenger")}
-                      />
-                    )}
-                  </div>
-                  ); })()}
-
-                  {/* CARGO — choose between استيراد (3) and تصدير (4) */}
-                  {(() => { const cargoAccent = colorForGroup(cargoDir); return (
-                  <div className="rased-general-chart-block">
-                    <div className="rased-general-chart-head">
-                      <div className="rased-general-chart-title">
-                        <span className="rased-general-chart-dot" style={{ background: cargoAccent }} />
-                        {isAr ? "الشحن" : "Cargo"}
-                      </div>
-                      <div className="rased-dir-toggle" role="tablist">
-                        <button
-                          type="button" role="tab" aria-selected={cargoDir === 3 ? "true" : "false"}
-                          className={`rased-dir-toggle-btn ${cargoDir === 3 ? "is-active" : ""}`}
-                          onClick={() => setCargoDir(3)}
-                        >
-                          {isAr ? "استيراد" : "Import"}
-                        </button>
-                        <button
-                          type="button" role="tab" aria-selected={cargoDir === 4 ? "true" : "false"}
-                          className={`rased-dir-toggle-btn ${cargoDir === 4 ? "is-active" : ""}`}
-                          onClick={() => setCargoDir(4)}
-                        >
-                          {isAr ? "تصدير" : "Export"}
-                        </button>
-                      </div>
-                    </div>
-                    {isDay && Number.isFinite(portCdNum) && hourlyDateCargo ? (
-                      <HourlyForecastChart
-                        portCd={portCdNum} group={cargoDir} date={hourlyDateCargo}
-                        lang={lang} accent={cargoAccent}
-                      />
-                    ) : (
-                      <ForecastMiniChart
-                        series={windowSeries(mergedSeries([cargoDir]))} lang={lang} accent={cargoAccent}
-                        onPointClick={(d) => onDayClick?.(d, "cargo")}
-                      />
-                    )}
-                  </div>
-                  ); })()}
-                </div>
-              )}
+              <UpcomingPeakAlerts
+                portCd={parseInt(port.portCd, 10)}
+                date={selectedDate}
+                lang={lang}
+                onInspectPeak={(day, group) => onDayClick?.(day, groupDetailKind(group), group)}
+              />
             </section>
 
-            {/* Live KPIs */}
+            {/* QMO command board: resource readiness, pressure, gaps, and actions. */}
             <section className="rased-sec">
-              <div className={`rased-panel-kpis rased-panel-kpis-${kpis.length}`}>
-                {kpis.map((k) => (
-                  <div key={k.key} className="rased-kpi">
-                    <div className="rased-kpi-val">{formatCompact(k.val, lang)}</div>
-                    <div className="rased-kpi-lbl">{isAr ? k.lblAr : k.lblEn}</div>
-                  </div>
-                ))}
-              </div>
-              <div className="rased-flow">
-                <div className="rased-flow-lbls">
-                  <span>{isAr ? "قدوم" : "Arrival"} {inboundPct}%</span>
-                  <span>{isAr ? "مغادرة" : "Departure"} {100 - inboundPct}%</span>
-                </div>
-                <div className="rased-flow-bar">
-                  <div className="rased-flow-in" style={{ width: `${inboundPct}%` }} />
-                  <div className="rased-flow-out" style={{ width: `${100 - inboundPct}%` }} />
-                </div>
-              </div>
-            </section>
-
-            {/* Per-segment forecast cards — big number + trend + 7-day bars. */}
-            <section className="rased-sec">
-              <div className="rased-segment-grid">
-                {segments.filter((s) => s.key !== "general").map((s) => {
-                  const metric: "passengers" | "trucks" = s.key.startsWith("truck") ? "trucks" : "passengers";
-                  const grpKey = segmentToGroup(s.key);
-                  const accent = colorForGroup(grpKey);
-                  const series = groupRowsToSeries(grpKey);
-                  return (
-                    <SegmentCard
-                      key={s.key}
-                      series={series}
-                      lang={lang}
-                      metric={metric}
-                      accent={accent}
-                      icon={s.icon}
-                      label={isAr ? s.ar : s.en}
-                      active={segment === s.key}
-                      onClick={() => onSegmentChange(s.key)}
-                    />
-                  );
-                })}
-              </div>
+              <QmoResourceBoard
+                port={port}
+                selectedDate={selectedDate}
+                lang={lang}
+                onOpenResourceStatus={onOpenResourceStatus}
+                onOpenQmoAssistant={onOpenQmoAssistant}
+              />
             </section>
           </>
           );
@@ -851,9 +1096,13 @@ export function OperationalPanel({
               <div className="rased-forecast-legend rased-forecast-legend-top">
                 <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
                 <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
-                <span><span className="rased-dot" style={{ background: "#FABB33" }} /> {isAr ? "اليوم" : "Today"}</span>
               </div>
-              <ForecastMiniChart series={state.forecast30d} lang={lang} />
+              <ForecastMiniChart
+                series={state.forecast30d}
+                lang={lang}
+                eventsByDate={chartEventsByDate}
+                showTodayMarker={false}
+              />
             </section>
 
             <section className="rased-sec">
@@ -909,6 +1158,7 @@ export function OperationalPanel({
             </section>
           </>
         )}
+
       </div>
 
       {/* BOTTOM SEGMENT TAB BAR (Flightradar-style) */}
@@ -916,8 +1166,8 @@ export function OperationalPanel({
         {segments.map((s) => {
           const isActive = segment === s.key;
           // Tint the active tab with its direction colour so the active
-          // segment, the chart's predicted line, and the SegmentCard
-          // aggregate (and the day-details summary card) all match.
+          // segment, the chart's predicted line, and the day-details summary
+          // card all match.
           const grp = s.key === "general" ? 0 : segmentToGroup(s.key);
           const tint = grp ? colorForGroup(grp) : undefined;
           return (

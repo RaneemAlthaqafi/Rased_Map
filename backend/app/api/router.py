@@ -3,9 +3,13 @@ Rased API router — all endpoints.
 """
 from __future__ import annotations
 
+import os
 import shutil
+import tempfile
+from pathlib import Path
+from typing import Callable
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 
 from ..services.excel_parser import detect_schema
 
@@ -19,11 +23,18 @@ from ..models.schemas import (
     ForecastPoint,
     HeatmapPoint,
     HourlyForecastPoint,
+    LoginRequest,
+    LoginResponse,
     PortMeta,
     PortSummary,
+    QmoAssistantRequest,
+    QmoAssistantResponse,
+    QmoResourceBoardResponse,
+    QmoLanesUploadResult,
+    QmoResourceTableResponse,
     UploadResult,
 )
-from ..services import data_store
+from ..services import auth_store, data_store, qmo_assistant, qmo_store
 
 router = APIRouter(prefix="/api", tags=["rased"])
 
@@ -48,12 +59,61 @@ def _reject_if_wrong_schema(save_path, expected: str):
     )
 
 
+def _target_upload_path(filename: str | None, default_name: str, base_path: Path) -> Path:
+    fname = (filename or default_name).lower()
+    return base_path.with_suffix(".csv" if fname.endswith(".csv") else ".xlsx")
+
+
+async def _validated_upload_replace(
+    file: UploadFile,
+    *,
+    save_path: Path,
+    expected_schema: str,
+    loader: Callable[[Path], int],
+) -> int:
+    """Stage an upload, validate/parse it, then atomically publish it.
+
+    This preserves the last known-good on-disk file when a user or ingestor
+    uploads the wrong schema or a malformed export.
+    """
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{save_path.stem}-upload-",
+        suffix=save_path.suffix,
+        dir=save_path.parent,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with open(fd, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+
+        _reject_if_wrong_schema(tmp_path, expected=expected_schema)
+        rows = loader(tmp_path)
+        tmp_path.replace(save_path)
+        return rows
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Upload rejected: {exc}") from exc
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 # ─── Health ────────────────────────────────────────────────────────────────────
 
 @router.get("/health")
 def health():
+    qmo_status = qmo_store.qmo_lanes_status()
     return {
         "status": "ok",
+        "app": "rased-backend",
+        "git_sha": os.getenv("GIT_SHA", "dev"),
+        "image_tag": os.getenv("RASED_IMAGE_TAG", "local"),
+        "build_date": os.getenv("BUILD_DATE", "unknown"),
         "data_loaded": data_store.is_loaded(),
         "rows": data_store.get_row_count(),
         "has_forecast": data_store.has_forecast_schema(),
@@ -63,7 +123,34 @@ def health():
         "aligned_rows": data_store.get_aligned_row_count(),
         "events_loaded": data_store.has_events(),
         "events_rows": data_store.get_events_row_count(),
+        "qmo_lanes_loaded": qmo_status["loaded"],
+        "qmo_lanes_rows": qmo_status["rows"],
+        "qmo_lanes_ports": qmo_status["ports_found"],
+        "qmo_lanes_date_range": qmo_status["date_range"],
+        "qmo_lanes_source": qmo_status["storage_path"],
     }
+
+
+# ─── Auth ────────────────────────────────────────────────────────────────
+
+@router.post("/auth/login", response_model=LoginResponse)
+def login(payload: LoginRequest, request: Request):
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    login_ip = forwarded_for.split(",", 1)[0].strip() or (request.client.host if request.client else "")
+    try:
+        token, user = auth_store.authenticate(payload.email, payload.password, login_ip=login_ip)
+    except auth_store.AuthError as exc:
+        status = 400 if "required" in str(exc) else 401
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    return {"token": token, "user": user.to_api()}
+
+
+@router.get("/auth/me")
+def current_user(request: Request):
+    user = getattr(request.state, "current_user", None)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user.to_api()
 
 
 # ─── Upload ────────────────────────────────────────────────────────────────────
@@ -71,21 +158,13 @@ def health():
 @router.post("/upload", response_model=UploadResult)
 async def upload_excel(file: UploadFile = File(...)):
     """Upload a forecasting file (.xlsx or .csv). Overwrites any previously uploaded data."""
-    # Determine extension from the uploaded filename.
-    fname = (file.filename or "data.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = EXCEL_PATH.with_suffix(".csv")
-    else:
-        save_path = EXCEL_PATH.with_suffix(".xlsx")
-
-    # Save to disk.
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="hourly")
-
-    # Parse and load into memory.
-    rows = data_store.load_from_disk(save_path)
+    save_path = _target_upload_path(file.filename, "data.xlsx", EXCEL_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="hourly",
+        loader=data_store.load_from_disk,
+    )
     ports = data_store.get_ports()
     dr = data_store.get_date_range()
     segments = list({p.segment for p in ports})
@@ -185,18 +264,13 @@ async def upload_actuals(file: UploadFile = File(...)):
     This file is kept separate from the hourly-predictions file. The dashboard
     joins them by (port, group, date) when rendering the Actual line.
     """
-    fname = (file.filename or "actuals.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = ACTUALS_PATH.with_suffix(".csv")
-    else:
-        save_path = ACTUALS_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="actuals")
-
-    values_present = data_store.load_actuals_from_disk(save_path)
+    save_path = _target_upload_path(file.filename, "actuals.xlsx", ACTUALS_PATH)
+    values_present = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="actuals",
+        loader=data_store.load_actuals_from_disk,
+    )
     # Build summary
     from ..services.data_store import _actuals_df, _lock
     with _lock:
@@ -225,18 +299,13 @@ async def upload_aligned(file: UploadFile = File(...)):
     PROD_BEST_FORECAST. This is the **preferred** source for daily predictions
     on the chart (the hourly file is used only for the 24-hour breakdown).
     """
-    fname = (file.filename or "aligned.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = ALIGNED_PATH.with_suffix(".csv")
-    else:
-        save_path = ALIGNED_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="aligned")
-
-    rows = data_store.load_aligned_from_disk(save_path)
+    save_path = _target_upload_path(file.filename, "aligned.xlsx", ALIGNED_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="aligned",
+        loader=data_store.load_aligned_from_disk,
+    )
     from ..services.data_store import _aligned_df, _lock
     with _lock:
         df = _aligned_df.copy() if _aligned_df is not None else None
@@ -265,18 +334,13 @@ async def upload_events(file: UploadFile = File(...)):
     Day_Number, Event_Category_New. Used to explain *why* a particular day
     spikes — e.g., "F1 Saudi GP" for a Bahrain Causeway peak on Apr 17.
     """
-    fname = (file.filename or "events.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = EVENTS_PATH.with_suffix(".csv")
-    else:
-        save_path = EVENTS_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="events")
-
-    rows = data_store.load_events_from_disk(save_path)
+    save_path = _target_upload_path(file.filename, "events.xlsx", EVENTS_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="events",
+        loader=data_store.load_events_from_disk,
+    )
     from ..services.data_store import _events_df, _lock
     with _lock:
         df = _events_df.copy() if _events_df is not None else None
@@ -290,6 +354,45 @@ async def upload_events(file: UploadFile = File(...)):
         countries_found=sorted(df["COUNTRY"].dropna().unique().tolist()),
         date_range=f"{df['DATE_STR'].min()} → {df['DATE_STR'].max()}",
     )
+
+
+# ─── QMO lanes upload (out_lanes.csv) ────────────────────────────────────────
+
+@router.post("/upload/qmo-lanes", response_model=QmoLanesUploadResult)
+async def upload_qmo_lanes(file: UploadFile = File(...)):
+    """Upload the QMO out_lanes export used by the Resource Status table."""
+    filename = file.filename or ""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".csv", ".xlsx", ".xls"}:
+        raise HTTPException(status_code=400, detail="Please upload a QMO .csv, .xlsx, or .xls file.")
+
+    data_dir = qmo_store.qmo_upload_dir()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".qmo-lanes-upload-",
+        suffix=suffix,
+        dir=data_dir,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with open(fd, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        status = qmo_store.publish_lanes_upload(tmp_path)
+        return QmoLanesUploadResult(
+            status="ok",
+            rows_parsed=int(status["rows"]),
+            ports_found=int(status["ports_found"]),
+            date_range=str(status["date_range"]),
+            source_file=str(status["source_file"]),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"QMO upload rejected: {exc}") from exc
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 
 # ─── Events query — what's happening for a port on a date / range ─────────────
@@ -308,6 +411,38 @@ def events(
     """
     return data_store.get_events_for_port(
         port_cd=port_cd, date=date, date_from=date_from, date_to=date_to
+    )
+
+
+# QMO resource-board intelligence.
+
+@router.get("/qmo/resource-board", response_model=QmoResourceBoardResponse)
+def qmo_resource_board(
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """QMO resource-board intelligence for a single port and date."""
+    return qmo_store.get_resource_board(port_cd=port_cd, date=date)
+
+
+@router.get("/qmo/resource-table", response_model=QmoResourceTableResponse)
+def qmo_resource_table(
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """QMO resource-status table for a single port/date, based on out_lanes.csv."""
+    return qmo_store.get_resource_table(port_cd=port_cd, date=date)
+
+
+@router.post("/qmo/assistant", response_model=QmoAssistantResponse)
+def qmo_resource_assistant(payload: QmoAssistantRequest):
+    """Read-only, selected-port-scoped QMO resource assistant."""
+    return qmo_assistant.answer_question(
+        selected_port_code=payload.selected_port_code,
+        date=payload.date,
+        message=payload.message,
+        language=payload.language,
+        history=[item.model_dump() for item in payload.history],
     )
 
 

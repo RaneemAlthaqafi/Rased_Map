@@ -3,12 +3,14 @@
 import "./admin.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
 import {
   checkHealth,
   uploadExcel,
   uploadActuals,
   uploadAligned,
   uploadEvents,
+  uploadQmoLanes,
   fetchPortSummaries,
   fetchDataQuality,
   fetchDataDump,
@@ -16,6 +18,7 @@ import {
   type AlignedUploadResult,
   type EventsUploadResult,
   type HealthStatus,
+  type QmoLanesUploadResult,
   type PortSummary,
   type UploadResult,
 } from "@/lib/api/rased-api";
@@ -35,6 +38,20 @@ function downloadJson(filename: string, payload: unknown) {
 type Status = "idle" | "uploading" | "success" | "error";
 
 export default function AdminPage() {
+  return (
+    <RasedAuthGate>
+      <AdminPageContent />
+    </RasedAuthGate>
+  );
+}
+
+function AdminPageContent() {
+  const buildLabel =
+    process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ??
+    process.env.NEXT_PUBLIC_RASED_BUILD_SHA ??
+    "dev";
+  const basePath = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
+
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthErr, setHealthErr] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("idle");
@@ -64,6 +81,13 @@ export default function AdminPage() {
   const [evError, setEvError] = useState<string | null>(null);
   const [evDragOver, setEvDragOver] = useState(false);
   const evFileRef = useRef<HTMLInputElement>(null);
+
+  // QMO out_lanes upload state (staging Resource Status table)
+  const [qmoStatus, setQmoStatus] = useState<Status>("idle");
+  const [qmoResult, setQmoResult] = useState<QmoLanesUploadResult | null>(null);
+  const [qmoError, setQmoError] = useState<string | null>(null);
+  const [qmoDragOver, setQmoDragOver] = useState(false);
+  const qmoFileRef = useRef<HTMLInputElement>(null);
 
   // Check backend health on mount.
   useEffect(() => {
@@ -238,6 +262,44 @@ export default function AdminPage() {
     [handleEventsFile]
   );
 
+  const handleQmoFile = useCallback(async (file: File) => {
+    if (!file.name.match(/\.(xlsx?|csv)$/i)) {
+      setQmoError("Please upload the QMO resource plan as .csv, .xlsx, or .xls.");
+      return;
+    }
+    setQmoStatus("uploading");
+    setQmoError(null);
+    setQmoResult(null);
+    try {
+      const res = await uploadQmoLanes(file);
+      setQmoResult(res);
+      setQmoStatus("success");
+      const h = await checkHealth();
+      setHealth(h);
+    } catch (e: unknown) {
+      setQmoError(String(e));
+      setQmoStatus("error");
+    }
+  }, []);
+
+  const onQmoDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setQmoDragOver(false);
+      const file = e.dataTransfer.files?.[0];
+      if (file) handleQmoFile(file);
+    },
+    [handleQmoFile]
+  );
+
+  const onQmoFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) handleQmoFile(file);
+    },
+    [handleQmoFile]
+  );
+
   return (
     <div className="rased-admin">
       <header className="rased-admin-header">
@@ -249,9 +311,9 @@ export default function AdminPage() {
           <div className="rased-admin-header-right">
             <span
               className="rased-admin-build"
-              title={`Frontend build: ${process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev"}`}
+              title={`Frontend build: ${buildLabel}`}
             >
-              build · {(process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev").slice(0, 19)}
+              build · {buildLabel.slice(0, 19)}
             </span>
             <Link href="/rased" className="rased-admin-link">
               ← {" "} الخريطة / Map
@@ -291,6 +353,8 @@ export default function AdminPage() {
             <code>DATE, PORT_CODE, GROUP, SOURCE, CFE_UPPER, CFE_LOWER, PROD_BEST_FORECAST</code>.
             Provides confidence-interval bands (CFE_UPPER/CFE_LOWER) used to render the uncertainty
             shading on the chart. Preferred over the hourly file for daily values.
+            Upload <code>Rasid_Forcasting_All_Final</code> here; the
+            <code>final_hourly_forecast_ALIGNED</code> file belongs in step 2.
           </p>
 
           <div
@@ -324,7 +388,7 @@ export default function AdminPage() {
                 <span className="rased-admin-drop-label">
                   Drag & drop Aligned Forecast file — or click to browse
                 </span>
-                <span className="rased-admin-drop-hint">.xlsx / .csv · final_hourly_forcast_ALIGNED.xlsx</span>
+                <span className="rased-admin-drop-hint">.xlsx / .csv · Rasid_Forcasting_All_Final</span>
               </>
             )}
           </div>
@@ -413,7 +477,7 @@ export default function AdminPage() {
                 <span className="rased-admin-drop-label">
                   Drag & drop Excel file here — or click to browse
                 </span>
-                <span className="rased-admin-drop-hint">.xlsx / .csv</span>
+                <span className="rased-admin-drop-hint">.xlsx / .csv · final_hourly_forecast_ALIGNED</span>
               </>
             )}
           </div>
@@ -459,7 +523,8 @@ export default function AdminPage() {
             <br />
             <strong>v2 (recommended)</strong>: <code>SERIES, PORT_NAME, PORT_CD, GROUP, SEGMENT,
             ARRIVAL, DEPARTURE, LATITUDE, LONGITUDE, DATE, VOLUME</code>
-            (e.g. <code>table_PORT_VOLUME_DAILY_V2_updated.csv</code>).
+            (e.g. <code>table_PORT_VOLUME_DAILY_V2_updated.csv</code> or
+            <code>table_PORT_VOLUME_HOURLY_V2.csv</code>; hourly rows are summed to daily totals).
             <br />
             <strong>v1 (legacy)</strong>: <code>concat, SERIES_ID, DATE, PORT_CODE, GROUP, Actual</code>.
             <br />
@@ -629,9 +694,97 @@ export default function AdminPage() {
           )}
         </section>
 
+        {/* Upload area — QMO lanes and staffing recommendations */}
+        <section className="rased-admin-section">
+          <h2>5. Upload QMO Resource Status</h2>
+          <p className="rased-admin-desc">
+            Upload the latest QMO resource plan. It will be saved in staging storage and
+            reused automatically after container restarts, so you only upload again when
+            the resource plan changes.
+          </p>
+
+          <div
+            className={`rased-admin-dropzone ${qmoDragOver ? "is-dragover" : ""} ${qmoStatus === "uploading" ? "is-loading" : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setQmoDragOver(true); }}
+            onDragLeave={() => setQmoDragOver(false)}
+            onDrop={onQmoDrop}
+            onClick={() => qmoFileRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter") qmoFileRef.current?.click(); }}
+          >
+            <input
+              ref={qmoFileRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={onQmoFileChange}
+              className="rased-admin-file-input"
+              aria-label="Upload QMO resource plan"
+            />
+
+            {qmoStatus === "uploading" ? (
+              <div className="rased-admin-spinner" />
+            ) : (
+              <>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span className="rased-admin-drop-label">
+                  Drag &amp; drop QMO resource plan — or click to browse
+                </span>
+                <span className="rased-admin-drop-hint">
+                  Saved for future staging sessions · .csv / .xlsx
+                </span>
+              </>
+            )}
+          </div>
+
+          {qmoStatus === "success" && qmoResult && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ QMO Resource Status uploaded</strong>
+              <div className="rased-admin-result-grid">
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{qmoResult.rows_parsed.toLocaleString()}</span>
+                  <span className="rased-admin-result-lbl">Rows parsed</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{qmoResult.ports_found}</span>
+                  <span className="rased-admin-result-lbl">Ports found</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">{qmoResult.date_range}</span>
+                  <span className="rased-admin-result-lbl">Date range</span>
+                </div>
+                <div className="rased-admin-result-item">
+                  <span className="rased-admin-result-val">Saved</span>
+                  <span className="rased-admin-result-lbl">Persistence</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {qmoStatus === "error" && qmoError && (
+            <div className="rased-admin-alert is-error">
+              <strong>✕ QMO upload failed</strong>
+              <p>{qmoError}</p>
+            </div>
+          )}
+
+          {health?.qmo_lanes_loaded && qmoStatus !== "success" && (
+            <div className="rased-admin-alert is-success">
+              <strong>✓ QMO Resource Status already loaded</strong>
+              <p>
+                {health.qmo_lanes_rows?.toLocaleString() ?? 0} rows · {health.qmo_lanes_date_range ?? "-"} · saved in staging storage
+              </p>
+            </div>
+          )}
+        </section>
+
         {/* Diagnostics — data audit + raw dump downloads */}
         <section className="rased-admin-section">
-          <h2>5. Diagnostics</h2>
+          <h2>6. Diagnostics</h2>
           <p className="rased-admin-desc">
             Verify how the three uploaded files line up: date ranges, port and group
             coverage, and join gaps between predictions and actuals. Download these
@@ -673,7 +826,7 @@ export default function AdminPage() {
               className="rased-admin-diag-link"
               onClick={() => {
                 if (typeof window === "undefined") return;
-                const url = `${window.location.protocol}//${window.location.hostname}:3001/api/debug/data-quality`;
+                const url = `${window.location.origin}${basePath}/api/debug/data-quality`;
                 window.open(url, "_blank", "noopener,noreferrer");
               }}
             >
