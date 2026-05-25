@@ -163,9 +163,21 @@ function MergedChart({
   const prevPath = prevSegs.join(" ");
 
   const hasActual = actVals.some((v) => v != null);
+  const todayKey = new Date().toISOString().slice(0, 10);
   const eventMarkers = series
-    .map((point, index) => ({ point, index, events: eventsByDate?.get(point.date) ?? [] }))
-    .filter((item) => item.events.length > 0);
+    .map((point, index) => {
+      const events = eventsByDate?.get(point.date) ?? [];
+      const markerValue = actVals[index] ?? predVals[index] ?? prevVals[index];
+      if (events.length === 0 || markerValue == null) return null;
+      return {
+        point,
+        index,
+        events,
+        y: yAt(markerValue),
+        isPast: point.date < todayKey,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item != null);
   const hasEvents = eventMarkers.length > 0;
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -335,15 +347,15 @@ function MergedChart({
             />
           )}
 
-          {/* Event days: subtle pulsing red marker near the timeline. */}
-          {eventMarkers.map(({ point, index, events }) => (
+          {/* Event days: anchored to the visible curve. Past events are quiet. */}
+          {eventMarkers.map(({ point, index, events, y, isPast }) => (
             <g
               key={`${point.date}-${events.length}`}
-              className="rased-chart-event-marker"
+              className={`rased-chart-event-marker ${isPast ? "is-past" : "is-active"}`}
               aria-hidden
             >
-              <circle className="rased-chart-event-ring" cx={xAt(index)} cy={padY + 2} r="4.5" />
-              <circle className="rased-chart-event-dot" cx={xAt(index)} cy={padY + 2} r="2.6" />
+              <circle className="rased-chart-event-ring" cx={xAt(index)} cy={y} r="4.5" />
+              <circle className="rased-chart-event-dot" cx={xAt(index)} cy={y} r="2.7" />
             </g>
           ))}
 
@@ -379,7 +391,7 @@ function MergedChart({
             <span className="rased-dual-tip-date">{hovDate}</span>
             {hoverEvents.length > 0 && (
               <span className="rased-dual-tip-event">
-                <span className="rased-chart-event-dot-inline" />
+                <span className={`rased-chart-event-dot-inline ${hovered.date < todayKey ? "is-past" : ""}`} />
                 {eventSummary(hoverEvents, lang)}
               </span>
             )}

@@ -48,7 +48,6 @@ const LABELS = {
       "وش حالة الموارد؟",
       "وين أكبر نقص؟",
       "أي مناوبة تحتاج موظفين؟",
-      "ليش المنفذ حرج؟",
       "وش الأولوية الآن؟",
     ],
     initial: (portName: string) => `أنا مُعين، مساعدك في متابعة حالة الموارد في ${portName}. اسألني عن الأولويات، النقص، المناوبات، الركاب أو الشحن.`,
@@ -88,7 +87,6 @@ const LABELS = {
       "How are resources?",
       "Where is the biggest gap?",
       "Which shift needs staff?",
-      "Why is the port critical?",
       "What's the priority now?",
     ],
     initial: (portName: string) => `I'm Mu'een, your assistant for reviewing ${portName}'s resource status. Ask me about priorities, gaps, shifts, passengers, or cargo.`,
@@ -207,7 +205,6 @@ function EvidenceTable({
               <th>{labels.shift}</th>
               <th>{labels.recommendedLanes}</th>
               <th>{labels.recommendedEmployees}</th>
-              <th>{labels.status}</th>
             </tr>
           </thead>
           <tbody>
@@ -219,11 +216,6 @@ function EvidenceTable({
                 <td>{formatCell(row.shift, lang)}</td>
                 <td>{gapCell(row.recommendedLanes, row.extraLanesNeeded, lang)}</td>
                 <td>{gapCell(row.recommendedEmployees, row.extraEmployeesNeeded, lang)}</td>
-                <td>
-                  <span className={`rased-qmo-assistant-status is-${row.attentionFlag ?? row.status ?? "stable"}`}>
-                    {formatCell(row.status, lang)}
-                  </span>
-                </td>
               </tr>
             ))}
           </tbody>
