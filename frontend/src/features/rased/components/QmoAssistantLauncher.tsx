@@ -366,7 +366,6 @@ export function QmoAssistantPanel({
         <div className="rased-qmo-assistant-title">
           <strong>{labels.name}</strong>
           <span>{labels.subtitle}</span>
-          <small>{labels.aiDisclosure}</small>
         </div>
         <button
           type="button"
