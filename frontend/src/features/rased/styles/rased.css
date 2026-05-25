@@ -265,6 +265,17 @@
 .rased-dual-tooltip.flip { transform: translateX(-95%); }
 .rased-dual-tip-day { font-weight: 700; color: #f4f7fd; }
 .rased-dual-tip-date { color: #bfdfe3; }
+.rased-dual-tip-event {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #ffd8d5;
+  font-weight: 700;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Live data badge — shows when backend has real uploaded data */
 .rased-data-badge {
@@ -1823,6 +1834,42 @@
 }
 .rased-merged-svg-wrap { position: relative; }
 .rased-merged-svg-wrap svg { display: block; cursor: crosshair; touch-action: none; }
+.rased-chart-event-marker {
+  pointer-events: none;
+}
+.rased-chart-event-ring {
+  fill: #e84a41;
+  opacity: 0.28;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rased-chart-event-pulse 1.7s ease-out infinite;
+}
+.rased-chart-event-dot {
+  fill: #e84a41;
+  stroke: #04252a;
+  stroke-width: 0.9;
+  filter: drop-shadow(0 0 4px rgba(232, 74, 65, 0.58));
+}
+.rased-chart-event-dot-inline {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  display: inline-block;
+  background: #e84a41;
+  box-shadow: 0 0 0 3px rgba(232, 74, 65, 0.14), 0 0 8px rgba(232, 74, 65, 0.48);
+  flex-shrink: 0;
+}
+@keyframes rased-chart-event-pulse {
+  0% { transform: scale(0.7); opacity: 0.34; }
+  72% { transform: scale(2.2); opacity: 0; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rased-chart-event-ring {
+    animation: none;
+    opacity: 0.18;
+  }
+}
 
 /* Forecast mini chart */
 .rased-mini-chart {

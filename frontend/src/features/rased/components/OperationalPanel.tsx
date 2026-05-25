@@ -18,6 +18,7 @@ import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
+import { eventDisplayName, eventMetaText } from "../lib/eventLabels";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
 import {
@@ -426,6 +427,8 @@ function UpcomingPeakAlerts({
           {peaks.map((peak) => {
             const sev = peakSeverity(peak, isToday);
             const event = pickPeakEvent(events);
+            const eventName = event ? eventDisplayName(event, lang) : "";
+            const eventMeta = event ? eventMetaText(event, lang) : "";
             const soonText =
               peak.minutesUntil <= 0
                 ? (isAr ? "الآن" : "Now")
@@ -474,8 +477,8 @@ function UpcomingPeakAlerts({
                 {event ? (
                   <div className="rased-peak-alert-event">
                     <span>{isAr ? "حدث مؤثر" : "Event factor"}</span>
-                    <strong>{event.name}</strong>
-                    <small>{[event.country, event.type, event.category].filter(Boolean).join(" · ")}</small>
+                    <strong>{eventName}</strong>
+                    {eventMeta ? <small>{eventMeta}</small> : null}
                   </div>
                 ) : null}
 
@@ -594,6 +597,47 @@ export function OperationalPanel({
       .catch(() => { if (!cancelled) { setForecastRows([]); setForecastLoading(false); } });
     return () => { cancelled = true; };
   }, [port.portCd, dateRange?.from, dateRange?.to]);
+
+  const chartEventRange = useMemo(() => {
+    const dates = (forecastRows.length > 0 ? forecastRows.map((row) => row.date) : state.forecast30d.map((row) => row.date))
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    if (dates.length === 0) return null;
+    return { from: dates[0], to: dates[dates.length - 1] };
+  }, [forecastRows, state.forecast30d]);
+  const [chartEvents, setChartEvents] = useState<EventInfo[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setChartEvents([]);
+    const portCdNum = parseInt(port.portCd, 10);
+    if (!Number.isFinite(portCdNum) || !chartEventRange) return;
+
+    fetchEvents({
+      port_cd: portCdNum,
+      date_from: chartEventRange.from,
+      date_to: chartEventRange.to,
+    })
+      .then((items) => {
+        if (!cancelled) setChartEvents(items);
+      })
+      .catch(() => {
+        if (!cancelled) setChartEvents([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [port.portCd, chartEventRange?.from, chartEventRange?.to]);
+  const chartEventsByDate = useMemo(() => {
+    const map = new Map<string, EventInfo[]>();
+    chartEvents.forEach((event) => {
+      const key = event.date;
+      if (!key) return;
+      const bucket = map.get(key) ?? [];
+      bucket.push(event);
+      map.set(key, bucket);
+    });
+    return map;
+  }, [chartEvents]);
 
   // Year-over-year baseline: fetch the FULL actuals history for this port
   // (no date filter), then index every actual by (group, MM-DD). For each
@@ -947,6 +991,7 @@ export function OperationalPanel({
                       series={windowSeries(segSeries)}
                       lang={lang}
                       accent={accent}
+                      eventsByDate={chartEventsByDate}
                       onPointClick={(date) => onDayClick?.(
                         date,
                         groupDetailKind(grp),
@@ -1053,7 +1098,7 @@ export function OperationalPanel({
                 <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
                 <span><span className="rased-dot" style={{ background: "#FABB33" }} /> {isAr ? "اليوم" : "Today"}</span>
               </div>
-              <ForecastMiniChart series={state.forecast30d} lang={lang} />
+              <ForecastMiniChart series={state.forecast30d} lang={lang} eventsByDate={chartEventsByDate} />
             </section>
 
             <section className="rased-sec">
