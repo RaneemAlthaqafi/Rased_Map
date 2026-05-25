@@ -13,6 +13,7 @@ interface Props {
   metric?: "vehicles" | "passengers" | "trucks";
   accent?: string;
   eventsByDate?: Map<string, EventInfo[]>;
+  showTodayMarker?: boolean;
   /** Called with the YYYY-MM-DD date when the user clicks a point on the chart. */
   onPointClick?: (date: string) => void;
 }
@@ -33,7 +34,7 @@ function axisDateLabel(date: string, isAr: boolean, withTodayPrefix = false): st
   return isAr ? `اليوم: ${label}` : `Today: ${label}`;
 }
 
-export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", accent = "#F08C3A", eventsByDate, onPointClick }: Props) {
+export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", accent = "#F08C3A", eventsByDate, showTodayMarker = true, onPointClick }: Props) {
   const isAr = lang === "ar";
   if (!series.length) return null;
 
@@ -73,6 +74,7 @@ export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", 
       isAr={isAr}
       lang={lang}
       eventsByDate={eventsByDate}
+      showTodayMarker={showTodayMarker}
       onPointClick={onPointClick}
     />
   );
@@ -80,7 +82,7 @@ export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", 
 
 /* ── Single merged chart with actual + predicted overlaid ─────────────────── */
 function MergedChart({
-  series, pickPredicted, pickActual, accent, todayIdx, isAr, lang, eventsByDate, onPointClick,
+  series, pickPredicted, pickActual, accent, todayIdx, isAr, lang, eventsByDate, showTodayMarker, onPointClick,
 }: {
   series: ForecastSeriesPoint[];
   pickPredicted: (s: ForecastSeriesPoint) => number;
@@ -90,6 +92,7 @@ function MergedChart({
   isAr: boolean;
   lang: "ar" | "en";
   eventsByDate?: Map<string, EventInfo[]>;
+  showTodayMarker: boolean;
   onPointClick?: (date: string) => void;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -216,7 +219,7 @@ function MergedChart({
             <span className="rased-merged-legend-dash" style={{ borderColor: accent }} />
             {isAr ? "التنبؤ" : "Predicted"}
           </span>
-          {todayIdx >= 0 && (
+          {showTodayMarker && todayIdx >= 0 && (
             <span>
               <span className="rased-dot" style={{ background: "#FABB33", boxShadow: "0 0 4px rgba(250,187,51,0.7)" }} />
               {isAr ? "اليوم" : "Today"}
@@ -339,7 +342,7 @@ function MergedChart({
           )}
 
           {/* Today vertical marker */}
-          {todayIdx >= 0 && (
+          {showTodayMarker && todayIdx >= 0 && (
             <line
               x1={xAt(todayIdx)} x2={xAt(todayIdx)}
               y1={padY - 2} y2={H - padY}
@@ -400,9 +403,11 @@ function MergedChart({
       </div>
 
       {/* X-axis labels */}
-      <div className="rased-mini-chart-axis" dir="ltr">
+      <div className={`rased-mini-chart-axis ${showTodayMarker ? "" : "is-two-point"}`} dir="ltr">
         <span>{axisDateLabel(series[0].date, isAr)}</span>
-        <span>{axisDateLabel(todayIdx >= 0 ? series[todayIdx].date : new Date().toISOString().slice(0, 10), isAr, true)}</span>
+        {showTodayMarker && (
+          <span>{axisDateLabel(todayIdx >= 0 ? series[todayIdx].date : new Date().toISOString().slice(0, 10), isAr, true)}</span>
+        )}
         <span>{axisDateLabel(series[series.length - 1].date, isAr)}</span>
       </div>
     </div>

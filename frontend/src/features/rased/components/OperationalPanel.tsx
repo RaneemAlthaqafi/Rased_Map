@@ -1096,9 +1096,13 @@ export function OperationalPanel({
               <div className="rased-forecast-legend rased-forecast-legend-top">
                 <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
                 <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
-                <span><span className="rased-dot" style={{ background: "#FABB33" }} /> {isAr ? "اليوم" : "Today"}</span>
               </div>
-              <ForecastMiniChart series={state.forecast30d} lang={lang} eventsByDate={chartEventsByDate} />
+              <ForecastMiniChart
+                series={state.forecast30d}
+                lang={lang}
+                eventsByDate={chartEventsByDate}
+                showTodayMarker={false}
+              />
             </section>
 
             <section className="rased-sec">

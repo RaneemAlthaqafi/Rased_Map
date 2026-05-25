@@ -279,14 +279,19 @@ function GroupRow({
   const xAt = (i: number) => (i / 23) * W;
   const yAt = (v: number) => H - (v / max) * (H - 4) - 2;
 
-  const segs: string[] = [];
+  const lineSegments: string[][] = [];
   let cur: string[] = [];
   slots.forEach((v, i) => {
-    if (v == null) { if (cur.length > 1) segs.push(`M ${cur.join(" L ")}`); cur = []; }
+    if (v == null) { if (cur.length > 1) lineSegments.push(cur); cur = []; }
     else cur.push(`${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`);
   });
-  if (cur.length > 1) segs.push(`M ${cur.join(" L ")}`);
-  const path = segs.join(" ");
+  if (cur.length > 1) lineSegments.push(cur);
+  const path = lineSegments.map((seg) => `M ${seg.join(" L ")}`).join(" ");
+  const areaPaths = lineSegments.map((seg) => {
+    const firstX = seg[0]?.split(",")[0] ?? "0";
+    const lastX = seg[seg.length - 1]?.split(",")[0] ?? firstX;
+    return `M ${seg.join(" L ")} L ${lastX},${H} L ${firstX},${H} Z`;
+  });
 
   const peak = slots.reduce<number>((best, v, i, arr) => (v != null && v > (arr[best] ?? -Infinity) ? i : best), 0);
   const fmtHour = (h: number) => {
@@ -361,20 +366,16 @@ function GroupRow({
               role="img"
               aria-label={isAr ? "منحنى ساعات اليوم" : "Hourly distribution"}
             >
-              <path d={path} fill="none" stroke={accent} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              {areaPaths.map((areaPath, index) => (
+                <path key={index} d={areaPath} fill={accent} fillOpacity="0.13" />
+              ))}
+              <path d={path} fill="none" stroke={accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               {peak >= 0 && slots[peak] != null && (
                 <circle cx={xAt(peak)} cy={yAt(slots[peak] as number)} r="2.5" fill="#FABB33" stroke="#04252a" strokeWidth="0.8" />
               )}
-              {/* Hover guide line + dot */}
+              {/* Hover dot */}
               {hoverHour != null && hoverVal != null && (
                 <g pointerEvents="none">
-                  <line
-                    x1={xAt(hoverHour)} x2={xAt(hoverHour)}
-                    y1={0} y2={H}
-                    stroke={accent} strokeOpacity="0.45"
-                    strokeWidth="1" strokeDasharray="2 2"
-                    vectorEffect="non-scaling-stroke"
-                  />
                   <circle
                     cx={xAt(hoverHour)}
                     cy={yAt(hoverVal)}
@@ -408,12 +409,11 @@ function GroupRow({
                     className={`rased-day-group-hour-cell ${hour === peak ? "is-peak" : ""} ${hoverHour === hour ? "is-hover" : ""}`}
                     style={{
                       "--accent": accent,
-                      "--bar-height": value != null ? `${Math.max(5, Math.round((value / max) * 18))}px` : "5px",
                     } as CSSProperties}
+                    title={`${fmtHour(hour)} · ${value != null ? formatNum(Math.round(value), lang) : (isAr ? "لا قراءة" : "no data")}`}
                     dir={isAr ? "rtl" : "ltr"}
                   >
                     <small>{fmtHourShort(hour)}</small>
-                    <strong>{value != null ? formatNum(Math.round(value), lang) : "—"}</strong>
                   </span>
                 ))}
               </div>
