@@ -21,8 +21,10 @@ import { colorForGroup } from "../lib/colors";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
 import {
+  fetchEvents,
   fetchForecast,
   fetchHourlyForecast,
+  type EventInfo,
   type ForecastPoint,
   type HourlyForecastPoint,
 } from "@/lib/api/rased-api";
@@ -283,6 +285,15 @@ function IconTrendUp() {
   );
 }
 
+function IconArrowDownRight() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M7 7h10v10" />
+      <path d="M7 17 17 7" />
+    </svg>
+  );
+}
+
 function GroupIcon({ kind }: { kind: "passenger" | "cargo" }) {
   if (kind === "cargo") {
     return (
@@ -311,24 +322,39 @@ function IconCalm() {
   );
 }
 
+function eventPriority(event: EventInfo): number {
+  const type = String(event.type ?? "").toLowerCase();
+  if (type.includes("major")) return 3;
+  if (type.includes("event")) return 2;
+  return 1;
+}
+
+function pickPeakEvent(events: EventInfo[]): EventInfo | null {
+  return [...events].sort((a, b) => eventPriority(b) - eventPriority(a))[0] ?? null;
+}
+
 function UpcomingPeakAlerts({
   portCd,
   date,
   lang,
+  onInspectPeak,
 }: {
   portCd: number;
   date: string;
   lang: "ar" | "en";
+  onInspectPeak?: (date: string, group: TrafficGroup) => void;
 }) {
   const isAr = lang === "ar";
   const isToday = date === localDateKey();
   const [loading, setLoading] = useState(true);
   const [peaks, setPeaks] = useState<UpcomingPeak[]>([]);
+  const [events, setEvents] = useState<EventInfo[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setPeaks([]);
+    setEvents([]);
 
     if (!Number.isFinite(portCd)) {
       setLoading(false);
@@ -351,6 +377,24 @@ function UpcomingPeakAlerts({
         if (!cancelled) setLoading(false);
       });
 
+    return () => {
+      cancelled = true;
+    };
+  }, [portCd, date]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!Number.isFinite(portCd)) {
+      setEvents([]);
+      return;
+    }
+    fetchEvents({ port_cd: portCd, date })
+      .then((items) => {
+        if (!cancelled) setEvents(items);
+      })
+      .catch(() => {
+        if (!cancelled) setEvents([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -381,6 +425,7 @@ function UpcomingPeakAlerts({
         <div className="rased-peak-alert-list">
           {peaks.map((peak) => {
             const sev = peakSeverity(peak, isToday);
+            const event = pickPeakEvent(events);
             const soonText =
               peak.minutesUntil <= 0
                 ? (isAr ? "الآن" : "Now")
@@ -423,7 +468,25 @@ function UpcomingPeakAlerts({
                 <footer className={`rased-peak-alert-group is-g${peak.group}`}>
                   <GroupIcon kind={groupDetailKind(peak.group)} />
                   <span>{groupShort(peak.group, isAr)}</span>
+                  <strong className="rased-peak-alert-count">{numberText(Math.round(peak.value), lang)}</strong>
                 </footer>
+
+                {event ? (
+                  <div className="rased-peak-alert-event">
+                    <span>{isAr ? "حدث مؤثر" : "Event factor"}</span>
+                    <strong>{event.name}</strong>
+                    <small>{[event.country, event.type, event.category].filter(Boolean).join(" · ")}</small>
+                  </div>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="rased-peak-alert-action"
+                  onClick={() => onInspectPeak?.(date, peak.group)}
+                >
+                  <span>{isAr ? "فتح تفاصيل اليوم" : "Open day details"}</span>
+                  <IconArrowDownRight />
+                </button>
               </article>
             );
           })}
@@ -943,6 +1006,7 @@ export function OperationalPanel({
                 portCd={parseInt(port.portCd, 10)}
                 date={selectedDate}
                 lang={lang}
+                onInspectPeak={(day, group) => onDayClick?.(day, groupDetailKind(group), group)}
               />
             </section>
 

@@ -28,6 +28,8 @@ services:
       QMO_ASSISTANT_ENABLED: ${QMO_ASSISTANT_ENABLED:-true}
       QMO_LLM_BASE_URL: ${QMO_LLM_BASE_URL:-http://<on-prem-llm-host>:8000/v1}
       QMO_LLM_MODEL: ${QMO_LLM_MODEL:-qwen3-32b}
+      QMO_LLM_API_KEY: ${QMO_LLM_API_KEY:-}
+      QMO_LLM_TIMEOUT_SECONDS: ${QMO_LLM_TIMEOUT_SECONDS:-8}
     volumes:
       - rased-staging-data:/app/data
     ports:

@@ -12,7 +12,15 @@ import re
 from dataclasses import dataclass
 from typing import Iterable
 
-from ..config import QMO_ASSISTANT_ENABLED, QMO_LLM_BASE_URL, QMO_LLM_MODEL
+import httpx
+
+from ..config import (
+    QMO_ASSISTANT_ENABLED,
+    QMO_LLM_API_KEY,
+    QMO_LLM_BASE_URL,
+    QMO_LLM_MODEL,
+    QMO_LLM_TIMEOUT_SECONDS,
+)
 from . import qmo_store
 
 ASSISTANT_NAME = "مُعين"
@@ -485,6 +493,7 @@ def answer_question(
     )
     intent = _classify_intent(message)
     result = _answer_by_intent(ctx, intent, message)
+    result = _enhance_with_qwen_if_available(ctx, message, result)
     _audit(selected_port_code, ctx.date, intent, result)
     return result
 
@@ -1587,6 +1596,99 @@ def _refuse_out_of_scope(lang: str, port_name: str, port_code: int, date: str) -
         answer=answer,
         refused=True,
     )
+
+
+def _llm_is_configured() -> bool:
+    base = (QMO_LLM_BASE_URL or "").strip()
+    if not base or "<" in base or "on-prem-llm-host" in base:
+        return False
+    return bool(QMO_LLM_MODEL.strip())
+
+
+def _evidence_for_prompt(rows: list[dict], limit: int = 6) -> list[dict]:
+    clean: list[dict] = []
+    for row in rows[:limit]:
+        clean.append({
+            "direction": row.get("direction"),
+            "procedure": row.get("procedure"),
+            "laneType": row.get("laneType"),
+            "shift": row.get("shift"),
+            "currentLanes": row.get("currentLanes"),
+            "recommendedLanes": row.get("recommendedLanes"),
+            "extraLanesNeeded": row.get("extraLanesNeeded"),
+            "currentEmployees": row.get("currentEmployees"),
+            "recommendedEmployees": row.get("recommendedEmployees"),
+            "extraEmployeesNeeded": row.get("extraEmployeesNeeded"),
+            "status": row.get("status"),
+            "attentionFlag": row.get("attentionFlag"),
+        })
+    return clean
+
+
+def _strip_qwen_thinking(text: str) -> str:
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.IGNORECASE | re.DOTALL)
+    return text.strip().strip("\"'")
+
+
+def _enhance_with_qwen_if_available(ctx: AssistantContext, user_message: str, result: dict) -> dict:
+    """Let an on-prem Qwen model improve wording, never facts.
+
+    The deterministic tool answer remains the source of truth. Qwen receives
+    only selected-port QMO facts and is instructed to preserve every number,
+    avoid new claims, and return a concise operator-facing answer.
+    """
+    if result.get("refused") or result.get("unavailable") or not _llm_is_configured():
+        return result
+
+    evidence = _evidence_for_prompt(result.get("evidence") or [])
+    system = (
+        "You are Mu'een, RASID's read-only QMO resource assistant for Saudi land-port operations. "
+        "Answer only from the provided deterministic draft and evidence. "
+        "Do not invent numbers, ports, events, names, employees, causes, or actions. "
+        "Keep the selected port and date scope. If the evidence is thin, say that clearly. "
+        "Use a concise, confident operator style. Arabic answers must be natural Saudi business Arabic."
+    )
+    payload = {
+        "model": QMO_LLM_MODEL,
+        "messages": [
+            {"role": "system", "content": system},
+            {
+                "role": "user",
+                "content": (
+                    f"Language: {ctx.lang}\n"
+                    f"Selected port: {ctx.port_name} ({ctx.port_code})\n"
+                    f"Date: {ctx.date}\n"
+                    f"User question: {user_message}\n"
+                    f"Deterministic draft answer: {result.get('answer')}\n"
+                    f"Deterministic recommendation: {result.get('recommendation') or ''}\n"
+                    f"Evidence rows: {evidence}\n\n"
+                    "Rewrite the answer for the operator. Preserve the exact facts and numbers. "
+                    "Return only the final answer text, no markdown table."
+                ),
+            },
+        ],
+        "temperature": 0.15,
+        "max_tokens": 280,
+    }
+    headers = {"Content-Type": "application/json"}
+    if QMO_LLM_API_KEY:
+        headers["Authorization"] = f"Bearer {QMO_LLM_API_KEY}"
+
+    url = f"{QMO_LLM_BASE_URL.rstrip('/')}/chat/completions"
+    try:
+        with httpx.Client(timeout=QMO_LLM_TIMEOUT_SECONDS) as client:
+            response = client.post(url, json=payload, headers=headers)
+            response.raise_for_status()
+            data = response.json()
+        content = data.get("choices", [{}])[0].get("message", {}).get("content")
+        if isinstance(content, str) and content.strip():
+            enhanced = dict(result)
+            enhanced["answer"] = _strip_qwen_thinking(content)
+            enhanced["source"] = f"{SOURCE}+{QMO_LLM_MODEL}"
+            return enhanced
+    except Exception as exc:  # pragma: no cover - depends on optional on-prem runtime.
+        _LOG.warning("qmo_assistant_qwen_fallback model=%s error=%s", QMO_LLM_MODEL, exc)
+    return result
 
 
 def _audit(port_code: int, date: str, intent: str, result: dict) -> None:

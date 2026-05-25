@@ -35,6 +35,8 @@ QMO_ASSISTANT_ENABLED = os.getenv("QMO_ASSISTANT_ENABLED", "true").strip().lower
 }
 QMO_LLM_BASE_URL = os.getenv("QMO_LLM_BASE_URL", "http://<on-prem-llm-host>:8000/v1")
 QMO_LLM_MODEL = os.getenv("QMO_LLM_MODEL", "qwen3-32b")
+QMO_LLM_API_KEY = os.getenv("QMO_LLM_API_KEY", "").strip()
+QMO_LLM_TIMEOUT_SECONDS = float(os.getenv("QMO_LLM_TIMEOUT_SECONDS", "8"))
 
 # Where the latest uploaded Excel is stored (overwritten on each upload).
 EXCEL_PATH = DATA_DIR / "traffic_data.xlsx"

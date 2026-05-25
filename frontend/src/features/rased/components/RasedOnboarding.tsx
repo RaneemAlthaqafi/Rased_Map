@@ -142,8 +142,8 @@ const TOUR_STEPS: TourStep[] = [
       en: "Selecting a port",
     },
     body: {
-      ar: "اختر علامة على الخريطة لفتح لوحة تشغيلية مخصصة لذلك المنفذ.",
-      en: "Choose a marker on the map to open the operational panel for that port.",
+      ar: "في هذه الجولة سنستخدم منفذ الرقعي كمثال تشغيلي: افتح المنفذ ثم اقرأ المؤشرات والتنبيهات والموارد من نفس المكان.",
+      en: "This tour uses Al Raqi as the operational example: open the port, then read its indicators, alerts, and resources from one place.",
     },
     objective: {
       ar: "افتح منفذاً لبدء التحليل المحلي.",
@@ -188,12 +188,12 @@ const TOUR_STEPS: TourStep[] = [
       en: "Resource status",
     },
     body: {
-      ar: "\u0647\u0630\u0627 \u0627\u0644\u0632\u0631 \u064a\u0641\u062a\u062d \u062a\u0648\u0635\u064a\u0627\u062a \u0627\u0644\u0645\u0633\u0627\u0631\u0627\u062a \u0648\u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646 \u0644\u0644\u0645\u0646\u0641\u0630 \u0639\u0646\u062f \u062a\u062d\u062f\u064a\u062b \u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0645\u0648\u0627\u0631\u062f.",
-      en: "This button opens the lane and staffing recommendations after resource data is updated.",
+      ar: "اضغط حالة الموارد لعرض جدول المناوبات، المسارات الحالية، المسارات المقترحة، ونقص الموظفين. من نفس المربع يفتح مُعين ليساعدك بسؤال مباشر عن منفذ الرقعي فقط.",
+      en: "Open Resource Status to see shifts, current lanes, recommended lanes, and staffing gaps. Mu'een sits here too, answering only for the selected Al Raqi context.",
     },
     objective: {
-      ar: "افتح حالة الموارد عند الحاجة فقط.",
-      en: "Open resource status only when needed.",
+      ar: "انزل لهذا الجزء عندما تريد قرار توزيع الموارد.",
+      en: "Use this area when you need a resource-allocation decision.",
     },
     targetLabel: {
       ar: "حالة الموارد",
@@ -468,7 +468,7 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort }: Props) {
     if (!open) return;
     const target = visibleElement(currentStep.selector);
     target?.scrollIntoView({
-      block: "nearest",
+      block: currentStep.id === "resource-status" ? "center" : "nearest",
       inline: "nearest",
       behavior: prefersReducedMotion() ? "auto" : "smooth",
     });

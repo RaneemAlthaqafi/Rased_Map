@@ -337,8 +337,12 @@ function RasedPageContent() {
         <RasedOnboarding
           hasSelectedPort={!!selectedPortCd}
           onOpenSamplePort={() => {
-            const firstPort = selectedPortCd ?? ports[0]?.portCd ?? null;
-            if (firstPort) handleSelect(firstPort);
+            const samplePort =
+              selectedPortCd ??
+              ports.find((port) => port.portCd === "35")?.portCd ??
+              ports[0]?.portCd ??
+              null;
+            if (samplePort) handleSelect(samplePort);
           }}
         />
       </main>

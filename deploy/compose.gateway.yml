@@ -23,6 +23,11 @@ services:
       PYTHONUNBUFFERED: "1"
       RASED_DATA_DIR: /app/data
       RASED_CORS_ORIGINS: ${RASED_CORS_ORIGINS:-*}
+      QMO_ASSISTANT_ENABLED: ${QMO_ASSISTANT_ENABLED:-true}
+      QMO_LLM_BASE_URL: ${QMO_LLM_BASE_URL:-http://<on-prem-llm-host>:8000/v1}
+      QMO_LLM_MODEL: ${QMO_LLM_MODEL:-qwen3-32b}
+      QMO_LLM_API_KEY: ${QMO_LLM_API_KEY:-}
+      QMO_LLM_TIMEOUT_SECONDS: ${QMO_LLM_TIMEOUT_SECONDS:-8}
     volumes:
       - rased-prod-data:/app/data
     expose:
@@ -115,6 +120,11 @@ services:
       RASED_AUTH_HOURS: ${RASED_AUTH_HOURS:-8}
       RASED_QMO_DATA_DIR: /app/qmo-data
       RASED_QMO_UPLOAD_DIR: /app/data/qmo-data
+      QMO_ASSISTANT_ENABLED: ${QMO_ASSISTANT_ENABLED:-true}
+      QMO_LLM_BASE_URL: ${QMO_LLM_BASE_URL:-http://<on-prem-llm-host>:8000/v1}
+      QMO_LLM_MODEL: ${QMO_LLM_MODEL:-qwen3-32b}
+      QMO_LLM_API_KEY: ${QMO_LLM_API_KEY:-}
+      QMO_LLM_TIMEOUT_SECONDS: ${QMO_LLM_TIMEOUT_SECONDS:-8}
     volumes:
       - rased-staging-data:/app/data
       - type: volume
