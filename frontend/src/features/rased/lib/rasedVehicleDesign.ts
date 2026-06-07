@@ -75,8 +75,12 @@ export function nearestFleetFrame(headingDeg: number): { frame: string; residual
   const h = normalizeHeading(headingDeg);
   const step = 360 / FLEET_HEADINGS.length; // 22.5
   const index = Math.round(h / step) % FLEET_HEADINGS.length;
+  // IMPORTANT: the filename must come from FLEET_HEADINGS (the actual on-disk
+  // names: 000,022,045,067,...), NOT round(index*22.5) which would yield
+  // 023/068/113/... and 404. The true angle (index*step) is only used for the
+  // residual.
   const exact = index * step; // the true heading the chosen frame represents
-  const frame = String(Math.round(exact)).padStart(3, "0"); // e.g. 45 -> "045"
+  const frame = String(FLEET_HEADINGS[index]).padStart(3, "0"); // e.g. 67.5 -> "067"
   let residual = h - exact;
   if (residual > 180) residual -= 360;
   if (residual < -180) residual += 360;

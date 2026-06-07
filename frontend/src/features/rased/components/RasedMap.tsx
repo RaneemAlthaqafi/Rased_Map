@@ -197,9 +197,11 @@ function heatVisualsForZoom(zoom: number): { radius: number; blur: number; minOp
   };
 }
 
-/** Vehicle marker frame size (px) by zoom — smaller at far zoom. */
+/** Vehicle marker frame size (px) by zoom. Kept large enough that the sprite
+ *  (which has transparent padding around the car) is clearly readable at the
+ *  national/normal zoom without the user having to zoom in. */
 function vehicleIconSizeForZoom(zoom: number): number {
-  return Math.round(lerp(30, 42, zoomVisualProgress(zoom)));
+  return Math.round(lerp(52, 66, zoomVisualProgress(zoom)));
 }
 
 function buildPortMarkerHtml(
