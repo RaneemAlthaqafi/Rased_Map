@@ -7,7 +7,7 @@ import type { CongestionFilter, PortTrafficSnapshot } from "../types";
 import { congestionFilterMatches } from "../lib/congestion";
 import { congestionColor, congestionText } from "../lib/format";
 import { buildRasedVehicleHtml } from "../lib/rasedVehicleDesign";
-import { buildTrafficScenes, type TrafficVehicle } from "../lib/rasedTrafficScene";
+import { buildTrafficScenes, vehiclePixelSize, type TrafficVehicle } from "../lib/rasedTrafficScene";
 
 interface RasedMapProps {
   ports: PortSeed[];
@@ -195,13 +195,6 @@ function heatVisualsForZoom(zoom: number): { radius: number; blur: number; minOp
     blur: Math.round(lerp(62, 24, progress)),
     minOpacity: lerp(0.34, 0.66, progress),
   };
-}
-
-/** Vehicle marker frame size (px) by zoom. Kept large enough that the sprite
- *  (which has transparent padding around the car) is clearly readable at the
- *  national/normal zoom without the user having to zoom in. */
-function vehicleIconSizeForZoom(zoom: number): number {
-  return Math.round(lerp(52, 66, zoomVisualProgress(zoom)));
 }
 
 function buildPortMarkerHtml(
@@ -1031,7 +1024,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
 
     if (scenes.length === 0) return;
 
-    const iconSize = vehicleIconSizeForZoom(currentZoom);
+    const iconSize = vehiclePixelSize(currentZoom);
     const anyPortSelected = !!selectedPortCd;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const animated: Array<{ data: TrafficVehicle; marker: any }> = [];

@@ -87,8 +87,7 @@ const TOTAL_CAP = { desktop: 60, mobile: 28 } as const;
 /* ── Zoom thresholds ──────────────────────────────────────────────────────── */
 
 export const ZOOM_VEHICLES_MIN = 5.7;   // below this: no vehicles at all
-const ZOOM_PRIORITY_ONLY = 6.8;         // 5.7–6.8: only selected/severe/high/tier1
-const ZOOM_RICH = 8.5;                  // >= 8.5: richer selected/severe detail
+const ZOOM_RICH = 8.5;                   // >= this: largest individual cars
 
 /* ── Seeded RNG (deterministic per port) ──────────────────────────────────── */
 
@@ -112,13 +111,20 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/* ── Geometry ─────────────────────────────────────────────────────────────── */
+/* ── Geometry (pixel-anchored) ────────────────────────────────────────────────
+   Vehicles are arranged in SCREEN-PIXEL space relative to the port and then
+   projected to lat/lng, so the platoon keeps a constant on-screen size/position
+   at every zoom (it never collapses onto the label at the national view). */
 
-function moveByKm(lat: number, lng: number, bearingDeg: number, km: number): [number, number] {
-  const bearing = (bearingDeg * Math.PI) / 180;
-  const kmLat = 1 / 111;
-  const kmLng = 1 / (111 * Math.max(0.35, Math.cos((lat * Math.PI) / 180)));
-  return [lat + Math.cos(bearing) * km * kmLat, lng + Math.sin(bearing) * km * kmLng];
+/** Web-Mercator metres-per-pixel at a latitude + zoom (256px tiles, EPSG:3857). */
+function metersPerPixel(lat: number, zoom: number): number {
+  return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
+}
+
+/** Vehicle marker size (px) by zoom — small swarm at the national view, larger
+ *  individual cars when zoomed in. Shared with RasedMap so spacing stays in sync. */
+export function vehiclePixelSize(zoom: number): number {
+  return Math.round(lerp(26, 58, clamp01((zoom - ZOOM_VEHICLES_MIN) / (ZOOM_RICH - ZOOM_VEHICLES_MIN))));
 }
 
 function clamp01(v: number): number {
@@ -239,27 +245,15 @@ function speedForLevel(level: CongestionLevel): number {
   }
 }
 
-/* ── Lane geometry ────────────────────────────────────────────────────────── */
+/* ── Single-port scene (pixel-anchored platoon above the dot) ─────────────────
+   A compact platoon of vehicles floats just ABOVE the port marker (clear of the
+   label, which sits below the dot). Busy ports get a denser/wider platoon; calm
+   ports get 1. Two rows = outbound (top) and inbound (bottom). Heading follows
+   the corridor so cars still "flow" along the crossing. Everything is pixel-
+   anchored so it reads identically at the national view and when zoomed in. */
 
-function laneLengthKm(level: CongestionLevel): number {
-  switch (level) {
-    case "severe": return 9.5;   // longer, denser queues
-    case "high": return 7.5;
-    case "moderate": return 6;
-    default: return 4.6;
-  }
-}
-
-function lanesPerDirection(level: CongestionLevel, zoom: number): number {
-  const detail = zoom >= ZOOM_RICH ? 1 : 0;
-  switch (level) {
-    case "severe": return Math.min(3, 2 + detail);
-    case "high": return Math.min(2, 1 + detail);
-    default: return 1;
-  }
-}
-
-/* ── Single-port scene ────────────────────────────────────────────────────── */
+const PORT_RING_PX = 16;        // keep clear of the port ring
+const CLUSTER_CLEARANCE_PX = 8; // gap between platoon and the ring
 
 function buildPortScene(
   port: PortSeed,
@@ -271,96 +265,89 @@ function buildPortScene(
   const rng = mulberry32(hashSeed(`${port.portCd}:${snap.congestionLevel}`));
   const level = snap.congestionLevel;
   const glow = glowForLevel(level, ctx.theme);
-  const corridor = port.corridorBearingDeg;
-  const perpBearing = corridor + 90;
-  const lengthKm = laneLengthKm(level);
-  const lanesEach = lanesPerDirection(level, ctx.zoom);
-  const bandOffsetKm = 0.9;
-  const laneGapKm = 0.6;
 
-  const totalFlow = Math.max(1, snap.inboundVehicles + snap.outboundVehicles);
-  const outboundShare = clamp01(snap.outboundVehicles / totalFlow);
-
-  const lanes: TrafficLane[] = [];
-  // direction → array of lane geometries (each: from/to + heading)
-  const laneGeo: Record<FlowDirection, Array<{ from: [number, number]; to: [number, number]; heading: number; id: string }>> = {
-    inbound: [],
-    outbound: [],
+  const mpp = metersPerPixel(port.latitude, ctx.zoom);
+  const cosLat = Math.max(0.35, Math.cos((port.latitude * Math.PI) / 180));
+  // Convert a screen-pixel offset (x = east, y = down) to a lat/lng near the port.
+  const at = (dxPx: number, dyPx: number): [number, number] => {
+    const kmEast = (dxPx * mpp) / 1000;
+    const kmNorth = (-dyPx * mpp) / 1000; // screen-down is south
+    return [port.latitude + kmNorth / 111, port.longitude + kmEast / (111 * cosLat)];
   };
 
-  const directions: FlowDirection[] = ["outbound", "inbound"];
-  for (const direction of directions) {
-    const sign = direction === "outbound" ? 1 : -1;
-    const heading = direction === "outbound" ? corridor : corridor + 180;
-    for (let li = 0; li < lanesEach; li++) {
-      const laneDelta = (li - (lanesEach - 1) / 2) * laneGapKm;
-      const offsetKm = sign * bandOffsetKm + laneDelta;
-      const [cLat, cLng] = moveByKm(port.latitude, port.longitude, perpBearing, offsetKm);
-      const start = moveByKm(cLat, cLng, corridor, -lengthKm / 2);
-      const end = moveByKm(cLat, cLng, corridor, lengthKm / 2);
-      // Travel from "behind" to "ahead" of the port along the heading.
-      const from: [number, number] = direction === "outbound" ? start : end;
-      const to: [number, number] = direction === "outbound" ? end : start;
-      const id = `${port.portCd}-${direction}-${li}`;
-      laneGeo[direction].push({ from, to, heading, id });
+  const size = vehiclePixelSize(ctx.zoom);
+  const gapX = size * 0.82;       // horizontal spacing within a row
+  const rowGap = size * 0.74;     // vertical spacing between the two rows
+  const laneHalfPx = gapX * 0.45; // tiny shuffle distance for subtle motion
 
-      lanes.push({
-        id,
-        from: start,
-        to: end,
-        direction,
-        color: glow,
-        weight: (level === "severe" ? 2.8 : level === "high" ? 2.4 : 2.0) * (selected ? 1.15 : 1),
-        opacity: (level === "severe" ? 0.34 : level === "high" ? 0.27 : 0.2) * (selected ? 1.25 : 1),
-        dashArray: direction === "outbound" ? "14 12" : "8 12",
-      });
-    }
-  }
+  const corridor = port.corridorBearingDeg;
+  const aRad = (corridor * Math.PI) / 180;
+  const ax = Math.sin(aRad);      // screen vector along corridor (for motion)
+  const ay = -Math.cos(aRad);
+
+  // Split into outbound / inbound by real flow share.
+  const totalFlow = Math.max(1, snap.inboundVehicles + snap.outboundVehicles);
+  const outboundShare = clamp01(snap.outboundVehicles / totalFlow);
+  const outCount = Math.max(count >= 2 ? 1 : 0, Math.round(count * outboundShare));
+  const inCount = count - outCount;
 
   const kinds = buildKindList(port, snap, count, rng);
-  const outboundCount = Math.round(count * outboundShare);
+
+  const haveTwo = outCount > 0 && inCount > 0;
+  const rows: Array<{ direction: FlowDirection; n: number; rowY: number; heading: number; sgn: number }> = [];
+  if (outCount > 0) rows.push({ direction: "outbound", n: outCount, rowY: haveTwo ? -rowGap / 2 : 0, heading: corridor, sgn: 1 });
+  if (inCount > 0) rows.push({ direction: "inbound", n: inCount, rowY: haveTwo ? rowGap / 2 : 0, heading: corridor + 180, sgn: -1 });
+
+  const clusterHalfH = (haveTwo ? rowGap / 2 : 0) + size / 2;
+  const centerY = -(PORT_RING_PX + CLUSTER_CLEARANCE_PX + clusterHalfH);
+
+  const lanes: TrafficLane[] = [];
   const vehicles: TrafficVehicle[] = [];
+  let vi = 0;
 
-  for (let i = 0; i < count; i++) {
-    const direction: FlowDirection = i < outboundCount ? "outbound" : "inbound";
-    const dirLanes = laneGeo[direction].length ? laneGeo[direction] : laneGeo.outbound;
-    const lane = dirLanes[i % dirLanes.length];
-    const kind = kinds[i] ?? "car";
+  for (const row of rows) {
+    const rowWidth = (row.n - 1) * gapX;
+    const x0 = -rowWidth / 2;
+    const yPx = centerY + row.rowY;
 
-    // Spread vehicles along the lane, seeded, with light jitter so they don't
-    // line up perfectly.
-    const lanePop = Math.max(1, Math.ceil(count / Math.max(1, lanes.length)));
-    const slot = Math.floor(i / Math.max(1, dirLanes.length));
-    const base = lanePop === 1 ? 0.5 : (slot + 0.5) / lanePop;
-    const jitter = (rng() - 0.5) * 0.12;
-    const progress = clamp01(base + jitter);
-
-    // Severe (and some high) ports show queued, near-stationary vehicles.
-    const queued = level === "severe" || (level === "high" && rng() < 0.4);
-    const speedBase = speedForLevel(level);
-    const speed = queued ? speedBase * 0.35 : speedBase * (0.85 + rng() * 0.3);
-
-    const scale =
-      (kind === "truck" ? 1.08 : kind === "van" ? 1.02 : 0.96) +
-      (level === "severe" ? 0.16 : level === "high" ? 0.1 : level === "moderate" ? 0.05 : 0) +
-      (selected ? 0.06 : 0);
-
-    vehicles.push({
-      id: `${port.portCd}-${i}`,
-      portCd: port.portCd,
-      kind,
-      direction,
-      from: lane.from,
-      to: lane.to,
-      progress,
-      speed,
-      headingDeg: lane.heading,
-      scale,
-      glow,
-      queued,
-      selected,
-      muted: false,
+    // Subtle "road" segment under each row.
+    lanes.push({
+      id: `${port.portCd}-${row.direction}`,
+      from: at(x0 - size * 0.4, yPx + size * 0.3),
+      to: at(x0 + rowWidth + size * 0.4, yPx + size * 0.3),
+      direction: row.direction,
+      color: glow,
+      weight: level === "severe" ? 3 : level === "high" ? 2.5 : 2,
+      opacity: (level === "severe" ? 0.3 : level === "high" ? 0.24 : 0.18) * (selected ? 1.3 : 1),
+      dashArray: row.direction === "outbound" ? "10 8" : "6 8",
     });
+
+    for (let k = 0; k < row.n; k++) {
+      const xPx = x0 + k * gapX;
+      const kind = kinds[vi] ?? "car";
+      const queued = level === "severe" || (level === "high" && rng() < 0.4);
+      const speedBase = speedForLevel(level);
+      const speed = queued ? speedBase * 0.35 : speedBase * (0.85 + rng() * 0.3);
+      const scale = (kind === "truck" ? 1.06 : kind === "van" ? 1.0 : 0.94) + (selected ? 0.06 : 0);
+
+      vehicles.push({
+        id: `${port.portCd}-${vi}`,
+        portCd: port.portCd,
+        kind,
+        direction: row.direction,
+        from: at(xPx - ax * laneHalfPx * row.sgn, yPx - ay * laneHalfPx * row.sgn),
+        to: at(xPx + ax * laneHalfPx * row.sgn, yPx + ay * laneHalfPx * row.sgn),
+        progress: rng(),
+        speed,
+        headingDeg: row.heading,
+        scale,
+        glow,
+        queued,
+        selected,
+        muted: false,
+      });
+      vi++;
+    }
   }
 
   return { portCd: port.portCd, lanes, vehicles };
@@ -368,25 +355,18 @@ function buildPortScene(
 
 /* ── Zoom / priority gating ───────────────────────────────────────────────── */
 
-function isPriorityPort(snap: PortTrafficSnapshot, port: PortSeed, selected: boolean): boolean {
-  return (
-    selected ||
-    snap.congestionLevel === "severe" ||
-    snap.congestionLevel === "high" ||
-    port.baselinePriority === "tier1"
-  );
-}
-
 function portRenderable(
-  port: PortSeed,
+  _port: PortSeed,
   snap: PortTrafficSnapshot,
-  ctx: TrafficSceneContext,
-  selected: boolean
+  ctx: TrafficSceneContext
 ): boolean {
+  // Show every real-data port that passes the filter once we're above the
+  // vehicle-zoom floor, so the user can compare busy vs calm across all ports
+  // at the national view. Density (platoon size) carries the busyness signal;
+  // the global cap still protects the busiest ports first.
   if (snap.isReal !== true) return false;
   if (!ctx.passesFilter(snap)) return false;
   if (ctx.zoom < ZOOM_VEHICLES_MIN) return false;
-  if (ctx.zoom < ZOOM_PRIORITY_ONLY) return isPriorityPort(snap, port, selected);
   return true;
 }
 
@@ -416,7 +396,7 @@ export function buildTrafficScenes(
       const snap = snapByPort.get(port.portCd);
       if (!snap) return null;
       const selected = port.portCd === ctx.selectedPortCd;
-      if (!portRenderable(port, snap, ctx, selected)) return null;
+      if (!portRenderable(port, snap, ctx)) return null;
       return { port, snap, selected, score: priorityScore(snap, port, selected) };
     })
     .filter((c): c is { port: PortSeed; snap: PortTrafficSnapshot; selected: boolean; score: number } => c !== null)
