@@ -533,149 +533,103 @@
 .rased-theme-light .rased-tip-line-key { color: #334868; }
 .rased-theme-light .rased-tip-line-val { color: #04252a; }
 
-/* Moving car/truck icons — real silhouettes, not orbiting dots */
+/* ── Traffic vehicles — pre-rendered 3D sprites (Chequered Ink fleet) ──────────
+   Congestion is conveyed by the underlight / lane / glow ONLY. The sprite body
+   color is never recolored. */
 .rased-vehicle-wrap {
   background: transparent !important;
   border: none !important;
   overflow: visible !important;
 }
-.rased-vehicle-icon {
+.rased-vehicle {
   position: relative;
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: rotate(var(--rotation, 0deg)) scale(var(--vehicle-scale, 1));
+  /* Directional frames carry the heading; rotation stays 0 for isometric
+     sprites and is only a fallback when a frame is missing. */
+  transform: rotate(var(--vehicle-rotation, 0deg)) scale(var(--vehicle-scale, 1));
   transform-origin: center;
-  will-change: transform;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+  will-change: transform, opacity;
 }
-/* Subtle halo behind the vehicle so it reads clearly at far zoom. */
-.rased-vehicle-icon::after {
+/* Congestion-tinted underlight beneath the vehicle (glow only — not the body). */
+.rased-vehicle-underlight {
   content: "";
   position: absolute;
-  inset: 10%;
+  left: 50%;
+  top: 60%;
+  width: 88%;
+  height: 48%;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: radial-gradient(circle, var(--vehicle-glow, rgba(79, 187, 189, 0.4)) 0%, rgba(255, 255, 255, 0) 70%);
-  opacity: 0.6;
+  background: radial-gradient(ellipse at center, var(--vehicle-glow, rgba(79, 187, 189, 0.5)) 0%, rgba(0, 0, 0, 0) 68%);
+  opacity: 0.7;
   filter: blur(3px);
   z-index: 0;
+  pointer-events: none;
 }
-.rased-vehicle-img {
+/* The sprite itself — realistic ground shadow, body color untouched. */
+.rased-vehicle-sprite {
   position: relative;
   z-index: 1;
-  width: 80%;
-  height: 80%;
+  width: 92%;
+  height: 92%;
   object-fit: contain;
-  /* Black SVGs → invert to white on dark theme. */
-  filter: invert(1) brightness(1.15);
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
   pointer-events: none;
   -webkit-user-select: none;
   user-select: none;
 }
-.rased-vehicle-icon.truck .rased-vehicle-img {
-  width: 88%;
-  height: 88%;
-}
-.rased-vehicle-icon[data-theme="light"] {
-  filter: drop-shadow(0 2px 5px rgba(4, 37, 42, 0.25));
-}
-.rased-vehicle-icon[data-theme="light"] .rased-vehicle-img {
-  filter: invert(0) brightness(0.15);
-}
-.rased-vehicle-icon[data-theme="light"]::after { opacity: 0.35; }
-
-.rased-vehicle-icon {
-  display: block;
-  --vehicle-tail-length: 56%;
-  --vehicle-tail-thickness: 18%;
-  --vehicle-halo-size: 56%;
-  will-change: transform, opacity;
-  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.42));
-  animation: rased-vehicle-pulse 1.7s ease-in-out infinite;
-  animation-delay: var(--pulse-delay, 0s);
-}
-.rased-vehicle-icon.is-overview {
-  --vehicle-tail-length: 68%;
-  --vehicle-tail-thickness: 22%;
-  --vehicle-halo-size: 62%;
-}
-.rased-vehicle-icon.is-overview::before {
-  opacity: 0.86;
-  filter: blur(0.9px);
-}
-.rased-vehicle-icon.is-overview::after {
-  opacity: 0.5;
-  filter: blur(7px);
-}
-.rased-vehicle-icon::before {
-  content: "";
-  position: absolute;
-  left: 8%;
-  top: 50%;
-  width: var(--vehicle-tail-length);
-  height: var(--vehicle-tail-thickness);
-  transform: translateY(-50%);
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.02) 15%, var(--vehicle-glow, rgba(79, 187, 189, 0.62)) 70%, rgba(255, 255, 255, 0.24) 100%);
-  opacity: 0.72;
-  filter: blur(1.2px);
-}
-.rased-vehicle-icon::after {
-  inset: auto;
-  right: 4%;
-  top: 50%;
-  width: var(--vehicle-halo-size);
-  height: var(--vehicle-halo-size);
-  transform: translateY(-50%);
-  background: radial-gradient(circle, var(--vehicle-glow, rgba(79, 187, 189, 0.38)) 0%, rgba(255, 255, 255, 0.1) 42%, rgba(255, 255, 255, 0) 74%);
-  opacity: 0.38;
-  filter: blur(6px);
-}
-.rased-vehicle-img {
-  position: absolute;
-  right: 2%;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 2;
-  width: 76%;
-  height: 76%;
-  object-fit: contain;
-  filter: invert(1) brightness(1.18) drop-shadow(0 0 8px rgba(255, 255, 255, 0.08));
-  pointer-events: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-.rased-vehicle-icon.is-overview .rased-vehicle-img {
-  width: 86%;
-  height: 86%;
-  filter:
-    invert(1)
-    brightness(1.28)
-    contrast(1.16)
-    drop-shadow(0 0 1px rgba(255, 255, 255, 0.96))
-    drop-shadow(0 0 10px rgba(255, 255, 255, 0.12));
-}
-.rased-vehicle-icon[data-theme="light"] {
-  filter: drop-shadow(0 2px 6px rgba(10, 18, 36, 0.22));
-}
-.rased-vehicle-icon[data-theme="light"] .rased-vehicle-img {
-  filter: invert(0) brightness(0.22) drop-shadow(0 0 6px rgba(10, 18, 36, 0.08));
-}
-.rased-vehicle-icon[data-theme="light"]::after { opacity: 0.22; }
-.rased-vehicle-icon[data-theme="light"].is-overview .rased-vehicle-img {
-  filter:
-    invert(0)
-    brightness(0.2)
-    contrast(1.08)
-    drop-shadow(0 0 1px rgba(255, 255, 255, 0.5))
-    drop-shadow(0 0 8px rgba(10, 18, 36, 0.1));
+.rased-vehicle-truck .rased-vehicle-sprite,
+.rased-vehicle-van .rased-vehicle-sprite {
+  width: 96%;
+  height: 96%;
 }
 
-@keyframes rased-vehicle-pulse {
-  0%, 100% { opacity: 0.86; }
-  50% { opacity: 1; }
+/* Selected port: boost the underlight clarity and shadow for legibility. */
+.rased-vehicle.is-selected .rased-vehicle-underlight {
+  opacity: 0.96;
+  width: 98%;
+  height: 54%;
+  filter: blur(4px);
+}
+.rased-vehicle.is-selected .rased-vehicle-sprite {
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
+}
+
+/* Muted: unrelated/de-emphasized vehicles fade back. */
+.rased-vehicle.is-muted { opacity: 0.42; }
+.rased-vehicle.is-muted .rased-vehicle-underlight { opacity: 0.28; }
+
+/* Queued: severe/stalled traffic — a slow underlight pulse reads as standstill. */
+.rased-vehicle.is-queued .rased-vehicle-underlight {
+  animation: rased-vehicle-queue-pulse 2.4s ease-in-out infinite;
+}
+
+/* Light theme — softer shadow + underlight against the light basemap. */
+.rased-vehicle[data-theme="light"] .rased-vehicle-sprite {
+  filter: drop-shadow(0 2px 4px rgba(10, 18, 36, 0.3));
+}
+.rased-vehicle[data-theme="light"] .rased-vehicle-underlight { opacity: 0.5; }
+.rased-vehicle[data-theme="light"].is-selected .rased-vehicle-underlight { opacity: 0.75; }
+
+/* Mobile — reduce glow so the map stays calm on small screens. */
+@media (max-width: 768px) {
+  .rased-vehicle-underlight { opacity: 0.5; filter: blur(2px); }
+  .rased-vehicle.is-selected .rased-vehicle-underlight { opacity: 0.7; }
+}
+
+@keyframes rased-vehicle-queue-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.92; }
+}
+
+/* Respect reduced-motion: no underlight pulsing (vehicle motion is also halted
+   in JS, which renders a static arranged scene instead). */
+@media (prefers-reduced-motion: reduce) {
+  .rased-vehicle.is-queued .rased-vehicle-underlight { animation: none; }
 }
 
 /* Left sliding panel */

@@ -6,6 +6,8 @@ import type { PortSeed } from "../data/ports";
 import type { CongestionFilter, PortTrafficSnapshot } from "../types";
 import { congestionFilterMatches } from "../lib/congestion";
 import { congestionColor, congestionText } from "../lib/format";
+import { buildRasedVehicleHtml } from "../lib/rasedVehicleDesign";
+import { buildTrafficScenes, type TrafficVehicle } from "../lib/rasedTrafficScene";
 
 interface RasedMapProps {
   ports: PortSeed[];
@@ -174,58 +176,6 @@ function buildHeatPoints(
   ]);
 }
 
-function vehicleVisualCap(priority: PortSeed["baselinePriority"]): number {
-  switch (priority) {
-    case "tier1": return 14;
-    case "tier2": return 10;
-    case "tier3": return 7;
-  }
-}
-
-function vehicleTargetCount(port: PortSeed, snap: PortTrafficSnapshot): number {
-  const totalFlow = snap.inboundVehicles + snap.outboundVehicles;
-  // Trucks are temporarily off, so bump car counts ~40% to keep roads lively.
-  const base = port.baselinePriority === "tier1" ? 4 : port.baselinePriority === "tier2" ? 3 : 2;
-  const levelBoost =
-    snap.congestionLevel === "severe" ? 8 :
-    snap.congestionLevel === "high" ? 6 :
-    snap.congestionLevel === "moderate" ? 3 : 1;
-  const flowBoost = Math.min(
-    port.baselinePriority === "tier1" ? 7 : port.baselinePriority === "tier2" ? 5 : 4,
-    Math.round(totalFlow / (port.baselinePriority === "tier1" ? 260 : 180))
-  );
-
-  return Math.min(
-    vehicleVisualCap(port.baselinePriority) + 2,
-    Math.max(snap.activeVehicleVisuals, base + levelBoost + flowBoost)
-  );
-}
-
-function vehicleGlow(level: PortTrafficSnapshot["congestionLevel"], theme: BasemapTheme): string {
-  if (level === "severe") return theme === "dark" ? "rgba(232, 74, 65, 0.74)" : "rgba(232, 74, 65, 0.38)";
-  if (level === "high") return theme === "dark" ? "rgba(250, 187, 51, 0.72)" : "rgba(250, 187, 51, 0.34)";
-  if (level === "moderate") return theme === "dark" ? "rgba(9, 150, 212, 0.68)" : "rgba(9, 150, 212, 0.3)";
-  return theme === "dark" ? "rgba(79, 187, 189, 0.66)" : "rgba(79, 187, 189, 0.28)";
-}
-
-function vehicleScale(kind: "car" | "truck", level: PortTrafficSnapshot["congestionLevel"]): number {
-  const base = kind === "truck" ? 1.06 : 0.96;
-  const boost =
-    level === "severe" ? 0.22 :
-    level === "high" ? 0.16 :
-    level === "moderate" ? 0.08 : 0;
-  return base + boost;
-}
-
-function moveByKm(lat: number, lng: number, bearing: number, km: number): [number, number] {
-  const kmLat = 1 / 111;
-  const kmLng = 1 / (111 * Math.max(0.35, Math.cos((lat * Math.PI) / 180)));
-  return [
-    lat + Math.cos(bearing) * km * kmLat,
-    lng + Math.sin(bearing) * km * kmLng,
-  ];
-}
-
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
@@ -247,27 +197,9 @@ function heatVisualsForZoom(zoom: number): { radius: number; blur: number; minOp
   };
 }
 
-function trafficVisualsForZoom(zoom: number): {
-  countScale: number;
-  laneSpreadScale: number;
-  lengthScale: number;
-  lineWeightScale: number;
-  lineOpacityBoost: number;
-  maxLanesPerDirection: number;
-  iconSizeCar: number;
-  iconSizeTruck: number;
-} {
-  const progress = zoomVisualProgress(zoom);
-  return {
-    countScale: lerp(0.34, 0.96, progress),
-    laneSpreadScale: lerp(1.18, 0.98, progress),
-    lengthScale: lerp(2.7, 0.92, progress),
-    lineWeightScale: lerp(0.94, 1.04, progress),
-    lineOpacityBoost: lerp(0.92, 1.0, progress),
-    maxLanesPerDirection: zoom >= 8 ? 3 : zoom >= 6.6 ? 2 : 1,
-    iconSizeCar: Math.round(lerp(40, 23, progress)),
-    iconSizeTruck: Math.round(lerp(36, 30, progress)),
-  };
+/** Vehicle marker frame size (px) by zoom — smaller at far zoom. */
+function vehicleIconSizeForZoom(zoom: number): number {
+  return Math.round(lerp(30, 42, zoomVisualProgress(zoom)));
 }
 
 function buildPortMarkerHtml(
@@ -376,18 +308,6 @@ function buildHoverHtml(
   `;
 }
 
-/** Compass bearing (radians; 0 = north) from port to Riyadh. Used so the
- *  animated vehicles appear to travel along an inland-facing corridor. */
-function bearingToRiyadh(port: PortSeed): number {
-  const RIYADH = { lat: 24.7, lng: 46.6 };
-  const φ1 = (port.latitude * Math.PI) / 180;
-  const φ2 = (RIYADH.lat * Math.PI) / 180;
-  const Δλ = ((RIYADH.lng - port.longitude) * Math.PI) / 180;
-  const y = Math.sin(Δλ) * Math.cos(φ2);
-  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
-  return Math.atan2(y, x);
-}
-
 function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congestionFilter, resetToken, onThemeChange }: RasedMapProps) {
   const { lang } = useI18n();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -404,11 +324,15 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const markersRef = useRef<Map<string, MarkerEntry>>(new Map());
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const laneLayerRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const vehicleLayerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const labelLayerRef = useRef<any>(null);
   const selectedRef = useRef<string | null>(null);
   const rafRef = useRef<number | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const vehicleAnimRef = useRef<{ vehicles: Array<{ data: TrafficVehicle; marker: any }>; last: number } | null>(null);
   const invalidateFrameRef = useRef<number | null>(null);
   const invalidateTimerRefs = useRef<number[]>([]);
   const nationalFrameRef = useRef<number | null>(null);
@@ -740,12 +664,23 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     // sides based on RTL/LTR and stay clear of the panel + bottom strip.
     L.control.attribution({ position: "bottomleft", prefix: false }).addTo(map).addAttribution(base.attribution);
 
+    // Dedicated traffic panes: lanes sit just above the heat overlay (z 400),
+    // vehicles above the lanes but below port markers (z 600) and country labels
+    // (z 460) so port markers + labels always stay readable on top.
+    const lanePane = map.createPane("rased-traffic-lanes");
+    lanePane.style.zIndex = "410";
+    lanePane.style.pointerEvents = "none";
+    const vehiclePane = map.createPane("rased-traffic-vehicles");
+    vehiclePane.style.zIndex = "455";
+    vehiclePane.style.pointerEvents = "none";
+
     // Country labels are rebuilt by a dedicated lang-aware effect below.
     const countryLabelPane = map.createPane("rased-country-labels");
     countryLabelPane.style.zIndex = "460";
     countryLabelPane.style.pointerEvents = "none";
     labelLayerRef.current = L.layerGroup().addTo(map);
 
+    laneLayerRef.current = L.layerGroup().addTo(map);
     vehicleLayerRef.current = L.layerGroup().addTo(map);
 
     mapRef.current = map;
@@ -793,7 +728,9 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       mapRef.current = null;
       tileLayerRef.current = null;
       heatLayerRef.current = null;
+      laneLayerRef.current = null;
       vehicleLayerRef.current = null;
+      vehicleAnimRef.current = null;
       labelLayerRef.current = null;
       markersRef.current.forEach((entry) => entry.hoverCleanup?.());
       markersRef.current.clear();
@@ -1056,195 +993,124 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     });
   }, [ports, snapByPort, lang, selectedPortCd, ready, theme, onPortSelect, hideHoverTooltip, placeHoverTooltip, detachHeatLayer, congestionFilter]);
 
-  // Animated vehicles temporarily disabled until vehicle icons are finalised.
-  // Flip this to `false` to re-enable the full corridor animation below.
-  const VEHICLES_DISABLED = true;
-
-  // Moving car/truck icons along a short inland-facing corridor per port.
+  // Premium traffic simulation — deterministic, seeded vehicle scene arranged
+  // around each port by congestion / flow / vehicle mix. Lanes + vehicles live
+  // on dedicated panes; vehicles animate with a delta-time rAF loop.
   useEffect(() => {
-    const vl = vehicleLayerRef.current;
-    if (vl) vl.clearLayers();
-    if (VEHICLES_DISABLED) return;
     const L = leafletRef.current;
     const map = mapRef.current;
-    if (!L || !map || !vl) return;
+    const laneLayer = laneLayerRef.current;
+    const vehicleLayer = vehicleLayerRef.current;
 
-    vl.clearLayers();
+    // Always stop any prior animation + clear before (re)building.
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    vehicleAnimRef.current = null;
+    if (laneLayer) laneLayer.clearLayers();
+    if (vehicleLayer) vehicleLayer.clearLayers();
+    if (!L || !map || !laneLayer || !vehicleLayer) return;
 
-    type Vehicle = {
-      port: PortSeed;
-      kind: "car" | "truck";
-      progress: number;
-      speed: number;
-      from: [number, number];
-      to: [number, number];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      marker: any;
-    };
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const vehicles: Vehicle[] = [];
-    const zoomVisuals = trafficVisualsForZoom(currentZoom);
-    const overviewMode = currentZoom < 6.6;
+    const { scenes } = buildTrafficScenes(ports, snapByPort, {
+      zoom: currentZoom,
+      isMobile,
+      theme,
+      selectedPortCd,
+      reducedMotion,
+      passesFilter: (snap) => congestionFilterMatches(congestionFilter, snap),
+    });
 
-    ports.forEach((port) => {
-      const snap = snapByPort.get(port.portCd);
-      if (!snap) return;
-      // Skip ports that don't match the active congestion score band.
-      if (!congestionFilterMatches(congestionFilter, snap)) return;
-      const desiredCount = Math.max(1, Math.round(vehicleTargetCount(port, snap) * zoomVisuals.countScale));
-      // Show busy multi-lane traffic at all zooms — at far zoom the longer
-      // corridor gives room for many cars; close-zoom keeps realistic count.
-      const overviewCount =
-        snap.congestionLevel === "severe"
-          ? 3
-          : snap.congestionLevel === "high"
-            ? 2
-            : 1;
-      const detailMinCount = currentZoom < 7.2 ? 2 : 1;
-      const detailCap = vehicleVisualCap(port.baselinePriority) + 1;
-      const count = overviewMode
-        ? Math.min(overviewCount, Math.max(1, desiredCount))
-        : Math.min(detailCap, Math.max(detailMinCount, desiredCount));
-      const routeBearing = (port.corridorBearingDeg * Math.PI) / 180;
-      const laneBearing = routeBearing + Math.PI / 2;
-      const glow = vehicleGlow(snap.congestionLevel, theme);
-      const laneLengthKm =
-        (snap.congestionLevel === "severe" ? 14 :
-        snap.congestionLevel === "high" ? 11.5 :
-        snap.congestionLevel === "moderate" ? 8.6 : 6.8) * zoomVisuals.lengthScale * (overviewMode ? 1.28 : 1.14);
-      const desiredLanesPerDirection =
-        overviewMode ? 1 :
-        snap.congestionLevel === "severe" ? 3 :
-        snap.congestionLevel === "high" ? 2 :
-        snap.congestionLevel === "moderate" ? 2 : 1;
-      const lanesPerDirection = Math.min(desiredLanesPerDirection, zoomVisuals.maxLanesPerDirection);
-      const bandOffsetKm = overviewMode ? 0.18 : 1.04 * zoomVisuals.laneSpreadScale;
-      const laneGapKm = overviewMode ? 0 : 0.7 * zoomVisuals.laneSpreadScale;
-      const totalFlow = Math.max(1, snap.inboundVehicles + snap.outboundVehicles);
-      const outboundShare = snap.outboundVehicles / totalFlow;
-      const overviewDirection: "forward" | "reverse" = outboundShare >= 0.5 ? "forward" : "reverse";
-      const activeDirections: Array<"forward" | "reverse"> = overviewMode ? [overviewDirection] : ["forward", "reverse"];
-      // Trucks temporarily disabled — only cars shown until a better
-      // truck icon is available. Re-enable by restoring truckShare.
-      const laneDefs: Array<{ from: [number, number]; to: [number, number]; direction: "forward" | "reverse"; rotationDeg: number; laneKey: string; }> = [];
+    if (scenes.length === 0) return;
 
-      for (const direction of activeDirections) {
-        const bandSign = direction === "forward" ? 1 : -1;
-        for (let laneIndex = 0; laneIndex < lanesPerDirection; laneIndex++) {
-          const laneDelta = (laneIndex - (lanesPerDirection - 1) / 2) * laneGapKm;
-          const laneOffsetKm = bandSign * bandOffsetKm + laneDelta;
-          const [laneCenterLat, laneCenterLng] = moveByKm(port.latitude, port.longitude, laneBearing, laneOffsetKm);
-          const trackStart = moveByKm(laneCenterLat, laneCenterLng, routeBearing, -laneLengthKm / 2);
-          const trackEnd = moveByKm(laneCenterLat, laneCenterLng, routeBearing, laneLengthKm / 2);
-          const from: [number, number] = direction === "forward" ? trackStart : trackEnd;
-          const to: [number, number] = direction === "forward" ? trackEnd : trackStart;
-          const rotationDeg = (((direction === "forward" ? routeBearing : routeBearing + Math.PI) * 180) / Math.PI);
+    const iconSize = vehicleIconSizeForZoom(currentZoom);
+    const anyPortSelected = !!selectedPortCd;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const animated: Array<{ data: TrafficVehicle; marker: any }> = [];
 
-          L.polyline([trackStart, trackEnd], {
-            color: glow,
-            weight:
-              (snap.congestionLevel === "severe"
-                ? 2.8
-                : snap.congestionLevel === "high"
-                  ? 2.4
-                  : 2.1) * zoomVisuals.lineWeightScale,
-            opacity:
-              (snap.congestionLevel === "severe"
-                ? 0.34
-                : snap.congestionLevel === "high"
-                  ? 0.28
-                  : 0.2) * zoomVisuals.lineOpacityBoost,
-            lineCap: "round",
-            dashArray: overviewMode ? undefined : direction === "forward" ? "14 12" : "9 11",
-            interactive: false,
-          }).addTo(vl);
-
-          laneDefs.push({
-            from,
-            to,
-            direction,
-            rotationDeg,
-            laneKey: `${direction}-${laneIndex}`,
-          });
-        }
+    for (const scene of scenes) {
+      // Lanes — congestion-tinted, on the lanes pane (below vehicles + markers).
+      for (const lane of scene.lanes) {
+        L.polyline([lane.from, lane.to], {
+          pane: "rased-traffic-lanes",
+          color: lane.color,
+          weight: lane.weight,
+          opacity: lane.opacity,
+          lineCap: "round",
+          dashArray: lane.dashArray,
+          interactive: false,
+        }).addTo(laneLayer);
       }
 
-      const laneVehicleCounts = new Map<string, number>();
-      laneDefs.forEach((lane) => laneVehicleCounts.set(lane.laneKey, 0));
-
-      for (let i = 0; i < count; i++) {
-        const directionPick: "forward" | "reverse" = overviewMode
-          ? overviewDirection
-          : i < Math.round(count * outboundShare)
-            ? "forward"
-            : "reverse";
-        const directionLanes = laneDefs.filter((lane) => lane.direction === directionPick);
-        const lane = directionLanes[i % directionLanes.length];
-        const slot = laneVehicleCounts.get(lane.laneKey) ?? 0;
-        laneVehicleCounts.set(lane.laneKey, slot + 1);
-
-        const lanePopulation = Math.max(1, Math.ceil(count / laneDefs.length));
-        const spreadPadding = overviewMode ? 0.17 : 0.14;
-        const usableSpan = 1 - spreadPadding * 2;
-        const slotProgress = lanePopulation === 1 ? 0.5 : (slot + 0.5) / lanePopulation;
-        const jitter = (i % 2 === 0 ? -1 : 1) * (overviewMode ? 0.014 : 0.01);
-        const progress = clamp01(spreadPadding + slotProgress * usableSpan + jitter);
-        const kind = "car" as const;
-        const scale = vehicleScale(kind, snap.congestionLevel) + (overviewMode ? 0.06 : 0);
-        const pulseDelay = `${((i % 7) * 0.14).toFixed(2)}s`;
-        const iconFrameSize = overviewMode ? zoomVisuals.iconSizeCar + 2 : zoomVisuals.iconSizeCar;
-        const html = `
-          <div
-            class="rased-vehicle-icon ${kind}${overviewMode ? " is-overview" : ""}"
-            data-theme="${theme}"
-            style="--rotation:${lane.rotationDeg}deg;--vehicle-glow:${glow};--vehicle-scale:${scale};--pulse-delay:${pulseDelay}"
-          >
-            <img class="rased-vehicle-img" src="/icons/car.svg" alt="" draggable="false" aria-hidden="true" />
-          </div>
-        `;
+      // Vehicles — sprite markers on the vehicles pane.
+      for (const v of scene.vehicles) {
+        // When a port is selected, other ports' vehicles are muted to cut
+        // unrelated clutter and keep the selected corridor readable.
+        const muted = anyPortSelected && !v.selected;
+        const html = buildRasedVehicleHtml({
+          kind: v.kind,
+          rotationDeg: v.headingDeg,
+          scale: v.scale,
+          glow: v.glow,
+          theme,
+          congestionLevel: snapByPort.get(v.portCd)?.congestionLevel ?? "low",
+          selected: v.selected,
+          muted,
+          queued: v.queued,
+        });
         const icon = L.divIcon({
           className: "rased-vehicle-wrap",
           html,
-          iconSize: [iconFrameSize, iconFrameSize],
-          iconAnchor: [iconFrameSize / 2, iconFrameSize / 2],
+          iconSize: [iconSize, iconSize],
+          iconAnchor: [iconSize / 2, iconSize / 2],
         });
-        const startLat = lane.from[0] + (lane.to[0] - lane.from[0]) * progress;
-        const startLng = lane.from[1] + (lane.to[1] - lane.from[1]) * progress;
-        const m = L.marker([startLat, startLng], { icon, interactive: false, keyboard: false }).addTo(vl);
-
-        vehicles.push({
-          port,
-          kind,
-          progress,
-          speed:
-            (((0.00138 +
-              (snap.congestionLevel === "severe" ? 0.00028 : snap.congestionLevel === "high" ? 0.00018 : 0.00008)) *
-              (overviewMode ? 1.18 : 1)) +
-              Math.random() * 0.00012),
-          from: lane.from,
-          to: lane.to,
-          marker: m,
-        });
-      }
-    });
-
-    const tick = () => {
-      for (const v of vehicles) {
-        v.progress = (v.progress + v.speed) % 1;
         const lat = v.from[0] + (v.to[0] - v.from[0]) * v.progress;
         const lng = v.from[1] + (v.to[1] - v.from[1]) * v.progress;
+        const marker = L.marker([lat, lng], {
+          icon,
+          pane: "rased-traffic-vehicles",
+          interactive: false,
+          keyboard: false,
+        }).addTo(vehicleLayer);
+        animated.push({ data: { ...v }, marker });
+      }
+    }
+
+    // prefers-reduced-motion → render the arranged scene statically, no rAF.
+    if (reducedMotion || animated.length === 0) return;
+
+    vehicleAnimRef.current = { vehicles: animated, last: 0 };
+    const tick = (ts: number) => {
+      const state = vehicleAnimRef.current;
+      if (!state) return;
+      // Delta-time so motion is frame-rate independent; clamp to avoid a jump
+      // after the tab was backgrounded.
+      const dt = state.last ? Math.min(0.1, (ts - state.last) / 1000) : 0;
+      state.last = ts;
+      for (const v of state.vehicles) {
+        v.data.progress = (v.data.progress + v.data.speed * dt) % 1;
+        const lat = v.data.from[0] + (v.data.to[0] - v.data.from[0]) * v.data.progress;
+        const lng = v.data.from[1] + (v.data.to[1] - v.data.from[1]) * v.data.progress;
         v.marker.setLatLng([lat, lng]);
       }
       rafRef.current = requestAnimationFrame(tick);
     };
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(tick);
 
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      vehicleAnimRef.current = null;
     };
-  }, [ports, snapByPort, ready, theme, currentZoom, congestionFilter]);
+  }, [ports, snapByPort, ready, theme, currentZoom, congestionFilter, selectedPortCd]);
 
   // Gentle pan when a port is selected — don't fly in aggressively.
   useEffect(() => {

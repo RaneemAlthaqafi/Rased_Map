@@ -142,6 +142,9 @@ services:
         target: /app/qmo-data
     expose:
       - "8000"
+    # Direct staging access (in addition to edge routing): host 13000 -> 8000.
+    ports:
+      - "${RASED_STAGING_BACKEND_PORT:-13000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=10)"]
       interval: 30s
@@ -221,6 +224,9 @@ services:
       RASED_BACKEND_URL: http://staging-backend:8000
     expose:
       - "3000"
+    # Direct staging access (in addition to edge routing): host 18080 -> 3000.
+    ports:
+      - "${RASED_STAGING_FRONTEND_PORT:-18080}:3000"
     depends_on:
       staging-backend:
         condition: service_healthy
