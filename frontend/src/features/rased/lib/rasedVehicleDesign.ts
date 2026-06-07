@@ -39,6 +39,12 @@ export const FLEET_HEADINGS = [
 const VALID_KINDS: ReadonlySet<string> = new Set(["car", "truck", "van"]);
 const VALID_LEVELS: ReadonlySet<string> = new Set(["low", "moderate", "high", "severe"]);
 
+// Sprites live in public/, which Next serves UNDER the configured basePath
+// (e.g. "/staging"). The basePath is inlined at build time via this public env
+// var, so the sprite URL must be prefixed exactly like the app's other static
+// assets (logos, etc.). Empty for production/local (no basePath).
+const FLEET_BASE_PATH = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
+
 const DEFAULT_GLOW_BY_LEVEL: Record<RasedVehicleDesignOptions["congestionLevel"], string> = {
   low: "#4FBBBD",
   moderate: "#0996D4",
@@ -118,7 +124,7 @@ export function buildRasedVehicleHtml(options: RasedVehicleDesignOptions): strin
   ].filter(Boolean).join(" ");
 
   const className = `rased-vehicle rased-vehicle-${kind} congestion-${level}${stateClasses ? " " + stateClasses : ""}`;
-  const src = `/rased/fleet/${kind}/${frame}.png`;
+  const src = `${FLEET_BASE_PATH}/rased/fleet/${kind}/${frame}.png`;
   const style =
     `--vehicle-rotation:${cssRotation}deg;` +
     `--vehicle-scale:${scale};` +
