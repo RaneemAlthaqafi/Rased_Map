@@ -529,24 +529,55 @@ def parse_aligned_forecast(path: Path) -> pd.DataFrame:
 # ── Events / holidays parser ─────────────────────────────────────────────────
 
 _EVENT_ALIASES: dict[str, list[str]] = {
-    "DATE": ["DATE", "DDATE"],
+    # The consolidated master file uses Date_Start / Date_End; legacy files use Date.
+    "DATE": ["DATE", "DDATE", "DATE_START", "START_DATE"],
+    "DATE_END": ["DATE_END", "END_DATE"],
     "DAY": ["DAY", "DAY_NAME"],
-    "COUNTRY": ["COUNTRY", "REGION"],
+    # Master file uses a comma-separated "Countries" cell; legacy used "Country".
+    "COUNTRY": ["COUNTRY", "REGION", "COUNTRIES"],
     "EVENT_TYPE": ["EVENT_TYPE", "TYPE"],
     "EVENT_BEHAVIOR": ["EVENT_BEHAVIOR", "BEHAVIOR"],
     "EVENT_NAME": ["EVENT_NAME", "NAME"],
     "EVENT_CATEGORY": ["EVENT_CATEGORY_NEW", "EVENT_CATEGORY", "CATEGORY"],
+    "PRESSURE_TIER": ["PRESSURE_TIER", "TIER"],
 }
+
+# Map the many country spellings/codes onto the vocabulary used by
+# PORT_COUNTRY_MAP, otherwise events never link to ports. "ALL"/region-wide rows
+# go to the "ME" bucket that every port already includes.
+_COUNTRY_NORMALISE: dict[str, str] = {
+    "BH": "Bahrain", "BAHRAIN": "Bahrain",
+    "QA": "Qatar", "QATAR": "Qatar",
+    "KW": "Kuwait", "KUWAIT": "Kuwait",
+    "OM": "Oman", "OMAN": "Oman",
+    "JO": "Jordan", "JORDAN": "Jordan",
+    "IQ": "Iraq", "IRAQ": "Iraq",
+    "AE": "UAE", "UAE": "UAE",
+    "SA": "KSA", "KSA": "KSA", "SAUDI": "KSA", "SAUDI ARABIA": "KSA",
+    "YE": "Yemen", "YEMEN": "Yemen",
+    "ME": "ME", "ALL": "ME", "GCC": "ME", "REGION": "ME",
+}
+
+_MAX_EVENT_SPAN_DAYS = 120  # guard against runaway expansion of very long ranges
+
+
+def _normalise_country(token: str) -> str:
+    t = str(token).strip()
+    return _COUNTRY_NORMALISE.get(t.upper(), t) if t else ""
 
 
 def parse_events(path: Path) -> pd.DataFrame:
     """Parse the regional events / holidays file.
 
-    Expected columns: Date, Day, Country, Event_Type, Event_Behavior, Event_Name,
-    Day_Number, Event_Category_New.
+    Supports both layouts:
+      * legacy per-row: Date, Day, Country, Event_Type, Event_Name, ...
+      * consolidated master (Rasid_MASTER): Date_Start, Date_End, Days, Category,
+        Event_Name, Countries, Pressure_Tier, ...
 
-    Used by the dashboard to explain *why* there's congestion on a given day —
-    e.g. "F1 Saudi GP" for an Apr-17 spike at Bahrain Causeway.
+    Multi-country cells ("BH, QA, KW") are exploded into one row per country and
+    normalised to the app's country vocabulary; multi-day events are expanded to
+    one row per active day so a single event links to every forecast day/port it
+    covers. Used by the dashboard to explain *why* a given day is congested.
     """
     suffix = path.suffix.lower()
     if suffix == ".csv":
@@ -566,6 +597,8 @@ def parse_events(path: Path) -> pd.DataFrame:
         for alias in aliases:
             lookup[alias] = canonical
     df.columns = [lookup.get(str(c).strip().upper(), str(c).strip().upper()) for c in df.columns]
+    # If a file carries both DATE and DATE_START they collapse onto DATE; keep one.
+    df = df.loc[:, ~df.columns.duplicated()]
 
     required = {"DATE", "COUNTRY", "EVENT_NAME"}
     missing = required - set(df.columns)
@@ -578,20 +611,53 @@ def parse_events(path: Path) -> pd.DataFrame:
     df = df.dropna(how="all")
     df["DATE"] = _try_parse_dates(df["DATE"])
     df = df.dropna(subset=["DATE"])
-    df["DATE_STR"] = df["DATE"].dt.strftime("%Y-%m-%d")
 
-    # Normalise to title-case for predictable matching, but keep original names.
+    # Optional end date for multi-day events; default to the start date.
+    if "DATE_END" in df.columns:
+        end = _try_parse_dates(df["DATE_END"])
+        df["DATE_END"] = end.fillna(df["DATE"])
+        df.loc[df["DATE_END"] < df["DATE"], "DATE_END"] = df["DATE"]
+    else:
+        df["DATE_END"] = df["DATE"]
+
     if "EVENT_TYPE" in df.columns:
         df["EVENT_TYPE"] = df["EVENT_TYPE"].astype(str).str.strip().str.title()
-    if "COUNTRY" in df.columns:
-        df["COUNTRY"] = df["COUNTRY"].astype(str).str.strip()
     df["EVENT_NAME"] = df["EVENT_NAME"].astype(str).str.strip()
 
-    keep = ["DATE_STR", "COUNTRY", "EVENT_NAME"]
-    for col in ("EVENT_TYPE", "EVENT_BEHAVIOR", "EVENT_CATEGORY", "DAY"):
-        if col in df.columns: keep.append(col)
+    # Explode multi-country cells, then normalise each code to the app vocabulary.
+    df["COUNTRY"] = df["COUNTRY"].astype(str).str.split(",")
+    df = df.explode("COUNTRY", ignore_index=True)
+    df["COUNTRY"] = df["COUNTRY"].map(_normalise_country)
+    df = df[df["COUNTRY"].astype(bool)]
 
-    print(f"[excel_parser] Parsed events: {len(df)} rows, "
-          f"{df['COUNTRY'].nunique()} countries, "
-          f"date range {df['DATE_STR'].min()} -> {df['DATE_STR'].max()}")
-    return df[keep].reset_index(drop=True)
+    # Expand each event to one row per active day (bounded) so it links to every
+    # forecast day it covers.
+    extra_cols = [c for c in ("EVENT_TYPE", "EVENT_BEHAVIOR", "EVENT_CATEGORY", "DAY") if c in df.columns]
+    records: list[dict] = []
+    for row in df.itertuples(index=False):
+        start = getattr(row, "DATE")
+        end = getattr(row, "DATE_END")
+        span = (end - start).days
+        days = [start] if (span < 0 or span > _MAX_EVENT_SPAN_DAYS) else pd.date_range(start, end, freq="D")
+        for d in days:
+            rec = {
+                "DATE_STR": d.strftime("%Y-%m-%d"),
+                "COUNTRY": getattr(row, "COUNTRY"),
+                "EVENT_NAME": getattr(row, "EVENT_NAME"),
+            }
+            for col in extra_cols:
+                rec[col] = getattr(row, col)
+            records.append(rec)
+
+    keep = ["DATE_STR", "COUNTRY", "EVENT_NAME", *extra_cols]
+    out = (
+        pd.DataFrame.from_records(records)
+        if records else pd.DataFrame(columns=keep)
+    )
+    out = out.drop_duplicates(subset=["DATE_STR", "COUNTRY", "EVENT_NAME"]).reset_index(drop=True)
+
+    print(f"[excel_parser] Parsed events: {len(out)} rows, "
+          f"{out['COUNTRY'].nunique() if len(out) else 0} countries, "
+          f"date range {out['DATE_STR'].min() if len(out) else 'n/a'} -> "
+          f"{out['DATE_STR'].max() if len(out) else 'n/a'}")
+    return out
