@@ -126,7 +126,7 @@ function metersPerPixel(lat: number, zoom: number): number {
  *  grows a bit further as you zoom in. Shared with RasedMap so the road spacing
  *  and the divIcon size stay in sync. */
 export function vehiclePixelSize(zoom: number): number {
-  return Math.round(lerp(38, 54, clamp01((zoom - ZOOM_VEHICLES_MIN) / (ZOOM_RICH - ZOOM_VEHICLES_MIN))));
+  return Math.round(lerp(48, 58, clamp01((zoom - ZOOM_VEHICLES_MIN) / (ZOOM_RICH - ZOOM_VEHICLES_MIN))));
 }
 
 function clamp01(v: number): number {
@@ -280,17 +280,18 @@ function buildPortScene(
   const size = vehiclePixelSize(ctx.zoom);
   const carGap = size * 0.9;
 
-  // Corridor axis in screen space, forced to point "up" so the road always
-  // extends above the dot (the label sits below it).
+  // The road follows the port's REAL corridor bearing (true route direction).
   const r = (port.corridorBearingDeg * Math.PI) / 180;
-  let ux = Math.sin(r);
-  let uy = -Math.cos(r);
-  if (uy > 0) { ux = -ux; uy = -uy; }
-  const uBearing = (Math.atan2(ux, -uy) * 180) / Math.PI; // compass bearing of "up the road"
-  // Perpendicular (lane separation direction): rotate U by +90°.
-  const qx = -uy;
-  const qy = ux;
+  const ax = Math.sin(r);            // screen vector along the corridor
+  const ay = -Math.cos(r);
+  // Perpendicular, flipped to point "up", used to offset the whole road to one
+  // side of the dot. Because the offset is perpendicular to the road, the road
+  // keeps a CONSTANT clearance from the dot/label no matter how long it is.
+  let px = Math.cos(r);
+  let py = Math.sin(r);
+  if (py > 0) { px = -px; py = -py; }
   const laneSep = size * 1.0;
+  const offsetMag = PORT_RING_PX + ROAD_CLEARANCE_PX + size / 2 + laneSep / 2;
 
   // Split into outbound / inbound by real flow share.
   const totalFlow = Math.max(1, snap.inboundVehicles + snap.outboundVehicles);
@@ -299,45 +300,40 @@ function buildPortScene(
   const inCount = count - outCount;
   const kinds = buildKindList(port, snap, count, rng);
 
-  const dirs: Array<{ direction: FlowDirection; n: number; laneSign: number; heading: number; up: boolean }> = [];
-  if (outCount > 0) dirs.push({ direction: "outbound", n: outCount, laneSign: 1, heading: uBearing, up: true });
-  if (inCount > 0) dirs.push({ direction: "inbound", n: inCount, laneSign: -1, heading: uBearing + 180, up: false });
+  const dirs: Array<{ direction: FlowDirection; n: number; laneSign: number; heading: number; forward: boolean }> = [];
+  if (outCount > 0) dirs.push({ direction: "outbound", n: outCount, laneSign: 1, heading: port.corridorBearingDeg, forward: true });
+  if (inCount > 0) dirs.push({ direction: "inbound", n: inCount, laneSign: -1, heading: port.corridorBearingDeg + 180, forward: false });
 
   // Road long enough to hold the busiest direction's cars with breathing room.
   const maxN = Math.max(outCount, inCount, 1);
   const roadLenPx = Math.max(size * 2.6, (maxN - 1) * carGap + size * 1.5);
-  const nearMag = PORT_RING_PX + ROAD_CLEARANCE_PX;
-  // Lift the whole road group above the dot so even near-horizontal corridors
-  // (where the two lanes straddle the dot) never cover the label below it.
-  const lift = laneSep / 2 + size * 0.95;
+  const half = roadLenPx / 2;
 
   const lanes: TrafficLane[] = [];
   const vehicles: TrafficVehicle[] = [];
   let vi = 0;
 
   for (const d of dirs) {
-    const off = (d.laneSign * laneSep) / 2;
-    // Lane centre line: from the near end (just past the ring) outward by roadLen.
-    const nx = ux * nearMag + qx * off;
-    const ny = uy * nearMag + qy * off - lift;
-    const fx = nx + ux * roadLenPx;
-    const fy = ny + uy * roadLenPx;
-    const nearPt = at(nx, ny);
-    const farPt = at(fx, fy);
-    // Outbound drives away from the port (near→far); inbound arrives (far→near).
-    const from = d.up ? nearPt : farPt;
-    const to = d.up ? farPt : nearPt;
+    // Lane centre = perpendicular group offset (up-side) + this lane's separation.
+    const perp = offsetMag + (d.laneSign * laneSep) / 2;
+    const cx = px * perp;
+    const cy = py * perp;
+    const a = at(cx - ax * half, cy - ay * half);  // back end (toward the border)
+    const b = at(cx + ax * half, cy + ay * half);  // inland end (corridor direction)
+    // Outbound drives inland (a→b); inbound arrives (b→a).
+    const from = d.forward ? a : b;
+    const to = d.forward ? b : a;
 
     // Soft underglow so the road reads as a glowing corridor.
     lanes.push({
       id: `${port.portCd}-${d.direction}-glow`,
-      from: nearPt, to: farPt, direction: d.direction,
+      from: a, to: b, direction: d.direction,
       color: glow, weight: size * 0.66, opacity: 0.16 * (selected ? 1.5 : 1),
     });
     // The clear road surface (bright, dashed = lane markings).
     lanes.push({
       id: `${port.portCd}-${d.direction}`,
-      from: nearPt, to: farPt, direction: d.direction,
+      from: a, to: b, direction: d.direction,
       color: glow, weight: Math.max(3, size * 0.18), opacity: 0.62 * (selected ? 1.25 : 1),
       dashArray: `${Math.round(size * 0.5)} ${Math.round(size * 0.34)}`,
     });
