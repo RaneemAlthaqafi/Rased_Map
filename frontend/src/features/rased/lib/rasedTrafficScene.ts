@@ -127,7 +127,7 @@ function metersPerPixel(lat: number, zoom: number): number {
  *  grows a bit further as you zoom in. Shared with RasedMap so the road spacing
  *  and the divIcon size stay in sync. */
 export function vehiclePixelSize(zoom: number): number {
-  return Math.round(lerp(42, 54, clamp01((zoom - ZOOM_VEHICLES_MIN) / (ZOOM_RICH - ZOOM_VEHICLES_MIN))));
+  return Math.round(lerp(48, 58, clamp01((zoom - ZOOM_VEHICLES_MIN) / (ZOOM_RICH - ZOOM_VEHICLES_MIN))));
 }
 
 function clamp01(v: number): number {
@@ -276,7 +276,7 @@ function buildPortScene(
   ];
 
   const size = vehiclePixelSize(ctx.zoom);
-  const carGap = size * 0.95;
+  const carGap = size * 1.12;        // enough spacing that cars never stack on each other
 
   // Corridor screen vectors (true route direction) and its perpendicular.
   const r = (port.corridorBearingDeg * Math.PI) / 180;
@@ -286,61 +286,29 @@ function buildPortScene(
   let py = Math.sin(r);
   if (py > 0) { px = -px; py = -py; }
 
+  // Split into outbound / inbound by real flow share.
   const totalFlow = Math.max(1, snap.inboundVehicles + snap.outboundVehicles);
   const outboundShare = clamp01(snap.outboundVehicles / totalFlow);
+  const outCount = Math.max(count >= 2 ? 1 : 0, Math.round(count * outboundShare));
+  const inCount = count - outCount;
   const kinds = buildKindList(port, snap, count, rng);
 
   const lanes: TrafficLane[] = [];
   const vehicles: TrafficVehicle[] = [];
+
+  // The route runs THROUGH the port along its real corridor, so the cars hug the
+  // port's own line (FlightRadar-style) rather than floating off to one side.
+  // The two directions sit on a small perpendicular separation either side of
+  // that line. Road lines fade in only as you zoom in; at the national view it's
+  // just a clean swarm of moving cars (no tangled corridors).
+  // Separate the inbound / outbound streams so they read as two distinct flows
+  // (not one pile) while still straddling the port's own line.
+  const laneSep = size * 0.95;
   const lineT = clamp01((ctx.zoom - ZOOM_ROADS_MIN) / (ZOOM_RICH - ZOOM_ROADS_MIN));
-
-  // ── OVERVIEW (national/far): one neat, evenly-spaced row of moving cars,
-  //    floating just above the dot (clear of the label) and aligned along the
-  //    real corridor. No road lines — keeps the overview clean. ────────────────
-  if (lineT <= 0) {
-    const n = Math.min(count, ctx.isMobile ? 2 : 3);
-    const forward = outboundShare >= 0.5;
-    const heading = forward ? port.corridorBearingDeg : port.corridorBearingDeg + 180;
-    const upOffset = 14 + size * 0.5;                 // just above the ring, off the label below
-    const travelHalf = ((n - 1) * carGap) / 2 + size * 0.7;
-    const segA = at(-ax * travelHalf, -upOffset - ay * travelHalf);
-    const segB = at(ax * travelHalf, -upOffset + ay * travelHalf);
-    const from = forward ? segA : segB;
-    const to = forward ? segB : segA;
-    for (let k = 0; k < n; k++) {
-      const kind = kinds[k] ?? "car";
-      const queued = level === "severe" || (level === "high" && rng() < 0.4);
-      const speedBase = speedForLevel(level);
-      const speed = queued ? speedBase * 0.4 : speedBase * (0.85 + rng() * 0.3);
-      const scale = (kind === "truck" ? 1.06 : kind === "van" ? 1.0 : 0.94) + (selected ? 0.06 : 0);
-      // Evenly spaced by carGap within the travel segment, centred above the dot.
-      const baseProg = 0.5 + ((k - (n - 1) / 2) * carGap) / (2 * travelHalf);
-      vehicles.push({
-        id: `${port.portCd}-${k}`,
-        portCd: port.portCd,
-        kind,
-        direction: forward ? "outbound" : "inbound",
-        from, to,
-        progress: forward ? baseProg : 1 - baseProg,
-        speed,
-        headingDeg: heading,
-        scale,
-        glow,
-        queued,
-        selected,
-        muted: false,
-      });
-    }
-    return { portCd: port.portCd, lanes, vehicles };
-  }
-
-  // ── DETAIL (zoomed in): a divided road along the real corridor; cars sit on
-  //    the port's own line, road lines fade in with zoom. ──────────────────────
-  const outCount = Math.max(count >= 2 ? 1 : 0, Math.min(count - 1, Math.round(count * outboundShare)));
-  const inCount = count - outCount;
-  const laneSep = size * 0.7;
+  const lenFactor = 0.7 + 0.3 * lineT;               // keep routes compact zoomed out, but…
   const maxN = Math.max(outCount, inCount, 1);
-  const roadLenPx = Math.max(size * 2.0, (maxN - 1) * carGap + size * 1.2); // always fits the cars (no overlap)
+  // …never shorter than what the cars need at carGap spacing, so they don't stack.
+  const roadLenPx = Math.max(size * 1.8 * lenFactor, (maxN - 1) * carGap + size);
   const half = roadLenPx / 2;
 
   const dirs: Array<{ direction: FlowDirection; n: number; laneSign: number; heading: number; forward: boolean }> = [];
@@ -349,6 +317,7 @@ function buildPortScene(
 
   let vi = 0;
   for (const d of dirs) {
+    // Lane sits a small perpendicular distance to one side of the port line.
     const perp = (d.laneSign * laneSep) / 2;
     const cx = px * perp;
     const cy = py * perp;
@@ -357,17 +326,20 @@ function buildPortScene(
     const from = d.forward ? a : b;
     const to = d.forward ? b : a;
 
-    lanes.push({
-      id: `${port.portCd}-${d.direction}-glow`,
-      from: a, to: b, direction: d.direction,
-      color: glow, weight: size * 0.6, opacity: 0.16 * lineT * (selected ? 1.5 : 1),
-    });
-    lanes.push({
-      id: `${port.portCd}-${d.direction}`,
-      from: a, to: b, direction: d.direction,
-      color: glow, weight: Math.max(2.5, size * 0.16), opacity: 0.6 * lineT * (selected ? 1.25 : 1),
-      dashArray: `${Math.round(size * 0.5)} ${Math.round(size * 0.34)}`,
-    });
+    // Road lines fade in with zoom (none at the national overview).
+    if (lineT > 0.02) {
+      lanes.push({
+        id: `${port.portCd}-${d.direction}-glow`,
+        from: a, to: b, direction: d.direction,
+        color: glow, weight: size * 0.6, opacity: 0.16 * lineT * (selected ? 1.5 : 1),
+      });
+      lanes.push({
+        id: `${port.portCd}-${d.direction}`,
+        from: a, to: b, direction: d.direction,
+        color: glow, weight: Math.max(2.5, size * 0.16), opacity: 0.6 * lineT * (selected ? 1.25 : 1),
+        dashArray: `${Math.round(size * 0.5)} ${Math.round(size * 0.34)}`,
+      });
+    }
 
     for (let k = 0; k < d.n; k++) {
       const kind = kinds[vi] ?? "car";
@@ -375,6 +347,7 @@ function buildPortScene(
       const speedBase = speedForLevel(level);
       const speed = queued ? speedBase * 0.35 : speedBase * (0.85 + rng() * 0.3);
       const scale = (kind === "truck" ? 1.08 : kind === "van" ? 1.0 : 0.94) + (selected ? 0.06 : 0);
+      // Spread cars along the route; a lone car sits just off the exact centre.
       const progress = d.n === 1 ? (d.forward ? 0.42 : 0.58) : (k + 0.5) / d.n;
 
       vehicles.push({
