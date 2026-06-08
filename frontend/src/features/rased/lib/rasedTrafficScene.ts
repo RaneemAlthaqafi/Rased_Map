@@ -87,6 +87,7 @@ const TOTAL_CAP = { desktop: 60, mobile: 28 } as const;
 /* ── Zoom thresholds ──────────────────────────────────────────────────────── */
 
 export const ZOOM_VEHICLES_MIN = 5.7;   // below this: no vehicles at all
+const ZOOM_ROADS_MIN = 6.8;              // >= this: draw roads + cars on them; below: compact car cluster only
 const ZOOM_RICH = 8.5;                   // >= this: largest individual cars
 
 /* ── Seeded RNG (deterministic per port) ──────────────────────────────────── */
@@ -280,18 +281,10 @@ function buildPortScene(
   const size = vehiclePixelSize(ctx.zoom);
   const carGap = size * 0.9;
 
-  // The road follows the port's REAL corridor bearing (true route direction).
+  // Corridor screen vectors (true route direction).
   const r = (port.corridorBearingDeg * Math.PI) / 180;
-  const ax = Math.sin(r);            // screen vector along the corridor
+  const ax = Math.sin(r);            // along the corridor
   const ay = -Math.cos(r);
-  // Perpendicular, flipped to point "up", used to offset the whole road to one
-  // side of the dot. Because the offset is perpendicular to the road, the road
-  // keeps a CONSTANT clearance from the dot/label no matter how long it is.
-  let px = Math.cos(r);
-  let py = Math.sin(r);
-  if (py > 0) { px = -px; py = -py; }
-  const laneSep = size * 1.0;
-  const offsetMag = PORT_RING_PX + ROAD_CLEARANCE_PX + size / 2 + laneSep / 2;
 
   // Split into outbound / inbound by real flow share.
   const totalFlow = Math.max(1, snap.inboundVehicles + snap.outboundVehicles);
@@ -299,6 +292,61 @@ function buildPortScene(
   const outCount = Math.max(count >= 2 ? 1 : 0, Math.round(count * outboundShare));
   const inCount = count - outCount;
   const kinds = buildKindList(port, snap, count, rng);
+
+  const lanes: TrafficLane[] = [];
+  const vehicles: TrafficVehicle[] = [];
+
+  const dirForIdx = (i: number): FlowDirection => (i < outCount ? "outbound" : "inbound");
+  const headingForIdx = (i: number): number =>
+    i < outCount ? port.corridorBearingDeg : port.corridorBearingDeg + 180;
+
+  // ── OVERVIEW (far zoom): a compact cluster of moving cars hugging the dot,
+  //    NO road lines (they tangle between ports at the national view). ─────────
+  if (ctx.zoom < ZOOM_ROADS_MIN) {
+    const cols = count <= 2 ? Math.max(1, count) : 3;
+    const rows = Math.ceil(count / cols);
+    const gap = size * 0.72;
+    const shuffle = size * 0.28;                       // tiny travel so cars move
+    const bottomCenterY = -(PORT_RING_PX + size / 2 + 4); // bottom row just above the ring
+    for (let i = 0; i < count; i++) {
+      const rIdx = Math.floor(i / cols);
+      const cIdx = i % cols;
+      const rowN = Math.min(cols, count - rIdx * cols);
+      const xx = (cIdx - (rowN - 1) / 2) * gap;        // centred horizontally on the dot
+      const yy = bottomCenterY - (rows - 1 - rIdx) * gap; // stack upward
+      const kind = kinds[i] ?? "car";
+      const queued = level === "severe" || (level === "high" && rng() < 0.4);
+      const speedBase = speedForLevel(level);
+      const speed = queued ? speedBase * 0.35 : speedBase * (0.85 + rng() * 0.3);
+      const scale = (kind === "truck" ? 1.08 : kind === "van" ? 1.0 : 0.94) + (selected ? 0.06 : 0);
+      const sgn = i < outCount ? 1 : -1;
+      vehicles.push({
+        id: `${port.portCd}-${i}`,
+        portCd: port.portCd,
+        kind,
+        direction: dirForIdx(i),
+        from: at(xx - ax * shuffle * sgn, yy - ay * shuffle * sgn),
+        to: at(xx + ax * shuffle * sgn, yy + ay * shuffle * sgn),
+        progress: rng(),
+        speed,
+        headingDeg: headingForIdx(i),
+        scale,
+        glow,
+        queued,
+        selected,
+        muted: false,
+      });
+    }
+    return { portCd: port.portCd, lanes, vehicles };
+  }
+
+  // ── DETAIL (zoomed in): a glowing divided highway along the real corridor,
+  //    offset perpendicular so the road keeps constant clearance from the dot. ─
+  let px = Math.cos(r);
+  let py = Math.sin(r);
+  if (py > 0) { px = -px; py = -py; }
+  const laneSep = size * 1.0;
+  const offsetMag = PORT_RING_PX + ROAD_CLEARANCE_PX + size / 2 + laneSep / 2;
 
   const dirs: Array<{ direction: FlowDirection; n: number; laneSign: number; heading: number; forward: boolean }> = [];
   if (outCount > 0) dirs.push({ direction: "outbound", n: outCount, laneSign: 1, heading: port.corridorBearingDeg, forward: true });
@@ -308,9 +356,6 @@ function buildPortScene(
   const maxN = Math.max(outCount, inCount, 1);
   const roadLenPx = Math.max(size * 2.6, (maxN - 1) * carGap + size * 1.5);
   const half = roadLenPx / 2;
-
-  const lanes: TrafficLane[] = [];
-  const vehicles: TrafficVehicle[] = [];
   let vi = 0;
 
   for (const d of dirs) {
