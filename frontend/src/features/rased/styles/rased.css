@@ -1757,49 +1757,58 @@
   display: inline-block;
 }
 .rased-merged-hover-vals {
-  display: flex; gap: 8px; font-size: 11px; font-weight: 700;
+  display: flex; gap: 12px; flex-wrap: wrap;
   font-feature-settings: "tnum" 1;
 }
+.rased-merged-hv { display: inline-flex; align-items: center; gap: 5px; }
+.rased-merged-hv .rased-merged-hv-mark {
+  width: 12px; height: 3px; border-radius: 2px; display: inline-block; flex-shrink: 0;
+}
+.rased-merged-hv .rased-merged-hv-mark.is-dash {
+  height: 0; background: transparent !important; border-top: 2.5px dashed;
+}
+.rased-merged-hv em { font-style: normal; font-size: 10px; font-weight: 750; opacity: 0.82; }
+.rased-merged-hv b { font-size: 15px; font-weight: 850; }
 .rased-merged-svg-wrap { position: relative; }
 .rased-merged-svg-wrap svg { display: block; cursor: crosshair; touch-action: none; }
 .rased-chart-event-marker {
   pointer-events: none;
 }
+/* Event markers use a calm violet — a distinct channel that doesn't compete
+   with the teal "actual" / amber-red "expected" data lines, and no pulse. */
 .rased-chart-event-ring {
-  fill: #e84a41;
-  opacity: 0.28;
+  fill: #8b7fd6;
+  opacity: 0.16;
   transform-box: fill-box;
   transform-origin: center;
-  animation: rased-chart-event-pulse 1.7s ease-out infinite;
 }
 .rased-chart-event-dot {
-  fill: #e84a41;
+  fill: #a99cf0;
   stroke: #04252a;
-  stroke-width: 0.9;
-  filter: drop-shadow(0 0 4px rgba(232, 74, 65, 0.58));
+  stroke-width: 0.8;
+  filter: drop-shadow(0 0 2px rgba(139, 127, 214, 0.4));
 }
 .rased-chart-event-marker.is-past .rased-chart-event-ring {
-  fill: #f4a6bd;
-  opacity: 0.24;
-  animation: none;
-  transform: scale(1.45);
+  fill: #c7c0ec;
+  opacity: 0.12;
+  transform: scale(1.35);
 }
 .rased-chart-event-marker.is-past .rased-chart-event-dot {
-  fill: #f4a6bd;
-  filter: drop-shadow(0 0 3px rgba(244, 166, 189, 0.45));
+  fill: #c7c0ec;
+  filter: none;
 }
 .rased-chart-event-dot-inline {
   width: 7px;
   height: 7px;
   border-radius: 999px;
   display: inline-block;
-  background: #e84a41;
-  box-shadow: 0 0 0 3px rgba(232, 74, 65, 0.14), 0 0 8px rgba(232, 74, 65, 0.48);
+  background: #a99cf0;
+  box-shadow: 0 0 0 2px rgba(139, 127, 214, 0.16);
   flex-shrink: 0;
 }
 .rased-chart-event-dot-inline.is-past {
-  background: #f4a6bd;
-  box-shadow: 0 0 0 3px rgba(244, 166, 189, 0.12), 0 0 7px rgba(244, 166, 189, 0.36);
+  background: #c7c0ec;
+  box-shadow: 0 0 0 2px rgba(199, 192, 236, 0.14);
 }
 @keyframes rased-chart-event-pulse {
   0% { transform: scale(0.7); opacity: 0.34; }
@@ -2349,6 +2358,26 @@
   font-size: 16px;
   font-weight: 950;
   line-height: 1.2;
+}
+/* Expected waiting time pill (real QMO P90 data only). */
+.rased-resource-wait {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  margin: 2px 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(9, 150, 212, 0.16);
+  border: 1px solid rgba(9, 150, 212, 0.32);
+  color: #6fd0ec;
+  font-size: 10.5px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+.rased-shell-light .rased-resource-wait {
+  background: rgba(9, 150, 212, 0.12);
+  border-color: rgba(9, 150, 212, 0.3);
+  color: #0a6e93;
 }
 .rased-resource-status-copy > span:last-child {
   overflow: hidden;

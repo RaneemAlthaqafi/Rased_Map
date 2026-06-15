@@ -207,10 +207,11 @@ function peakSeverity(peak: UpcomingPeak, isToday: boolean): PeakSeverity {
   return "watch";
 }
 
+// Two user-facing states (per UX notes): a near, prominent peak reads as
+// "ذروة قادمة"; everything softer (early/monitoring) reads as "تنبيه".
 function severityLabel(sev: PeakSeverity, isAr: boolean): string {
-  if (sev === "critical") return isAr ? "ذروة قريبة" : "Peak soon";
-  if (sev === "warning") return isAr ? "تنبيه" : "Alert";
-  return isAr ? "مراقبة" : "Watch";
+  if (sev === "critical") return isAr ? "ذروة قادمة" : "Upcoming peak";
+  return isAr ? "تنبيه" : "Alert";
 }
 
 function groupShort(group: TrafficGroup, isAr: boolean): string {
@@ -224,6 +225,7 @@ function groupShort(group: TrafficGroup, isAr: boolean): string {
 }
 
 function SeverityIcon({ sev }: { sev: PeakSeverity }) {
+  // "ذروة قادمة" → urgent peak triangle; "تنبيه" (warning/watch) → alert bell.
   if (sev === "critical") {
     return (
       <svg viewBox="0 0 24 24" aria-hidden>
@@ -233,18 +235,10 @@ function SeverityIcon({ sev }: { sev: PeakSeverity }) {
       </svg>
     );
   }
-  if (sev === "warning") {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden>
-        <path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z" />
-        <path d="M10 20a2 2 0 0 0 4 0" />
-      </svg>
-    );
-  }
   return (
     <svg viewBox="0 0 24 24" aria-hidden>
-      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-      <circle cx="12" cy="12" r="2.5" />
+      <path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z" />
+      <path d="M10 20a2 2 0 0 0 4 0" />
     </svg>
   );
 }
@@ -401,8 +395,11 @@ function UpcomingPeakAlerts({
     };
   }, [portCd, date]);
 
-  const title = isAr ? "تنبيهات الذروة القادمة" : "Upcoming peak alerts";
-  const subtitle = isAr ? "تنبيه مبكر قبل ارتفاع الحركة" : "Early warning before traffic rises";
+  const title = isAr ? "الذروة القادمة والتنبيهات" : "Upcoming peaks & alerts";
+  // Inline legend clarifies the two states without extra UI clutter.
+  const subtitle = isAr
+    ? "ذروة قادمة: ارتفاع وشيك · تنبيه: متابعة مبكرة"
+    : "Upcoming peak: imminent rise · Alert: early watch";
 
   return (
     <section className="rased-peak-alerts" aria-label={title}>
@@ -420,7 +417,7 @@ function UpcomingPeakAlerts({
       ) : peaks.length === 0 ? (
         <div className="rased-peak-alert-empty">
           <IconCalm />
-          <span>{isAr ? "لا ذروة قادمة متوقعة اليوم" : "No upcoming peaks expected"}</span>
+          <span>{isAr ? "لا توجد ذروة قادمة متوقعة" : "No upcoming peaks expected"}</span>
         </div>
       ) : (
         <div className="rased-peak-alert-list">
@@ -438,8 +435,10 @@ function UpcomingPeakAlerts({
             const durationLabel = isAr
               ? `لمدة ${durationText(peak.durationMinutes, lang)}`
               : durationText(peak.durationMinutes, lang);
+            // Only two visual states now: peak (critical) vs alert (everything else).
+            const visual = sev === "critical" ? "critical" : "warning";
             return (
-              <article key={`${peak.group}-${peak.hour}`} className={`rased-peak-alert is-${sev}`}>
+              <article key={`${peak.group}-${peak.hour}`} className={`rased-peak-alert is-${visual}`}>
                 <header className="rased-peak-alert-top">
                   <span className="rased-peak-alert-sev">
                     <SeverityIcon sev={sev} />
@@ -587,16 +586,23 @@ export function OperationalPanel({
       date_from = dateRange.from;
       date_to = dateRange.to || undefined;
     } else {
+      // Look back far enough to cover the selected period (a multi-year file is
+      // still capped by the period, so the response stays bounded). Year pulls
+      // ~13 months so a full annual view is possible when the data exists.
+      const lookbackDays =
+        timeframe === "year" ? 400 :
+        timeframe === "month" ? 38 :
+        timeframe === "week" ? 16 : 10;
       const today = new Date();
       const fromD = new Date(today);
-      fromD.setUTCDate(today.getUTCDate() - 30);
+      fromD.setUTCDate(today.getUTCDate() - lookbackDays);
       date_from = fromD.toISOString().slice(0, 10);
     }
     fetchForecast({ port_cd: portCdNum, date_from, date_to })
       .then((rows) => { if (!cancelled) { setForecastRows(rows); setForecastLoading(false); } })
       .catch(() => { if (!cancelled) { setForecastRows([]); setForecastLoading(false); } });
     return () => { cancelled = true; };
-  }, [port.portCd, dateRange?.from, dateRange?.to]);
+  }, [port.portCd, timeframe, dateRange?.from, dateRange?.to]);
 
   const chartEventRange = useMemo(() => {
     const dates = (forecastRows.length > 0 ? forecastRows.map((row) => row.date) : state.forecast30d.map((row) => row.date))
@@ -700,14 +706,19 @@ export function OperationalPanel({
   const windowSeries = useCallback(
     (series: import("../types").ForecastSeriesPoint[]): import("../types").ForecastSeriesPoint[] => {
       if (dateRange?.from) return series; // backend already filtered by range
-      if (timeframe !== "week" || series.length <= 7) return series;
+      // One window length per period so each timeframe shows its own span and
+      // they stay consistent. (Day uses the hourly chart, so its daily window is
+      // unused.) Series shorter than the window is shown as-is — no padding.
+      const win = timeframe === "year" ? 366 : timeframe === "month" ? 31 : timeframe === "week" ? 7 : 1;
+      if (series.length <= win) return series;
       const todayStr = new Date().toISOString().slice(0, 10);
       let anchor = series.findIndex((s) => s.date === todayStr);
       if (anchor < 0) anchor = series.findIndex((s) => s.date > todayStr);
       if (anchor < 0) anchor = series.length - 1;
-      const start = Math.max(0, anchor - 3);
-      const end = Math.min(series.length, start + 7);
-      return series.slice(Math.max(0, end - 7), end);
+      const lead = Math.min(3, Math.floor(win / 2));   // a few past days for context
+      const start = Math.max(0, anchor - lead);
+      const end = Math.min(series.length, start + win);
+      return series.slice(Math.max(0, end - win), end);
     },
     [timeframe, dateRange?.from],
   );
@@ -766,9 +777,13 @@ export function OperationalPanel({
       // When the user picks an explicit range, show it exactly (oldest→newest).
       return [...days].reverse();
     }
-    // No explicit range → show today + upcoming days (forecast window).
-    // Week = today + next 6, Month = today + next 29.
-    const forwardCount = timeframe === "week" ? 7 : 30;
+    // No explicit range → show today + upcoming days for the selected period.
+    // Day = today only, Week = 7, Month = 30, Year = 365 — so each period is
+    // distinct (previously Day and Month both showed 30, which didn't match).
+    const forwardCount =
+      timeframe === "day" ? 1 :
+      timeframe === "week" ? 7 :
+      timeframe === "month" ? 30 : 365;
     const todayIdx = days.findIndex((d) => d.isToday);
     if (todayIdx < 0) return days.slice(-forwardCount).reverse();
     const slice = days.slice(todayIdx, todayIdx + forwardCount);
@@ -1095,7 +1110,7 @@ export function OperationalPanel({
             <section className="rased-sec">
               <div className="rased-forecast-legend rased-forecast-legend-top">
                 <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
-                <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "التنبؤ" : "Predicted"}</span>
+                <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "متوقّع" : "Expected"}</span>
               </div>
               <ForecastMiniChart
                 series={state.forecast30d}

@@ -217,7 +217,7 @@ function MergedChart({
           </span>
           <span>
             <span className="rased-merged-legend-dash" style={{ borderColor: accent }} />
-            {isAr ? "التنبؤ" : "Predicted"}
+            {isAr ? "متوقّع" : "Expected"}
           </span>
           {showTodayMarker && todayIdx >= 0 && (
             <span>
@@ -256,13 +256,25 @@ function MergedChart({
         {hovered ? (
           <div className="rased-merged-hover-vals">
             {hovAct != null && (
-              <span style={{ color: "#4FBBBD" }}>{formatNum(hovAct, lang)}</span>
+              <span className="rased-merged-hv" style={{ color: "#4FBBBD" }}>
+                <i className="rased-merged-hv-mark" style={{ background: "#4FBBBD" }} />
+                <em>{isAr ? "فعلي" : "Actual"}</em>
+                <b>{formatNum(hovAct, lang)}</b>
+              </span>
             )}
             {hovPred != null && (
-              <span style={{ color: accent }}>{formatNum(hovPred, lang)}</span>
+              <span className="rased-merged-hv" style={{ color: accent }}>
+                <i className="rased-merged-hv-mark is-dash" style={{ borderColor: accent }} />
+                <em>{isAr ? "متوقّع" : "Expected"}</em>
+                <b>{formatNum(hovPred, lang)}</b>
+              </span>
             )}
             {showPrev && hovPrev != null && (
-              <span style={{ color: "#9bb5cc" }}>{formatNum(hovPrev, lang)}</span>
+              <span className="rased-merged-hv" style={{ color: "#9bb5cc" }}>
+                <i className="rased-merged-hv-mark" style={{ background: "#9bb5cc" }} />
+                <em>{isAr ? "العام الماضي" : "Last year"}</em>
+                <b>{formatNum(hovPrev, lang)}</b>
+              </span>
             )}
           </div>
         ) : null}

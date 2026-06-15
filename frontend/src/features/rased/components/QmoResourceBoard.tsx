@@ -46,6 +46,9 @@ export function QmoResourceBoard({
   const isAr = lang === "ar";
   const [resourceState, setResourceState] = useState<ResourceState>("loading");
   const [freshness, setFreshness] = useState<string | null>(null);
+  // Expected waiting time (P90, minutes) straight from the QMO board — real data
+  // only; shown when present, otherwise simply omitted (no invented values).
+  const [waitMin, setWaitMin] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,6 +56,7 @@ export function QmoResourceBoard({
 
     setResourceState("loading");
     setFreshness(null);
+    setWaitMin(null);
 
     if (!Number.isFinite(portCd)) {
       setResourceState("missing");
@@ -64,10 +68,12 @@ export function QmoResourceBoard({
         if (cancelled) return;
         setResourceState(board.hasQmoData ? "ready" : "missing");
         setFreshness(latestFreshness(board));
+        setWaitMin(typeof board.waitP90Min === "number" ? board.waitP90Min : null);
       })
       .catch(() => {
         if (cancelled) return;
         setResourceState("missing");
+        setWaitMin(null);
       });
 
     return () => {
@@ -101,6 +107,13 @@ export function QmoResourceBoard({
             {isAr ? "\u0625\u062f\u0627\u0631\u0629 \u0645\u0648\u0627\u0631\u062f \u0627\u0644\u0645\u0646\u0641\u0630" : "Port Resource Management"}
           </span>
           <strong>{title}</strong>
+          {resourceState === "ready" && waitMin != null ? (
+            <span className="rased-resource-wait">
+              {isAr
+                ? `زمن الانتظار المتوقّع · ${Math.round(waitMin)} دقيقة`
+                : `Est. wait · ${Math.round(waitMin)} min`}
+            </span>
+          ) : null}
           <span>{freshnessLabel}</span>
         </span>
       </button>

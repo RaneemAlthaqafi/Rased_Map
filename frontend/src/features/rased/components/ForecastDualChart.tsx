@@ -106,8 +106,8 @@ function GroupCard({
           rows={rows}
           metric="predicted"
           accent={accent}
-          titleAr="التنبؤ"
-          titleEn="Predicted"
+          titleAr="متوقّع"
+          titleEn="Expected"
           isAr={isAr}
           lang={lang}
           dashed

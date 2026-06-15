@@ -339,7 +339,7 @@ function GroupRow({
 
       <div className="rased-day-group-figs">
         <span className="rased-day-group-fig">
-          <span className="rased-day-group-fig-key">{isAr ? "متوقع" : "Predicted"}</span>
+          <span className="rased-day-group-fig-key">{isAr ? "متوقّع" : "Expected"}</span>
           <span className="rased-day-group-fig-val" style={{ color: accent }}>
             {row?.predicted != null ? formatNum(Math.round(row.predicted), lang) : "—"}
           </span>
