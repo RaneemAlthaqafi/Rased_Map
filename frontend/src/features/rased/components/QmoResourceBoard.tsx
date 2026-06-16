@@ -18,6 +18,10 @@ interface Props {
 
 type ResourceState = "loading" | "ready" | "missing";
 
+// Temporary switch: hide the Mu'een (مُعين) assistant launcher. Set to true to
+// bring it back.
+const MUEEN_ENABLED = false;
+
 function latestFreshness(board: QmoResourceBoardResponse | null): string | null {
   if (!board?.sourceFreshness) return null;
   return Object.values(board.sourceFreshness)
@@ -117,7 +121,9 @@ export function QmoResourceBoard({
           <span>{freshnessLabel}</span>
         </span>
       </button>
-      <QmoAssistantLauncher port={port} lang={lang} onOpen={onOpenQmoAssistant} />
+      {MUEEN_ENABLED ? (
+        <QmoAssistantLauncher port={port} lang={lang} onOpen={onOpenQmoAssistant} />
+      ) : null}
     </section>
   );
 }

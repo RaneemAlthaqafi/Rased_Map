@@ -34,6 +34,10 @@ type MapPaddingOptions = {
 };
 type NationalFrameMode = "fit" | "fly";
 
+// Temporary switch: hide the moving traffic vehicles + lanes on the map while
+// keeping the heatmap and port markers. Set to true to bring traffic back.
+const TRAFFIC_VEHICLES_ENABLED = false;
+
 const SA_CENTER: [number, number] = [24.5, 45.5];
 /** Fallback only; normal national framing uses live operational port bounds. */
 const SA_ZOOM = 5.2;
@@ -1006,6 +1010,9 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     if (laneLayer) laneLayer.clearLayers();
     if (vehicleLayer) vehicleLayer.clearLayers();
     if (!L || !map || !laneLayer || !vehicleLayer) return;
+    // Traffic simulation temporarily hidden (heatmap + port markers stay).
+    // Flip TRAFFIC_VEHICLES_ENABLED back to true to restore it.
+    if (!TRAFFIC_VEHICLES_ENABLED) return;
 
     const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
     const reducedMotion =

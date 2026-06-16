@@ -51,7 +51,7 @@ export function RasedHeader() {
             </h1>
             <span className="rased-header-subtitle">
               {lang === "ar"
-                ? "مراقبة تشغيلية للحركة والركاب والتنبؤ بالازدحام"
+                ? "متابعة تشغيلية للحركة والركاب والتنبؤ بالازدحام"
                 : "Operational traffic · passenger · congestion forecasting"}
             </span>
           </div>
