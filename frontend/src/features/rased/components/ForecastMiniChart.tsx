@@ -5,6 +5,7 @@ import type { EventInfo } from "@/lib/api/rased-api";
 import type { ForecastSeriesPoint } from "../types";
 import { formatNum } from "../lib/format";
 import { eventSummary } from "../lib/eventLabels";
+import { selectPeakEventAnnotations } from "../lib/peaks";
 
 interface Props {
   series: ForecastSeriesPoint[];
@@ -167,17 +168,18 @@ function MergedChart({
 
   const hasActual = actVals.some((v) => v != null);
   const todayKey = new Date().toISOString().slice(0, 10);
-  const eventMarkers = series
-    .map((point, index) => {
-      const events = eventsByDate?.get(point.date) ?? [];
-      const markerValue = actVals[index] ?? predVals[index] ?? prevVals[index];
-      if (events.length === 0 || markerValue == null) return null;
+  // Only show events that actually explain an upcoming peak: at most 3 events,
+  // one per top peak window (same day, else the day before). No all-event dots.
+  const eventMarkers = selectPeakEventAnnotations(series, predVals, eventsByDate, 3)
+    .map((ann) => {
+      const markerValue = actVals[ann.index] ?? predVals[ann.index] ?? prevVals[ann.index];
+      if (markerValue == null) return null;
       return {
-        point,
-        index,
-        events,
+        point: series[ann.index],
+        index: ann.index,
+        events: [ann.event],
         y: yAt(markerValue),
-        isPast: point.date < todayKey,
+        isPast: ann.date < todayKey,
       };
     })
     .filter((item): item is NonNullable<typeof item> => item != null);
