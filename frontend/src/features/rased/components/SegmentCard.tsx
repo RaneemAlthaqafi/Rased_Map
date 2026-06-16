@@ -58,7 +58,7 @@ export function SegmentCard({
     : "";
   const hoveredDateLabel = hovered
     ? new Date(hovered.date + "T00:00:00Z").toLocaleDateString(
-        isAr ? "ar-SA-u-ca-gregory" : "en-US",
+        isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US",
         { month: "short", day: "numeric" }
       )
     : "";

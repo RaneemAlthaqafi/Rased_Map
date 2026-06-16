@@ -26,7 +26,7 @@ export function TimeframeStrip({ lastUpdatedAt }: Props) {
             <span className="rased-strip-meta-lbl">{lang === "ar" ? "آخر تحديث" : "Last refresh"}</span>
             <span className="rased-strip-meta-val">
               {new Date(lastUpdatedAt).toLocaleTimeString(
-                lang === "ar" ? "ar-SA" : "en-US",
+                lang === "ar" ? "ar-SA-u-nu-latn" : "en-US",
                 { hour: "2-digit", minute: "2-digit" }
               )}
             </span>

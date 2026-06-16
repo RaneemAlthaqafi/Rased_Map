@@ -253,8 +253,8 @@ function buildHoverHtml(
   }
   const c = congestionColor(snap.congestionLevel);
   const label = congestionText(snap.congestionLevel, lang);
-  const locale = isAr ? "ar-SA" : "en-US";
-  const fmt = (n: number) => n.toLocaleString(locale);
+  // Numbers use Latin digits + comma platform-wide, regardless of language.
+  const fmt = (n: number) => n.toLocaleString("en-US");
 
   // Labels
   const lblPredicted = isAr ? "متوقّع" : "Predicted";
@@ -1248,9 +1248,9 @@ function MapClockWidget({ lang }: { lang: "ar" | "en" }) {
     return () => clearInterval(id);
   }, []);
   const isAr = lang === "ar";
-  const timeStr = now.toLocaleTimeString(isAr ? "ar-SA" : "en-US", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = now.toLocaleTimeString(isAr ? "ar-SA-u-nu-latn" : "en-US", { hour: "2-digit", minute: "2-digit" });
   const dayStr = isAr ? AR_WEEKDAY_LONG[now.getDay()] : EN_WEEKDAY_LONG[now.getDay()];
-  const dateStr = now.toLocaleDateString(isAr ? "ar-SA-u-ca-gregory" : "en-US", {
+  const dateStr = now.toLocaleDateString(isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US", {
     day: "numeric", month: "long", year: "numeric",
   });
   return (

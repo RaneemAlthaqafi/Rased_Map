@@ -24,7 +24,7 @@ const EN_WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Fri
 function axisDateLabel(date: string, isAr: boolean, withTodayPrefix = false): string {
   const d = new Date(`${date}T00:00:00Z`);
   const day = isAr ? AR_WEEKDAY[d.getUTCDay()] : EN_WEEKDAY[d.getUTCDay()];
-  const dayMonth = d.toLocaleDateString(isAr ? "ar-SA-u-ca-gregory" : "en-US", {
+  const dayMonth = d.toLocaleDateString(isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US", {
     day: "numeric",
     month: "short",
     timeZone: "UTC",
@@ -200,7 +200,7 @@ function MergedChart({
   const hovDay = hovered ? (isAr ? AR_WEEKDAY[hovDow] : EN_WEEKDAY[hovDow]) : "";
   const hovDate = hovered
     ? new Date(hovered.date + "T00:00:00Z").toLocaleDateString(
-        isAr ? "ar-SA-u-ca-gregory" : "en-US",
+        isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US",
         { month: "short", day: "numeric", year: "numeric" }
       )
     : "";

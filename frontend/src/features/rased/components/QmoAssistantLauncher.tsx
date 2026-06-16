@@ -128,9 +128,10 @@ function makeInitialMessage(labels: typeof LABELS.ar | typeof LABELS.en, portNam
 }
 
 function formatCell(value: string | number | null | undefined, lang: "ar" | "en"): string {
+  void lang; // Latin digits platform-wide regardless of language.
   if (value == null || value === "") return "—";
   if (typeof value === "number") {
-    return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
+    return new Intl.NumberFormat("en-US", {
       maximumFractionDigits: 0,
     }).format(value);
   }

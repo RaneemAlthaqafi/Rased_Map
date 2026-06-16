@@ -206,8 +206,9 @@ function shiftShort(shiftId: string, lang: Lang): string {
 }
 
 function formatNumber(value: number | null | undefined, lang: Lang): string {
+  void lang; // Latin digits platform-wide regardless of language.
   if (value == null || Number.isNaN(value)) return "-";
-  return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
+  return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 0,
   }).format(value);
 }

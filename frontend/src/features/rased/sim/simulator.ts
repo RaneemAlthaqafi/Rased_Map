@@ -315,7 +315,7 @@ export function bucketCards(
       const fmtFrom = new Date(first.date + "T00:00:00Z");
       const fmtTo = new Date(last.date + "T00:00:00Z");
       const optShort: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
-      const labelAr = `${fmtFrom.toLocaleDateString("ar-SA-u-ca-gregory", optShort)} – ${fmtTo.toLocaleDateString("ar-SA-u-ca-gregory", optShort)}`;
+      const labelAr = `${fmtFrom.toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", optShort)} – ${fmtTo.toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", optShort)}`;
       const labelEn = `${fmtFrom.toLocaleDateString("en-US", optShort)} – ${fmtTo.toLocaleDateString("en-US", optShort)}`;
       const anchor: DailyTrafficCard = {
         portCd: last.portCd,

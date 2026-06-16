@@ -2,7 +2,9 @@ import type { CongestionLevel } from "../types";
 
 export function formatNumAr(n: number): string {
   if (!Number.isFinite(n)) return "—";
-  return new Intl.NumberFormat("ar-SA").format(Math.round(n));
+  // Platform rule: always Latin digits (and Latin grouping comma), even in the
+  // Arabic UI. Arabic *text* stays Arabic; only digits are unified to Latin.
+  return new Intl.NumberFormat("en-US").format(Math.round(n));
 }
 
 export function formatNumEn(n: number): string {
@@ -16,7 +18,7 @@ export function formatNum(n: number, lang: "ar" | "en"): string {
 
 export function formatCompact(n: number, lang: "ar" | "en"): string {
   if (!Number.isFinite(n)) return "—";
-  return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
+  return new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", {
     notation: "compact",
     maximumFractionDigits: 1,
   }).format(n);
@@ -24,7 +26,7 @@ export function formatCompact(n: number, lang: "ar" | "en"): string {
 
 export function formatDateFull(dateStr: string, lang: "ar" | "en"): string {
   const d = new Date(dateStr + "T00:00:00Z");
-  return d.toLocaleDateString(lang === "ar" ? "ar-SA-u-ca-gregory" : "en-US", {
+  return d.toLocaleDateString(lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-US", {
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -33,7 +35,7 @@ export function formatDateFull(dateStr: string, lang: "ar" | "en"): string {
 
 export function formatTimeShort(iso: string, lang: "ar" | "en"): string {
   const d = new Date(iso);
-  return d.toLocaleTimeString(lang === "ar" ? "ar-SA" : "en-US", {
+  return d.toLocaleTimeString(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", {
     hour: "2-digit",
     minute: "2-digit",
   });

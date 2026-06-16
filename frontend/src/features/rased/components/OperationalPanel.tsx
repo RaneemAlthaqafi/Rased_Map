@@ -86,7 +86,9 @@ function localDateKey(date = new Date()): string {
 }
 
 function numberText(value: number, lang: "ar" | "en"): string {
-  return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", {
+  // Latin digits platform-wide (Arabic text elsewhere stays Arabic).
+  void lang;
+  return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 0,
   }).format(value);
 }
@@ -659,19 +661,16 @@ export function OperationalPanel({
   const windowSeries = useCallback(
     (series: import("../types").ForecastSeriesPoint[]): import("../types").ForecastSeriesPoint[] => {
       if (dateRange?.from) return series; // backend already filtered by range
-      // One window length per period so each timeframe shows its own span and
-      // they stay consistent. (Day uses the hourly chart, so its daily window is
-      // unused.) Series shorter than the window is shown as-is — no padding.
-      const win = timeframe === "month" ? 31 : timeframe === "week" ? 7 : 1;
-      if (series.length <= win) return series;
+      // FUTURE-ONLY horizon: the operational chart starts at TODAY and looks
+      // forward (Week = today + next 6, Month = today + next 29). Historical days
+      // are intentionally hidden — they're only kept for internal calculations.
+      const win = timeframe === "month" ? 30 : timeframe === "week" ? 7 : 1;
       const todayStr = new Date().toISOString().slice(0, 10);
-      let anchor = series.findIndex((s) => s.date === todayStr);
-      if (anchor < 0) anchor = series.findIndex((s) => s.date > todayStr);
-      if (anchor < 0) anchor = series.length - 1;
-      const lead = Math.min(3, Math.floor(win / 2));   // a few past days for context
-      const start = Math.max(0, anchor - lead);
-      const end = Math.min(series.length, start + win);
-      return series.slice(Math.max(0, end - win), end);
+      let startIdx = series.findIndex((s) => s.date >= todayStr);
+      // No future data at all → fall back to the most recent window so the chart
+      // isn't blank (still no fabricated points).
+      if (startIdx < 0) startIdx = Math.max(0, series.length - win);
+      return series.slice(startIdx, Math.min(series.length, startIdx + win));
     },
     [timeframe, dateRange?.from],
   );
