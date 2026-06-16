@@ -1713,6 +1713,34 @@
 .rased-merged-readout-when {
   font-size: 10px; font-weight: 800; color: #9bb5cc; letter-spacing: 0.2px;
 }
+/* Dynamic chart title + one-line takeaway (text does the work). */
+.rased-chart-head { margin-bottom: 6px; }
+.rased-chart-title { margin: 0; font-size: 13px; font-weight: 900; color: #f4f7fd; line-height: 1.25; }
+.rased-chart-takeaway { margin: 2px 0 0; font-size: 11px; font-weight: 700; color: #9bb5cc; }
+.rased-shell-light .rased-chart-title { color: #0d1b2a; }
+.rased-shell-light .rased-chart-takeaway { color: #4a5e7a; }
+/* Month: top peak windows as compact summary cards. */
+.rased-peak-summary { display: flex; flex-wrap: wrap; gap: 8px; }
+.rased-peak-summary-card {
+  flex: 1 1 0; min-width: 96px; display: flex; flex-direction: column; gap: 3px;
+  padding: 8px 10px; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.rased-peak-summary-when { font-size: 10.5px; font-weight: 750; color: #9bb5cc; }
+.rased-peak-summary-val { font-size: 18px; font-weight: 950; color: #f4f7fd; font-feature-settings: "tnum" 1; }
+.rased-shell-light .rased-peak-summary-card { background: #f4f7fc; border-color: rgba(10, 18, 36, 0.08); }
+.rased-shell-light .rased-peak-summary-val { color: #0d1b2a; }
+.rased-shell-light .rased-peak-summary-when { color: #4a5e7a; }
+/* Day: notable-events context card (events never become chart dots). */
+.rased-day-events-card {
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 8px 10px; border-radius: 9px;
+  background: rgba(139, 127, 214, 0.10); border: 1px solid rgba(139, 127, 214, 0.28);
+}
+.rased-day-events-title { font-size: 10px; font-weight: 900; color: #b9b0ea; letter-spacing: 0.2px; }
+.rased-day-events-list { font-size: 12px; font-weight: 700; color: #e7edf7; line-height: 1.4; }
+.rased-shell-light .rased-day-events-list { color: #0d1b2a; }
+.rased-shell-light .rased-day-events-title { color: #5a4ea0; }
 .rased-merged-legend {
   display: flex; gap: 10px; font-size: 10.5px; color: #d0dae8; flex-wrap: wrap;
 }

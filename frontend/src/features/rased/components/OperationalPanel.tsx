@@ -18,7 +18,8 @@ import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
-import { eventDisplayName } from "../lib/eventLabels";
+import { eventDisplayName, eventSummary } from "../lib/eventLabels";
+import { detectPeakWindows } from "../lib/peaks";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
 import {
@@ -76,6 +77,15 @@ function formatHour(hour: number, isAr: boolean): string {
   const period = isAr ? (hour >= 12 ? "م" : "ص") : (hour >= 12 ? "PM" : "AM");
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
   return `${hour12}:00 ${period}`;
+}
+
+// Weekday + day + month, Latin digits (e.g. "الخميس 19 يونيو"). Used in chart
+// titles / peak summaries.
+function peakDateLabel(date: string, isAr: boolean): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(
+    isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US",
+    { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" },
+  );
 }
 
 function localDateKey(date = new Date()): string {
@@ -949,8 +959,30 @@ export function OperationalPanel({
             : (datesWithPred[0] ?? selectedDate);
           const portCdNum = parseInt(port.portCd, 10);
           const isDay = timeframe === "day";
+
+          // Dynamic, operational title + one-line takeaway (let the text do the
+          // work). Peaks computed on the visible (future-only) window.
+          const windowed = windowSeries(segSeries);
+          const segTitleAr = grp === 1 ? "القدوم" : grp === 2 ? "المغادرة" : grp === 3 ? "الاستيراد" : "التصدير";
+          const periodPhraseAr = isDay ? "اليوم" : timeframe === "week" ? "للأسبوع القادم" : "للشهر القادم";
+          const periodPhraseEn = isDay ? "today" : timeframe === "week" ? "next 7 days" : "next 30 days";
+          const chartTitle = isAr
+            ? `توقعات ${segTitleAr} ${periodPhraseAr}`
+            : `${groupShort(grp as TrafficGroup, false)} forecast · ${periodPhraseEn}`;
+          const peakWindows = detectPeakWindows(windowed.map((p) => (p.predictedVehicles > 0 ? p.predictedVehicles : null)));
+          const topPeak = !isDay && peakWindows.length > 0 ? windowed[peakWindows[0].peakIndex] : null;
+          const takeaway = topPeak
+            ? (isAr ? `أعلى ذروة ${peakDateLabel(topPeak.date, isAr)}` : `Highest peak ${peakDateLabel(topPeak.date, isAr)}`)
+            : "";
+          const todayEvents = isDay ? (chartEventsByDate.get(hourlyDate) ?? []) : [];
+
           return (
             <>
+              <div className="rased-chart-head">
+                <h3 className="rased-chart-title">{chartTitle}</h3>
+                {takeaway ? <p className="rased-chart-takeaway">{takeaway}</p> : null}
+              </div>
+
               {/* Daily curve — hidden in Day mode (the hourly breakdown takes over). */}
               {!isDay && (
                 <section className="rased-sec">
@@ -962,7 +994,7 @@ export function OperationalPanel({
                     </div>
                   ) : (
                     <ForecastMiniChart
-                      series={windowSeries(segSeries)}
+                      series={windowed}
                       lang={lang}
                       accent={accent}
                       eventsByDate={chartEventsByDate}
@@ -976,6 +1008,20 @@ export function OperationalPanel({
                 </section>
               )}
 
+              {/* Month: top peak windows as compact summary cards (not chart dots). */}
+              {!isDay && timeframe === "month" && peakWindows.length > 0 && (
+                <section className="rased-sec">
+                  <div className="rased-peak-summary" aria-label={isAr ? "أعلى الذروات" : "Top peaks"}>
+                    {peakWindows.slice(0, 3).map((w, i) => (
+                      <div className="rased-peak-summary-card" key={`${w.peakIndex}-${i}`}>
+                        <span className="rased-peak-summary-when">{peakDateLabel(windowed[w.peakIndex].date, isAr)}</span>
+                        <strong className="rased-peak-summary-val">{numberText(Math.round(w.value), lang)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {/* Hourly breakdown for the target date — predictions only. */}
               {isDay && !forecastLoading && segSeries.length > 0 && Number.isFinite(portCdNum) && hourlyDate && (
                 <section className="rased-sec">
@@ -986,6 +1032,17 @@ export function OperationalPanel({
                     lang={lang}
                     accent={accent}
                   />
+                </section>
+              )}
+
+              {/* Day: events as a small context card beside the hourly chart —
+                  never as dots on the chart. Shown only if today has events. */}
+              {isDay && todayEvents.length > 0 && (
+                <section className="rased-sec">
+                  <div className="rased-day-events-card">
+                    <span className="rased-day-events-title">{isAr ? "أحداث مؤثرة" : "Notable events"}</span>
+                    <span className="rased-day-events-list">{eventSummary(todayEvents, lang)}</span>
+                  </div>
                 </section>
               )}
             </>
