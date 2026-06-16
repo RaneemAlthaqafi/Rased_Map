@@ -6,7 +6,7 @@
 
 import type { PortSeed } from "../data/ports";
 
-export type Timeframe = "day" | "week" | "month" | "year";
+export type Timeframe = "day" | "week" | "month";
 
 /** Optional "date-to-date" override for the top bar filter. */
 export interface DateRange {

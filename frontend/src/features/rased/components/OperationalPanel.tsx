@@ -544,7 +544,6 @@ export function OperationalPanel({
       // still capped by the period, so the response stays bounded). Year pulls
       // ~13 months so a full annual view is possible when the data exists.
       const lookbackDays =
-        timeframe === "year" ? 400 :
         timeframe === "month" ? 38 :
         timeframe === "week" ? 16 : 10;
       const today = new Date();
@@ -663,7 +662,7 @@ export function OperationalPanel({
       // One window length per period so each timeframe shows its own span and
       // they stay consistent. (Day uses the hourly chart, so its daily window is
       // unused.) Series shorter than the window is shown as-is — no padding.
-      const win = timeframe === "year" ? 366 : timeframe === "month" ? 31 : timeframe === "week" ? 7 : 1;
+      const win = timeframe === "month" ? 31 : timeframe === "week" ? 7 : 1;
       if (series.length <= win) return series;
       const todayStr = new Date().toISOString().slice(0, 10);
       let anchor = series.findIndex((s) => s.date === todayStr);
@@ -736,8 +735,7 @@ export function OperationalPanel({
     // distinct (previously Day and Month both showed 30, which didn't match).
     const forwardCount =
       timeframe === "day" ? 1 :
-      timeframe === "week" ? 7 :
-      timeframe === "month" ? 30 : 365;
+      timeframe === "week" ? 7 : 30;
     const todayIdx = days.findIndex((d) => d.isToday);
     if (todayIdx < 0) return days.slice(-forwardCount).reverse();
     const slice = days.slice(todayIdx, todayIdx + forwardCount);
@@ -842,6 +840,14 @@ export function OperationalPanel({
       ),
     },
   ];
+
+  // The general (عام) view is hidden on Week/Month. If it was the active
+  // segment, fall back to the first directional one so tabs + content stay in sync.
+  useEffect(() => {
+    if (timeframe !== "day" && segment === "general") {
+      onSegmentChange("car_out");
+    }
+  }, [timeframe, segment, onSegmentChange]);
 
   return (
     <aside className="rased-panel" dir={isAr ? "rtl" : "ltr"}>
@@ -1132,7 +1138,11 @@ export function OperationalPanel({
 
       {/* BOTTOM SEGMENT TAB BAR (Flightradar-style) */}
       <nav className="rased-panel-tabbar" dir={isAr ? "rtl" : "ltr"} aria-label={isAr ? "عرض" : "View"}>
-        {segments.map((s) => {
+        {/* The "عام" (general) tab is only shown on the Day view; Week/Month show
+            just the four directional segments (قدوم/مغادرة/استيراد/تصدير). */}
+        {segments
+          .filter((s) => s.key !== "general" || timeframe === "day")
+          .map((s) => {
           const isActive = segment === s.key;
           // Tint the active tab with its direction colour so the active
           // segment, the chart's predicted line, and the day-details summary

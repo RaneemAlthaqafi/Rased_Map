@@ -65,7 +65,6 @@ export function NationwideKpiBar({
     { k: "day", ar: "اليوم", en: "Day" },
     { k: "week", ar: "أسبوع", en: "Week" },
     { k: "month", ar: "شهر", en: "Month" },
-    { k: "year", ar: "عام", en: "Year" },
   ];
 
   const congLevels: Array<{ k: CongestionFilter; ar: string; en: string; color: string }> = [
