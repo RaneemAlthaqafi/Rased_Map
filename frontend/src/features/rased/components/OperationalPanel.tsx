@@ -18,7 +18,7 @@ import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
-import { eventDisplayName, eventMetaText } from "../lib/eventLabels";
+import { eventDisplayName } from "../lib/eventLabels";
 import { ShiftCard } from "./ShiftCard";
 import { LaneAllocationList } from "./LaneAllocationList";
 import {
@@ -252,34 +252,6 @@ function IconClock() {
   );
 }
 
-function IconHourglass() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden>
-      <path d="M6 3h12M6 21h12" />
-      <path d="M7 3c0 4 5 5 5 9s-5 5-5 9M17 3c0 4-5 5-5 9s5 5 5 9" />
-    </svg>
-  );
-}
-
-function IconTimer() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden>
-      <path d="M10 2.5h4" />
-      <circle cx="12" cy="13" r="7.5" />
-      <path d="M12 9.5V13l2.5 1.5" />
-    </svg>
-  );
-}
-
-function IconTrendUp() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden>
-      <path d="M3 16.5 9 10l4 4 8-8" />
-      <path d="M16 6h5v5" />
-    </svg>
-  );
-}
-
 function IconArrowDownRight() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden>
@@ -425,7 +397,6 @@ function UpcomingPeakAlerts({
             const sev = peakSeverity(peak, isToday);
             const event = pickPeakEvent(events);
             const eventName = event ? eventDisplayName(event, lang) : "";
-            const eventMeta = event ? eventMetaText(event, lang) : "";
             const soonText =
               peak.minutesUntil <= 0
                 ? (isAr ? "الآن" : "Now")
@@ -450,43 +421,26 @@ function UpcomingPeakAlerts({
                   </span>
                 </header>
 
-                <div className="rased-peak-alert-chips">
-                  {isToday ? (
-                    <span className="rased-peak-chip">
-                      <IconHourglass />
-                      {soonText}
-                    </span>
-                  ) : null}
-                  <span className="rased-peak-chip">
-                    <IconTimer />
-                    {durationLabel}
-                  </span>
-                  <span className="rased-peak-chip is-trend">
-                    <IconTrendUp />
-                    {isAr ? "ارتفاع" : "Rise"}
+                <div className="rased-peak-alert-main">
+                  <span className="rased-peak-alert-count">{numberText(Math.round(peak.value), lang)}</span>
+                  <span className={`rased-peak-alert-group is-g${peak.group}`}>
+                    <GroupIcon kind={groupDetailKind(peak.group)} />
+                    {groupShort(peak.group, isAr)}
                   </span>
                 </div>
 
-                <footer className={`rased-peak-alert-group is-g${peak.group}`}>
-                  <GroupIcon kind={groupDetailKind(peak.group)} />
-                  <span>{groupShort(peak.group, isAr)}</span>
-                  <strong className="rased-peak-alert-count">{numberText(Math.round(peak.value), lang)}</strong>
-                </footer>
-
-                {event ? (
-                  <div className="rased-peak-alert-event">
-                    <span>{isAr ? "حدث مؤثر" : "Event factor"}</span>
-                    <strong>{eventName}</strong>
-                    {eventMeta ? <small>{eventMeta}</small> : null}
-                  </div>
-                ) : null}
+                <div className="rased-peak-alert-when">
+                  {isToday ? <span>{soonText}</span> : null}
+                  <span>{durationLabel}</span>
+                  {event ? <span className="rased-peak-alert-evt">{eventName}</span> : null}
+                </div>
 
                 <button
                   type="button"
                   className="rased-peak-alert-action"
                   onClick={() => onInspectPeak?.(date, peak.group)}
                 >
-                  <span>{isAr ? "فتح تفاصيل اليوم" : "Open day details"}</span>
+                  <span>{isAr ? "التفاصيل" : "Details"}</span>
                   <IconArrowDownRight />
                 </button>
               </article>
