@@ -355,8 +355,10 @@ function MergedChart({
             </text>
           )}
 
-          {/* Today vertical marker */}
-          {showTodayMarker && todayIdx >= 0 && (
+          {/* Today marker — only when today is NOT the first point (future-only
+              charts start at today, so the "اليوم" axis label is the anchor and a
+              vertical line at the edge would just be chart junk). */}
+          {showTodayMarker && todayIdx > 0 && (
             <line
               x1={xAt(todayIdx)} x2={xAt(todayIdx)}
               y1={padY - 2} y2={H - padY}
@@ -416,13 +418,16 @@ function MergedChart({
         )}
       </div>
 
-      {/* X-axis labels */}
-      <div className={`rased-mini-chart-axis ${showTodayMarker ? "" : "is-two-point"}`} dir="ltr">
-        <span>{axisDateLabel(series[0].date, isAr)}</span>
-        {showTodayMarker && (
-          <span>{axisDateLabel(todayIdx >= 0 ? series[todayIdx].date : new Date().toISOString().slice(0, 10), isAr, true)}</span>
+      {/* X-axis labels — future-only series, so the FIRST tick is today (labelled
+          "اليوم"); then a midpoint and the end. No duplicate today label. */}
+      <div className="rased-mini-chart-axis" dir="ltr">
+        <span>{axisDateLabel(series[0].date, isAr, series[0].isToday || todayIdx === 0)}</span>
+        {series.length > 2 && (
+          <span>{axisDateLabel(series[Math.floor((series.length - 1) / 2)].date, isAr)}</span>
         )}
-        <span>{axisDateLabel(series[series.length - 1].date, isAr)}</span>
+        {series.length > 1 && (
+          <span>{axisDateLabel(series[series.length - 1].date, isAr)}</span>
+        )}
       </div>
     </div>
   );
