@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Script from "next/script";
 import { Providers } from "./Providers";
+import { thmanyahSans, thmanyahSerifDisplay } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ar" suppressHydrationWarning>
+    <html lang="ar" suppressHydrationWarning className={`${thmanyahSans.variable} ${thmanyahSerifDisplay.variable}`}>
       <head>
         {/* Aggressive cache busting via meta — protects users behind corporate
             proxies that strip HTTP cache headers but still honour pragmas. */}

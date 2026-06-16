@@ -50,19 +50,9 @@
   font-display: swap;
 }
 
-/* Thmanyah Sans — Arabic-first primary UI font (self-hosted woff2). */
-@font-face { font-family: "Thmanyah Sans"; src: url("/fonts/thmanyahsans-Light.woff2?v=20260617") format("woff2"); font-weight: 300; font-style: normal; font-display: swap; }
-@font-face { font-family: "Thmanyah Sans"; src: url("/fonts/thmanyahsans-Regular.woff2?v=20260617") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "Thmanyah Sans"; src: url("/fonts/thmanyahsans-Medium.woff2?v=20260617") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
-@font-face { font-family: "Thmanyah Sans"; src: url("/fonts/thmanyahsans-Bold.woff2?v=20260617") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
-@font-face { font-family: "Thmanyah Sans"; src: url("/fonts/thmanyahsans-Bold.woff2?v=20260617") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: "Thmanyah Sans"; src: url("/fonts/thmanyahsans-Black.woff2?v=20260617") format("woff2"); font-weight: 800; font-style: normal; font-display: swap; }
-@font-face { font-family: "Thmanyah Sans"; src: url("/fonts/thmanyahsans-Black.woff2?v=20260617") format("woff2"); font-weight: 900; font-style: normal; font-display: swap; }
-
-/* Thmanyah Serif Display — large headings only. */
-@font-face { font-family: "Thmanyah Serif Display"; src: url("/fonts/thmanyahserifdisplay-Medium.woff2?v=20260617") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
-@font-face { font-family: "Thmanyah Serif Display"; src: url("/fonts/thmanyahserifdisplay-Bold.woff2?v=20260617") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: "Thmanyah Serif Display"; src: url("/fonts/thmanyahserifdisplay-Black.woff2?v=20260617") format("woff2"); font-weight: 900; font-style: normal; font-display: swap; }
+/* Thmanyah is loaded via next/font/local (see src/app/fonts.ts) which emits
+   basePath-correct URLs and exposes these CSS variables:
+   --font-thmanyah-sans and --font-thmanyah-serif. */
 
 @tailwind base;
 @tailwind components;
@@ -72,9 +62,10 @@
   /* Primary UI font: Thmanyah Sans (Arabic-first), with Somar then system as
      fallbacks so any unmapped glyph still renders and there's no hard FOIT. */
   --font-plex: "Segoe UI", system-ui, sans-serif;
-  --font-somar: "Thmanyah Sans", "Somar", "Somar Sans", var(--font-plex);
+  /* Thmanyah Sans (next/font) is primary; Somar then system are fallbacks. */
+  --font-somar: var(--font-thmanyah-sans), "Somar", "Somar Sans", var(--font-plex);
   /* Large-heading display face (serif). Use sparingly. */
-  --font-display: "Thmanyah Serif Display", var(--font-somar);
+  --font-display: var(--font-thmanyah-serif), var(--font-somar);
 }
 
 html, body {
