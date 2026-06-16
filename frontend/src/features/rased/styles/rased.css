@@ -1705,8 +1705,13 @@
   padding: 8px 10px;
 }
 .rased-merged-header {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 4px; flex-wrap: wrap; gap: 4px;
+  display: flex; align-items: flex-start; justify-content: space-between;
+  margin-bottom: 6px; flex-wrap: wrap; gap: 6px;
+}
+/* Always-on readout: the selected/today point's values, replacing the legend. */
+.rased-merged-readout { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rased-merged-readout-when {
+  font-size: 10px; font-weight: 800; color: #9bb5cc; letter-spacing: 0.2px;
 }
 .rased-merged-legend {
   display: flex; gap: 10px; font-size: 10.5px; color: #d0dae8; flex-wrap: wrap;

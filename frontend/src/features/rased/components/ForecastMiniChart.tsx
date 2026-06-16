@@ -208,78 +208,84 @@ function MergedChart({
     : "";
   const hoverPct = hoverIdx != null ? (hoverIdx / Math.max(1, series.length - 1)) * 100 : 0;
 
+  // Always-on readout: defaults to TODAY (the first future point) and follows the
+  // hovered/selected point. Actual + difference appear only when the point really
+  // has an actual reading (i.e. today) — never fabricated for future days.
+  const selIdx = hoverIdx != null ? hoverIdx : (todayIdx >= 0 ? todayIdx : 0);
+  const selPoint = series[selIdx];
+  const selPredRaw = selPoint ? pickPredicted(selPoint) : null;
+  const selPred = selPredRaw != null && selPredRaw > 0 ? selPredRaw : null;
+  const selAct = selPoint ? pickActual(selPoint) : null;
+  const selPrev = (selPoint && selPoint.prevYearActual != null && selPoint.prevYearActual > 0)
+    ? selPoint.prevYearActual : null;
+  const selDiff = (selAct != null && selPred != null) ? Math.round(selAct - selPred) : null;
+  const selIsToday = selPoint ? (selPoint.isToday || selPoint.date === todayKey) : false;
+  const selDow = selPoint ? new Date(selPoint.date + "T00:00:00Z").getUTCDay() : 0;
+  const selDay = selPoint ? (isAr ? AR_WEEKDAY[selDow] : EN_WEEKDAY[selDow]) : "";
+  const selDate = selPoint
+    ? new Date(selPoint.date + "T00:00:00Z").toLocaleDateString(
+        isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US",
+        { month: "short", day: "numeric" }
+      )
+    : "";
+
   return (
     <div className="rased-merged-chart">
-      {/* Header row: legend + hover values */}
+      {/* Header: always-on readout (direct values replace the static legend) +
+          minimal controls (events hint, last-year toggle). */}
       <div className="rased-merged-header">
-        <div className="rased-merged-legend">
-          <span>
-            <span className="rased-merged-legend-line" style={{ background: "#4FBBBD" }} />
-            {isAr ? "الفعلي" : "Actual"}
+        <div className="rased-merged-readout">
+          <span className="rased-merged-readout-when">
+            {selIsToday ? (isAr ? "اليوم" : "Today") : `${selDay}`} · {selDate}
           </span>
-          <span>
-            <span className="rased-merged-legend-dash" style={{ borderColor: accent }} />
-            {isAr ? "متوقّع" : "Expected"}
-          </span>
-          {showTodayMarker && todayIdx >= 0 && (
-            <span>
-              <span className="rased-dot" style={{ background: "#FABB33", boxShadow: "0 0 4px rgba(250,187,51,0.7)" }} />
-              {isAr ? "اليوم" : "Today"}
+          <div className="rased-merged-hover-vals">
+            <span className="rased-merged-hv" style={{ color: accent }}>
+              <i className="rased-merged-hv-mark is-dash" style={{ borderColor: accent }} />
+              <em>{isAr ? "المتوقع" : "Expected"}</em>
+              <b>{selPred != null ? formatNum(selPred, lang) : "—"}</b>
             </span>
-          )}
+            {selAct != null && (
+              <span className="rased-merged-hv" style={{ color: "#4FBBBD" }}>
+                <i className="rased-merged-hv-mark" style={{ background: "#4FBBBD" }} />
+                <em>{isAr ? "الفعلي اليوم" : "Actual today"}</em>
+                <b>{formatNum(selAct, lang)}</b>
+              </span>
+            )}
+            {selDiff != null && (
+              <span className="rased-merged-hv" style={{ color: "#cdd6e6" }}>
+                <em>{isAr ? "الفرق" : "Diff"}</em>
+                <b>{`${selDiff >= 0 ? "+" : ""}${formatNum(selDiff, lang)}`}</b>
+              </span>
+            )}
+            {showPrev && selPrev != null && (
+              <span className="rased-merged-hv" style={{ color: "#9bb5cc" }}>
+                <i className="rased-merged-hv-mark" style={{ background: "#9bb5cc" }} />
+                <em>{isAr ? "العام الماضي" : "Last year"}</em>
+                <b>{formatNum(selPrev, lang)}</b>
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="rased-merged-legend">
           {hasEvents && (
             <span>
               <span className="rased-chart-event-dot-inline" />
               {isAr ? "أحداث" : "Events"}
             </span>
           )}
-          <button
-            type="button"
-            className={`rased-merged-legend-toggle ${showPrev ? "is-on" : ""} ${hasPrevYear ? "" : "is-empty"}`}
-            onClick={() => setShowPrev((v) => !v)}
-            aria-pressed={showPrev ? "true" : "false"}
-            title={
-              hasPrevYear
-                ? (isAr ? "عرض/إخفاء بيانات العام الماضي" : "Toggle last-year line")
-                : (isAr
-                    ? "لا توجد قراءات للعام السابق في الملف الحالي"
-                    : "No previous-year actuals are present in the uploaded file")
-            }
-          >
-            <span className="rased-merged-legend-line" style={{ background: "#9bb5cc" }} />
-            {isAr ? "العام الماضي" : "Last year"}
-            {!hasPrevYear && (
-              <span className="rased-merged-legend-toggle-hint">
-                {isAr ? "(لا بيانات)" : "(no data)"}
-              </span>
-            )}
-          </button>
+          {hasPrevYear && (
+            <button
+              type="button"
+              className={`rased-merged-legend-toggle ${showPrev ? "is-on" : ""}`}
+              onClick={() => setShowPrev((v) => !v)}
+              aria-pressed={showPrev ? "true" : "false"}
+              title={isAr ? "عرض/إخفاء بيانات العام الماضي" : "Toggle last-year line"}
+            >
+              <span className="rased-merged-legend-line" style={{ background: "#9bb5cc" }} />
+              {isAr ? "العام الماضي" : "Last year"}
+            </button>
+          )}
         </div>
-        {hovered ? (
-          <div className="rased-merged-hover-vals">
-            {hovAct != null && (
-              <span className="rased-merged-hv" style={{ color: "#4FBBBD" }}>
-                <i className="rased-merged-hv-mark" style={{ background: "#4FBBBD" }} />
-                <em>{isAr ? "فعلي" : "Actual"}</em>
-                <b>{formatNum(hovAct, lang)}</b>
-              </span>
-            )}
-            {hovPred != null && (
-              <span className="rased-merged-hv" style={{ color: accent }}>
-                <i className="rased-merged-hv-mark is-dash" style={{ borderColor: accent }} />
-                <em>{isAr ? "متوقّع" : "Expected"}</em>
-                <b>{formatNum(hovPred, lang)}</b>
-              </span>
-            )}
-            {showPrev && hovPrev != null && (
-              <span className="rased-merged-hv" style={{ color: "#9bb5cc" }}>
-                <i className="rased-merged-hv-mark" style={{ background: "#9bb5cc" }} />
-                <em>{isAr ? "العام الماضي" : "Last year"}</em>
-                <b>{formatNum(hovPrev, lang)}</b>
-              </span>
-            )}
-          </div>
-        ) : null}
       </div>
 
       {/* Chart SVG */}
