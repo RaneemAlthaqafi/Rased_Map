@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "feature/**"
+      - "!feature/raased-v0.2"   # isolated: built by build-v02.yml as :stagingv0.2 only
       - "fix/**"
       - "release/**"
   workflow_dispatch:

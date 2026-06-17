@@ -250,6 +250,40 @@ services:
         max-size: "10m"
         max-file: "5"
 
+  # ── raased v0.2 (isolated) ──────────────────────────────────────────────────
+  # Independent test deployment of the v0.2 redesign. Separate image tag,
+  # container and host port; served at ROOT (no basePath). Talks to the existing
+  # staging backend, and is NOT wired into the edge — so the live staging stays
+  # untouched. Test at http://<host>:18090/rased
+  staging-v02-frontend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-frontend:${RASED_V02_FRONTEND_TAG:-stagingv0.2}
+    container_name: rased-staging-v02-frontend
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      RASED_BACKEND_URL: http://staging-backend:8000
+    expose:
+      - "3000"
+    ports:
+      - "${RASED_V02_FRONTEND_PORT:-18090}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/build-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - staging-internal
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
   edge:
     image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-edge:${RASED_EDGE_IMAGE_TAG:-latest}
     container_name: rased-edge
