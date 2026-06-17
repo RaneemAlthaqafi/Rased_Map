@@ -5808,3 +5808,76 @@
     right: calc(var(--rased-v02-panel-w) + 28px) !important;
   }
 }
+
+/* v0.2 rail ownership: selecting a port opens the right rail only. Day details,
+   resources, and assistant occupy the left rail only when explicitly opened. */
+.rased-redesign-v02 {
+  --rased-v02-rail-w: clamp(410px, 28vw, 520px);
+  --rased-v02-panel-w: var(--rased-v02-rail-w);
+  --rased-v02-detail-w: var(--rased-v02-rail-w);
+}
+
+.rased-redesign-v02 .rased-kpi-bar-filters,
+.rased-redesign-v02 .rased-kpi-bar:has(.rased-flow-movement-filter) .rased-kpi-bar-filters {
+  grid-template-columns: max-content max-content max-content;
+  justify-content: end;
+  align-items: end;
+  gap: 14px;
+}
+
+.rased-redesign-v02 .rased-flow-movement-filter {
+  grid-template-columns: max-content max-content;
+}
+
+.rased-redesign-v02 .rased-main.has-selected-port .rased-map-wrap {
+  left: 14px !important;
+  right: calc(var(--rased-v02-rail-w) + 28px) !important;
+}
+
+.rased-redesign-v02 .rased-main.has-selected-port:has(.rased-day-panel) .rased-map-wrap {
+  left: calc(var(--rased-v02-rail-w) + 28px) !important;
+  right: calc(var(--rased-v02-rail-w) + 28px) !important;
+}
+
+.rased-redesign-v02 .rased-panel-slot {
+  width: var(--rased-v02-rail-w) !important;
+  right: 14px !important;
+  left: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+}
+
+.rased-redesign-v02 .rased-day-panel,
+.rased-redesign-v02 .rased-resource-details-panel,
+.rased-redesign-v02 .rased-qmo-assistant-panel {
+  width: var(--rased-v02-rail-w) !important;
+  left: 14px !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+}
+
+@media (max-width: 1500px) {
+  .rased-redesign-v02 {
+    --rased-v02-rail-w: clamp(360px, 32vw, 460px);
+  }
+}
+
+@media (max-width: 1260px) {
+  .rased-redesign-v02 .rased-main.has-selected-port .rased-map-wrap,
+  .rased-redesign-v02 .rased-main.has-selected-port:has(.rased-day-panel) .rased-map-wrap {
+    left: 10px !important;
+    right: 10px !important;
+  }
+
+  .rased-redesign-v02 .rased-panel-slot {
+    right: 10px !important;
+  }
+
+  .rased-redesign-v02 .rased-day-panel,
+  .rased-redesign-v02 .rased-resource-details-panel,
+  .rased-redesign-v02 .rased-qmo-assistant-panel {
+    left: 10px !important;
+    width: min(430px, calc(100vw - 20px)) !important;
+  }
+}

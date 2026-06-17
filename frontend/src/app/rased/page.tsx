@@ -189,6 +189,11 @@ function RasedPageContent() {
     setTimeframe(next);
     if (next === "day" && selectedPortCd) {
       openActiveDayDetail(selectedDate || todayKey());
+    } else {
+      setDayDetailDate(null);
+      setDayDetailGroup(null);
+      setResourceDetailOpen(false);
+      setQmoAssistantOpen(false);
     }
   }, [openActiveDayDetail, selectedDate, selectedPortCd]);
 
@@ -198,9 +203,8 @@ function RasedPageContent() {
       const today = todayKey();
       setSelectedDate(today);
       setPanelSegment(passengerSegment(passengerDirection));
-      setDayDetailDate(today);
-      setDayDetailKind("passenger");
-      setDayDetailGroup(passengerDirection);
+      setDayDetailDate(null);
+      setDayDetailGroup(null);
       setResourceDetailOpen(false);
       setQmoAssistantOpen(false);
     } else {
@@ -330,6 +334,8 @@ function RasedPageContent() {
               onCargoDirectionChange={handleCargoDirectionChange}
               dateRange={dateRange}
               onDayClick={(d, k, g) => {
+                setTimeframe("day");
+                setSelectedDate(d);
                 setResourceDetailOpen(false);
                 setQmoAssistantOpen(false);
                 setDayDetailDate(d);
