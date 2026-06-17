@@ -395,7 +395,7 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: auto 1px minmax(0, 1fr);
+  grid-template-columns: auto 1px minmax(0, 1fr) 1px auto;
   align-items: center;
   width: 100%;
   min-height: 82px;
@@ -425,6 +425,16 @@
   min-height: 42px;
   align-self: stretch;
   background: linear-gradient(to bottom, transparent, rgba(109, 255, 207, 0.45), transparent);
+}
+
+/* Rased brand mark beside the ZATCA authority logo. */
+.rased-login__rasedLogo {
+  width: auto;
+  height: clamp(52px, 5.6vw, 68px);
+  max-width: clamp(150px, 18vw, 230px);
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.24));
 }
 
 .rased-login__brandText {
@@ -807,6 +817,11 @@
   .rased-login__brandLogo {
     height: clamp(48px, 13vw, 58px);
     max-width: 42px;
+  }
+
+  .rased-login__rasedLogo {
+    height: clamp(40px, 11vw, 50px);
+    max-width: 130px;
   }
 
   .rased-login__brandText {

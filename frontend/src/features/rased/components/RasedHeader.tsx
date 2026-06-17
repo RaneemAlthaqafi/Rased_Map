@@ -10,6 +10,10 @@ import { useI18n } from "@/lib/i18n/context";
 const RASED_BASE_PATH = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
 const ZATCA_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/zatca-logo.png`;
 const ZATCA_LOGO_DARK  = `${RASED_BASE_PATH}/logos/zatca-logo-dark.png`;
+// Rased brand mark — replaces the old title text. Dark variant (light teal) for
+// the dark theme, original (darker) for the light theme.
+const RASED_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/rased-logo.png`;
+const RASED_LOGO_DARK  = `${RASED_BASE_PATH}/logos/rased-logo-dark.png`;
 
 export function RasedHeader() {
   const { lang, setLang } = useI18n();
@@ -43,18 +47,22 @@ export function RasedHeader() {
               />
             </div>
           )}
-          <div className="rased-header-titles">
-            <h1 className="rased-header-title">
-              {lang === "ar"
-                ? "راصد · معلومات حركة المنافذ"
-                : "Rased · Border Port Traffic Intelligence"}
-            </h1>
-            <span className="rased-header-subtitle">
-              {lang === "ar"
-                ? "متابعة تشغيلية للحركة والركاب والتنبؤ بالازدحام"
-                : "Operational traffic · passenger · congestion forecasting"}
-            </span>
-          </div>
+          <span className="rased-header-brand-sep" aria-hidden />
+          <h1 className="rased-header-rasedlogo-wrap">
+            <img
+              src={RASED_LOGO_DARK}
+              alt={lang === "ar" ? "راصد · معلومات حركة المنافذ" : "Rased · Border Port Traffic Intelligence"}
+              className="rased-header-rasedlogo rased-header-rasedlogo-dark"
+              draggable={false}
+            />
+            <img
+              src={RASED_LOGO_LIGHT}
+              alt=""
+              aria-hidden
+              className="rased-header-rasedlogo rased-header-rasedlogo-light"
+              draggable={false}
+            />
+          </h1>
         </div>
 
         <nav className="rased-header-nav">
