@@ -26,6 +26,14 @@ function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function passengerSegment(direction: 1 | 2): PanelSegment {
+  return direction === 2 ? "car_out" : "car_in";
+}
+
+function cargoSegment(direction: 3 | 4): PanelSegment {
+  return direction === 4 ? "truck_out" : "truck_in";
+}
+
 type RasedUiDensity = "standard" | "wide" | "executive";
 
 function getRasedUiDensity(): RasedUiDensity {
@@ -76,6 +84,7 @@ function RasedPageContent() {
   const [resetToken, setResetToken] = useState(0);
   const [shellTheme, setShellTheme] = useState<"dark" | "light">("dark");
   const [uiDensity, setUiDensity] = useState<RasedUiDensity>("standard");
+  const [didAutoSelectPort, setDidAutoSelectPort] = useState(false);
 
   // Day-details side panel — opens on chart click in General tab. The `kind`
   // remembers which chart was clicked so the panel only shows that family
@@ -92,6 +101,21 @@ function RasedPageContent() {
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (didAutoSelectPort || selectedPortCd || ports.length === 0) return;
+    const initialPortCd = ports.find((port) => port.portCd === "35")?.portCd ?? ports[0]?.portCd;
+    if (!initialPortCd) return;
+
+    const today = todayKey();
+    setDidAutoSelectPort(true);
+    setSelectedPortCd(initialPortCd);
+    setSelectedDate(today);
+    setPanelSegment(passengerSegment(passengerDirection));
+    setDayDetailDate(today);
+    setDayDetailKind("passenger");
+    setDayDetailGroup(passengerDirection);
+  }, [didAutoSelectPort, passengerDirection, ports, selectedPortCd]);
 
   useEffect(() => {
     const updateDensity = () => {
@@ -164,14 +188,21 @@ function RasedPageContent() {
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
     if (cd) {
-      setSelectedDate(todayKey());
-      setPanelSegment("general");
+      const today = todayKey();
+      setSelectedDate(today);
+      setPanelSegment(passengerSegment(passengerDirection));
+      setDayDetailDate(today);
+      setDayDetailKind("passenger");
+      setDayDetailGroup(passengerDirection);
+      setResourceDetailOpen(false);
+      setQmoAssistantOpen(false);
     } else {
       setDayDetailDate(null);
+      setDayDetailGroup(null);
       setResourceDetailOpen(false);
       setQmoAssistantOpen(false);
     }
-  }, []);
+  }, [passengerDirection]);
 
   const handlePrepareResourceStatusTour = useCallback(() => {
     const samplePort =
@@ -194,6 +225,7 @@ function RasedPageContent() {
 
   const handlePassengerDirectionChange = useCallback((direction: 1 | 2) => {
     setPassengerDirection(direction);
+    setPanelSegment(passengerSegment(direction));
     if (dayDetailDate) {
       setResourceDetailOpen(false);
       setQmoAssistantOpen(false);
@@ -204,6 +236,7 @@ function RasedPageContent() {
 
   const handleCargoDirectionChange = useCallback((direction: 3 | 4) => {
     setCargoDirection(direction);
+    setPanelSegment(cargoSegment(direction));
     if (dayDetailDate) {
       setResourceDetailOpen(false);
       setQmoAssistantOpen(false);
@@ -212,12 +245,16 @@ function RasedPageContent() {
     }
   }, [dayDetailDate]);
 
-  // Close day panel when port deselected, segment changes, or port changes.
+  // Close auxiliary panels only when the selected port is cleared. Segment
+  // changes are controlled by the top flow filters and should keep the left
+  // detail rail visible.
   useEffect(() => {
+    if (selectedPortCd) return;
     setDayDetailDate(null);
+    setDayDetailGroup(null);
     setResourceDetailOpen(false);
     setQmoAssistantOpen(false);
-  }, [selectedPortCd, panelSegment]);
+  }, [selectedPortCd]);
 
   const lastUpdatedAt = useMemo(
     () => (snapshots[0]?.lastUpdatedAt ?? null),
