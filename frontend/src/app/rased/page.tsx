@@ -226,7 +226,7 @@ function RasedPageContent() {
 
   if (!mounted) {
     return (
-      <div className={`rased-shell rased-shell-${shellTheme} rased-density-${uiDensity}`}>
+      <div className={`rased-shell rased-redesign-v02 rased-shell-${shellTheme} rased-density-${uiDensity}`}>
         <RasedHeader />
         <main className="rased-main">
           <div className="rased-hydration-loading" aria-hidden="true">
@@ -238,7 +238,7 @@ function RasedPageContent() {
   }
 
   return (
-    <div className={`rased-shell rased-shell-${shellTheme} rased-density-${uiDensity}`}>
+    <div className={`rased-shell rased-redesign-v02 rased-shell-${shellTheme} rased-density-${uiDensity}`}>
       <RasedHeader />
       <NationwideKpiBar
         snapshots={snapshots}
@@ -251,7 +251,7 @@ function RasedPageContent() {
         selectedPortCd={selectedPortCd}
       />
 
-      <main className="rased-main">
+      <main className={`rased-main ${selectedPort ? "has-selected-port" : ""}`}>
         <RasedMap
           ports={ports}
           snapshots={snapshots}

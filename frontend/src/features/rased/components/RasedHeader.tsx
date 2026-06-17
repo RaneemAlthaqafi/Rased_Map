@@ -4,21 +4,16 @@ import { useState } from "react";
 import { clearRasedAuth, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 
-// Two ZATCA marks: a light-background one for the dashboard's light theme,
-// and the dark-background variant for the dark theme. Both are rendered into
-// the DOM and CSS hides the wrong one based on the shell theme class.
 const RASED_BASE_PATH = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
 const ZATCA_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/zatca-logo.png`;
-const ZATCA_LOGO_DARK  = `${RASED_BASE_PATH}/logos/zatca-logo-dark.png`;
-// Rased brand mark — replaces the old title text. Dark variant (light teal) for
-// the dark theme, original (darker) for the light theme.
+const ZATCA_LOGO_DARK = `${RASED_BASE_PATH}/logos/zatca-logo-dark.png`;
 const RASED_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/rased-logo.png`;
-const RASED_LOGO_DARK  = `${RASED_BASE_PATH}/logos/rased-logo-dark.png`;
+const RASED_LOGO_DARK = `${RASED_BASE_PATH}/logos/rased-logo-dark.png`;
 
 export function RasedHeader() {
   const { lang, setLang } = useI18n();
   const [zatcaErr, setZatcaErr] = useState(false);
-  const logoutLabel = lang === "ar" ? "\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c" : "Sign out";
+  const logoutLabel = lang === "ar" ? "تسجيل الخروج" : "Sign out";
 
   const handleLogout = () => {
     clearRasedAuth();
@@ -51,7 +46,7 @@ export function RasedHeader() {
           <h1 className="rased-header-rasedlogo-wrap">
             <img
               src={RASED_LOGO_DARK}
-              alt={lang === "ar" ? "راصد · معلومات حركة المنافذ" : "Rased · Border Port Traffic Intelligence"}
+              alt={lang === "ar" ? "راصد" : "Rased"}
               className="rased-header-rasedlogo rased-header-rasedlogo-dark"
               draggable={false}
             />
