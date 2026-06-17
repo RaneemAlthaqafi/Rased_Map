@@ -84,7 +84,6 @@ function RasedPageContent() {
   const [resetToken, setResetToken] = useState(0);
   const [shellTheme, setShellTheme] = useState<"dark" | "light">("dark");
   const [uiDensity, setUiDensity] = useState<RasedUiDensity>("standard");
-  const [didAutoSelectPort, setDidAutoSelectPort] = useState(false);
 
   // Day-details side panel — opens on chart click in General tab. The `kind`
   // remembers which chart was clicked so the panel only shows that family
@@ -101,21 +100,6 @@ function RasedPageContent() {
   useEffect(() => {
     setMounted(true);
   }, []);
-
-  useEffect(() => {
-    if (didAutoSelectPort || selectedPortCd || ports.length === 0) return;
-    const initialPortCd = ports.find((port) => port.portCd === "35")?.portCd ?? ports[0]?.portCd;
-    if (!initialPortCd) return;
-
-    const today = todayKey();
-    setDidAutoSelectPort(true);
-    setSelectedPortCd(initialPortCd);
-    setSelectedDate(today);
-    setPanelSegment(passengerSegment(passengerDirection));
-    setDayDetailDate(today);
-    setDayDetailKind("passenger");
-    setDayDetailGroup(passengerDirection);
-  }, [didAutoSelectPort, passengerDirection, ports, selectedPortCd]);
 
   useEffect(() => {
     const updateDensity = () => {

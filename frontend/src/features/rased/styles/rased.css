@@ -5752,3 +5752,59 @@
 .rased-redesign-v02.rased-shell-light .rased-rollup-lbl {
   color: #496273;
 }
+
+/* v0.2 follow-up: national overview starts clean, selected-port rails stay on
+   physical sides, and dark date controls remain readable. */
+.rased-redesign-v02 .rased-header-logo-zatca-symbol {
+  height: min(calc(var(--rased-header-logo-height) * 1.22), calc(var(--rased-header-logo-wrap-height) - 8px));
+  max-width: 104px;
+}
+
+.rased-density-wide .rased-header-logo-zatca-symbol,
+.rased-density-executive .rased-header-logo-zatca-symbol {
+  max-width: 118px;
+}
+
+.rased-redesign-v02.rased-shell-dark .rased-date-input {
+  color: #f4f7fd;
+  color-scheme: dark;
+}
+
+.rased-redesign-v02.rased-shell-dark .rased-daterange-field-lbl {
+  color: #d8edf0;
+}
+
+.rased-redesign-v02.rased-shell-dark .rased-date-input::-webkit-calendar-picker-indicator {
+  filter: invert(1) brightness(1.9) contrast(1.15);
+  opacity: 0.98;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-date-input {
+  color-scheme: light;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-date-input::-webkit-calendar-picker-indicator {
+  filter: none;
+  opacity: 0.78;
+}
+
+.rased-redesign-v02 .rased-main.has-selected-port:has(.rased-day-panel) .rased-day-panel {
+  left: 14px !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+}
+
+.rased-redesign-v02 .rased-main.has-selected-port:has(.rased-day-panel) .rased-panel-slot {
+  right: 14px !important;
+  left: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+}
+
+@media (min-width: 1261px) {
+  .rased-redesign-v02 .rased-main.has-selected-port:has(.rased-day-panel) .rased-map-wrap {
+    left: calc(var(--rased-v02-detail-w) + 28px) !important;
+    right: calc(var(--rased-v02-panel-w) + 28px) !important;
+  }
+}
