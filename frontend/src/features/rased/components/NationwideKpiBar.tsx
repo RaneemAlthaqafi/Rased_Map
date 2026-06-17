@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n/context";
 import type {
   CongestionFilter,
   DateRange,
+  PanelSegment,
   PortTrafficSnapshot,
   Timeframe,
 } from "../types";
@@ -20,6 +21,9 @@ interface Props {
   dateRange: DateRange | null;
   onDateRange: (r: DateRange | null) => void;
   selectedPortCd?: string | null;
+  /** Shared movement segment (drives the نوع التدفق → نوع الحركة filter). */
+  segment?: PanelSegment;
+  onSegmentChange?: (s: PanelSegment) => void;
 }
 
 function todayKey(): string {
@@ -35,9 +39,26 @@ export function NationwideKpiBar({
   dateRange,
   onDateRange,
   selectedPortCd,
+  segment,
+  onSegmentChange,
 }: Props) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
+
+  // نوع التدفق (passengers/trucks) → نوع الحركة, mapped onto the shared segment:
+  //  passengers → قدوم(car_in) / مغادرة(car_out); trucks → استيراد(truck_in) / تصدير(truck_out).
+  const flow: "passengers" | "trucks" =
+    segment === "truck_in" || segment === "truck_out" ? "trucks" : "passengers";
+  const movementOptions: Array<{ seg: PanelSegment; ar: string; en: string }> =
+    flow === "trucks"
+      ? [
+          { seg: "truck_in", ar: "استيراد", en: "Import" },
+          { seg: "truck_out", ar: "تصدير", en: "Export" },
+        ]
+      : [
+          { seg: "car_in", ar: "قدوم", en: "Arrival" },
+          { seg: "car_out", ar: "مغادرة", en: "Departure" },
+        ];
 
   // When a port is selected, narrow the KPI math to that port only — so the
   // numbers in the top bar match what the user is actually looking at on the
@@ -212,6 +233,46 @@ export function NationwideKpiBar({
               ))}
             </div>
           </div>
+        )}
+
+        {onSegmentChange && (
+          <>
+            <div className="rased-kpi-bar-filter">
+              <span className="rased-kpi-bar-filter-lbl">{isAr ? "نوع التدفق" : "Flow type"}</span>
+              <div className="rased-segment">
+                <button
+                  type="button"
+                  className={`rased-segment-btn ${flow === "passengers" ? "is-active" : ""}`}
+                  onClick={() => onSegmentChange("car_in")}
+                >
+                  {isAr ? "مسافرين" : "Passengers"}
+                </button>
+                <button
+                  type="button"
+                  className={`rased-segment-btn ${flow === "trucks" ? "is-active" : ""}`}
+                  onClick={() => onSegmentChange("truck_in")}
+                >
+                  {isAr ? "شاحنات" : "Trucks"}
+                </button>
+              </div>
+            </div>
+
+            <div className="rased-kpi-bar-filter">
+              <span className="rased-kpi-bar-filter-lbl">{isAr ? "نوع الحركة" : "Movement"}</span>
+              <div className="rased-segment">
+                {movementOptions.map((m) => (
+                  <button
+                    key={m.seg}
+                    type="button"
+                    className={`rased-segment-btn ${segment === m.seg ? "is-active" : ""}`}
+                    onClick={() => onSegmentChange(m.seg)}
+                  >
+                    {isAr ? m.ar : m.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>
