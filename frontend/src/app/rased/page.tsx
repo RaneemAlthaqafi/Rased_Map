@@ -249,8 +249,6 @@ function RasedPageContent() {
         dateRange={dateRange}
         onDateRange={setDateRange}
         selectedPortCd={selectedPortCd}
-        segment={panelSegment}
-        onSegmentChange={setPanelSegment}
       />
 
       <main className="rased-main">
