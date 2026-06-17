@@ -96,8 +96,8 @@ export function NationwideKpiBar({
           <div className="rased-kpi-bar-val">{formatCompact(roll.vehicles, lang)}</div>
           <div className="rased-kpi-bar-lbl">
             {portScoped
-              ? (isAr ? "حركة الساعة المتوقعة — لهذا المنفذ" : "Predicted hourly traffic — this port")
-              : (isAr ? "حركة الساعة المتوقعة (متوسط اليوم)" : "Predicted hourly traffic (today avg)")}
+              ? (isAr ? "الحركة المتوقعة — لهذا المنفذ" : "Predicted traffic — this port")
+              : (isAr ? "الحركة المتوقعة" : "Predicted traffic")}
           </div>
         </div>
         <div className="rased-kpi-bar-sep" />
@@ -105,8 +105,8 @@ export function NationwideKpiBar({
           <div className="rased-kpi-bar-val">{formatCompact(roll.passengers, lang)}</div>
           <div className="rased-kpi-bar-lbl">
             {portScoped
-              ? (isAr ? "المسافرون اليوم — لهذا المنفذ" : "Passengers today (this port)")
-              : (isAr ? "المسافرون اليوم (متوقع)" : "Passengers today (predicted)")}
+              ? (isAr ? "الركاب اليوم — لهذا المنفذ" : "Passengers today (this port)")
+              : (isAr ? "الركاب اليوم" : "Passengers today")}
           </div>
         </div>
         <div className="rased-kpi-bar-sep" />
@@ -115,7 +115,7 @@ export function NationwideKpiBar({
           <div className="rased-kpi-bar-lbl">
             {portScoped
               ? (isAr ? "الشحن اليوم — لهذا المنفذ" : "Cargo today (this port)")
-              : (isAr ? "الشحن اليوم (متوقع)" : "Cargo today (predicted)")}
+              : (isAr ? "الشحن اليوم" : "Cargo today")}
           </div>
         </div>
         {!portScoped && (
@@ -192,7 +192,7 @@ export function NationwideKpiBar({
         {!selectedPortCd && (
           <div className="rased-kpi-bar-filter">
             <span className="rased-kpi-bar-filter-lbl">
-              {isAr ? "الازدحام" : "Congestion"}
+              {isAr ? "مستوى الازدحام" : "Congestion level"}
             </span>
             <div className="rased-segment">
               {congLevels.map((c) => (
