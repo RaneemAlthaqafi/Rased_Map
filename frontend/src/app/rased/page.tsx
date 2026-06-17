@@ -308,7 +308,7 @@ function RasedPageContent() {
         <div className={`rased-panel-slot ${selectedPort ? "is-open" : ""}`}>
           {selectedPort && (
             <OperationalPanel
-              key={selectedPort.portCd}
+              key={`${selectedPort.portCd}-${selectedOperationalState ? "ready" : "loading"}`}
               port={selectedPort}
               state={selectedOperationalState}
               timeframe={timeframe}
