@@ -60,10 +60,10 @@ export function HourlyForecastChart({ portCd, group, date, lang, accent = "#F08C
 
   // Chart geometry
   const W = 320;
-  const H = 120;
+  const H = 150;
   const padX = 16;
-  const padTop = 10;
-  const padBottom = 22;
+  const padTop = 16;
+  const padBottom = 28;
   const innerW = W - padX * 2;
   const innerH = H - padTop - padBottom;
 
@@ -175,7 +175,7 @@ export function HourlyForecastChart({ portCd, group, date, lang, accent = "#F08C
                 <path
                   d={linePath}
                   stroke={accent}
-                  strokeWidth="2"
+                  strokeWidth="2.6"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"

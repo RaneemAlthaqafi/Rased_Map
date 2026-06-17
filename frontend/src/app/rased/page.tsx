@@ -249,6 +249,12 @@ function RasedPageContent() {
         dateRange={dateRange}
         onDateRange={setDateRange}
         selectedPortCd={selectedPortCd}
+        panelSegment={panelSegment}
+        onPanelSegmentChange={setPanelSegment}
+        passengerDirection={passengerDirection}
+        onPassengerDirectionChange={handlePassengerDirectionChange}
+        cargoDirection={cargoDirection}
+        onCargoDirectionChange={handleCargoDirectionChange}
       />
 
       <main className={`rased-main ${selectedPort ? "has-selected-port" : ""}`}>
