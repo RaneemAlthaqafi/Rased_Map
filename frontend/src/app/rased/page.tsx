@@ -185,6 +185,29 @@ function RasedPageContent() {
      dayDetailKind === "cargo" ? cargoDirection :
      null);
 
+  const getActiveDayDetailTarget = useCallback((): { kind: DayDetailKind; group: DayDetailGroup } => {
+    if (panelSegment === "truck_in") return { kind: "cargo", group: 3 };
+    if (panelSegment === "truck_out") return { kind: "cargo", group: 4 };
+    if (panelSegment === "car_out") return { kind: "passenger", group: 2 };
+    return { kind: "passenger", group: passengerDirection };
+  }, [panelSegment, passengerDirection]);
+
+  const openActiveDayDetail = useCallback((date = selectedDate || todayKey()) => {
+    const target = getActiveDayDetailTarget();
+    setResourceDetailOpen(false);
+    setQmoAssistantOpen(false);
+    setDayDetailDate(date);
+    setDayDetailKind(target.kind);
+    setDayDetailGroup(target.group);
+  }, [getActiveDayDetailTarget, selectedDate]);
+
+  const handleTimeframeChange = useCallback((next: Timeframe) => {
+    setTimeframe(next);
+    if (next === "day" && selectedPortCd) {
+      openActiveDayDetail(selectedDate || todayKey());
+    }
+  }, [openActiveDayDetail, selectedDate, selectedPortCd]);
+
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
     if (cd) {
@@ -280,7 +303,7 @@ function RasedPageContent() {
       <NationwideKpiBar
         snapshots={snapshots}
         timeframe={timeframe}
-        onTimeframe={setTimeframe}
+        onTimeframe={handleTimeframeChange}
         congestionFilter={congestionFilter}
         onCongestion={setCongestionFilter}
         dateRange={dateRange}
@@ -312,7 +335,7 @@ function RasedPageContent() {
               port={selectedPort}
               state={selectedOperationalState}
               timeframe={timeframe}
-              onTimeframe={setTimeframe}
+              onTimeframe={handleTimeframeChange}
               selectedDate={selectedDate}
               onSelectDate={setSelectedDate}
               segment={panelSegment}

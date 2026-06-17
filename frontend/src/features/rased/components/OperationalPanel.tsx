@@ -15,7 +15,6 @@ import {
   formatNum,
 } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
-import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
 import { eventDisplayName, eventSummary } from "../lib/eventLabels";
@@ -957,7 +956,6 @@ export function OperationalPanel({
           const hourlyDate = datesWithPred.includes(todayStr)
             ? todayStr
             : (datesWithPred[0] ?? selectedDate);
-          const portCdNum = parseInt(port.portCd, 10);
           const isDay = timeframe === "day";
 
           // Dynamic, operational title + one-line takeaway (let the text do the
@@ -1023,18 +1021,6 @@ export function OperationalPanel({
               )}
 
               {/* Hourly breakdown for the target date — predictions only. */}
-              {isDay && !forecastLoading && segSeries.length > 0 && Number.isFinite(portCdNum) && hourlyDate && (
-                <section className="rased-sec">
-                  <HourlyForecastChart
-                    portCd={portCdNum}
-                    group={grp}
-                    date={hourlyDate}
-                    lang={lang}
-                    accent={accent}
-                  />
-                </section>
-              )}
-
               {/* Day: events as a small context card beside the hourly chart —
                   never as dots on the chart. Shown only if today has events. */}
               {isDay && todayEvents.length > 0 && (

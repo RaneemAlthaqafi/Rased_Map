@@ -49,6 +49,32 @@ const MAP_CONTROL_SIDE_PADDING = 88;
 const MAP_EDGE_GUTTER = 24;
 const SIDE_PANEL_SELECTOR = ".rased-panel-slot, .rased-day-panel";
 
+let didPatchHeatCanvasReadback = false;
+
+function ensureHeatCanvasReadbackHint() {
+  if (didPatchHeatCanvasReadback || typeof window === "undefined" || typeof HTMLCanvasElement === "undefined") return;
+  didPatchHeatCanvasReadback = true;
+  const proto = HTMLCanvasElement.prototype;
+  const originalGetContext = proto.getContext;
+  if (!originalGetContext) return;
+
+  // leaflet.heat reads pixels repeatedly while drawing the heat kernel. Passing
+  // this hint at context creation avoids Chrome's noisy readback warning.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (proto as any).getContext = function patchedRasedGetContext(type: string, options?: unknown) {
+    if (type !== "2d") {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (originalGetContext as any).call(this, type, options);
+    }
+    const opts =
+      options && typeof options === "object"
+        ? { willReadFrequently: true, ...(options as Record<string, unknown>) }
+        : { willReadFrequently: true };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (originalGetContext as any).call(this, type, opts);
+  };
+}
+
 function isWideFrame(width: number, height: number): boolean {
   return (width >= 2400 && height >= 900) || width * height >= 2_700_000;
 }
@@ -413,6 +439,76 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     );
   }, []);
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const hardenHeatLayer = useCallback((heat: any) => {
+    if (!heat || heat.__rasedHardened) return heat;
+    heat.__rasedHardened = true;
+
+    const originalRedraw = typeof heat.redraw === "function" ? heat.redraw.bind(heat) : null;
+    const originalReset = typeof heat._reset === "function" ? heat._reset.bind(heat) : null;
+    const originalInternalRedraw = typeof heat._redraw === "function" ? heat._redraw.bind(heat) : null;
+    const originalOnRemove = typeof heat.onRemove === "function" ? heat.onRemove.bind(heat) : null;
+
+    const cancelPendingFrame = () => {
+      if (typeof window === "undefined" || !heat._frame) return;
+      window.cancelAnimationFrame(heat._frame);
+      heat._frame = null;
+    };
+
+    const isLive = () => {
+      const map = mapRef.current;
+      return !!heat._map && !!map && heat._map === map && mapHasDrawableSize();
+    };
+
+    heat.redraw = (...args: unknown[]) => {
+      if (!isLive()) {
+        cancelPendingFrame();
+        return heat;
+      }
+      try {
+        return originalRedraw?.(...args) ?? heat;
+      } catch {
+        cancelPendingFrame();
+        return heat;
+      }
+    };
+
+    heat._reset = (...args: unknown[]) => {
+      if (!isLive()) {
+        cancelPendingFrame();
+        return;
+      }
+      try {
+        return originalReset?.(...args);
+      } catch {
+        cancelPendingFrame();
+      }
+    };
+
+    heat._redraw = (...args: unknown[]) => {
+      if (!isLive()) {
+        cancelPendingFrame();
+        return;
+      }
+      try {
+        return originalInternalRedraw?.(...args);
+      } catch {
+        cancelPendingFrame();
+      }
+    };
+
+    heat.onRemove = (...args: unknown[]) => {
+      cancelPendingFrame();
+      try {
+        return originalOnRemove?.(...args);
+      } catch {
+        return undefined;
+      }
+    };
+
+    return heat;
+  }, [mapHasDrawableSize]);
+
   const detachHeatLayer = useCallback(() => {
     const heat = heatLayerRef.current;
     const map = mapRef.current;
@@ -665,6 +761,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   useEffect(() => {
     if (typeof window === "undefined") return;
     (async () => {
+      ensureHeatCanvasReadbackHint();
       const L = await import("leaflet");
       await import("leaflet.heat");
       leafletRef.current = L.default || L;
@@ -767,6 +864,10 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
         selectedFocusTimerRef.current = null;
       }
       hideHoverTooltip();
+      const heat = heatLayerRef.current;
+      if (heat) {
+        try { heat.remove?.(); } catch { /* ignore */ }
+      }
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
@@ -948,7 +1049,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
         try { existing.remove(); } catch { /* ignore */ }
       }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const heat = (L as any).heatLayer(points, heatOpts);
+      const heat = hardenHeatLayer((L as any).heatLayer(points, heatOpts));
       try {
         heat.addTo(map);
         heatLayerRef.current = heat;
@@ -970,7 +1071,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       // Last-resort fallback: recreate the layer from scratch.
       try { existing.remove(); } catch { /* ignore */ }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const heat = (L as any).heatLayer(points, heatOpts);
+      const heat = hardenHeatLayer((L as any).heatLayer(points, heatOpts));
       try {
         heat.addTo(map);
         heatLayerRef.current = heat;
@@ -992,6 +1093,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     heatLayoutToken,
     mapHasDrawableSize,
     queueHeatLayoutRetry,
+    hardenHeatLayer,
     refreshHeatCanvas,
     setHeatCanvasVisible,
   ]);

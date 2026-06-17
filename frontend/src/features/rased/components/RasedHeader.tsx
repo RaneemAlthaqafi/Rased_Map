@@ -5,8 +5,7 @@ import { clearRasedAuth, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 
 const RASED_BASE_PATH = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
-const ZATCA_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/zatca-logo.png`;
-const ZATCA_LOGO_DARK = `${RASED_BASE_PATH}/logos/zatca-logo-dark.png`;
+const ZATCA_LOGO_HEADER = `${RASED_BASE_PATH}/logos/zatca-logo-no-text-header.png`;
 const RASED_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/rased-logo.png`;
 const RASED_LOGO_DARK = `${RASED_BASE_PATH}/logos/rased-logo-dark.png`;
 
@@ -27,17 +26,10 @@ export function RasedHeader() {
           {!zatcaErr && (
             <div className="rased-header-logo-wrap">
               <img
-                src={ZATCA_LOGO_DARK}
+                src={ZATCA_LOGO_HEADER}
                 alt="ZATCA"
-                className="rased-header-logo rased-header-logo-dark"
+                className="rased-header-logo rased-header-logo-zatca-symbol"
                 onError={() => setZatcaErr(true)}
-                draggable={false}
-              />
-              <img
-                src={ZATCA_LOGO_LIGHT}
-                alt=""
-                aria-hidden
-                className="rased-header-logo rased-header-logo-light"
                 draggable={false}
               />
             </div>

@@ -5580,3 +5580,175 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* v0.2 header/logo and full light-mode coverage. These rules intentionally
+   sit after the v0.2 overrides so the map theme button affects the whole shell. */
+.rased-redesign-v02 .rased-header-logo-zatca-symbol {
+  max-width: 70px;
+}
+
+.rased-density-wide .rased-header-logo-zatca-symbol,
+.rased-density-executive .rased-header-logo-zatca-symbol {
+  max-width: 82px;
+}
+
+.rased-redesign-v02 .rased-flow-movement-filter {
+  gap: 8px;
+}
+
+.rased-redesign-v02 .rased-flow-filter-block {
+  gap: 4px;
+}
+
+.rased-redesign-v02 .rased-flow-segment .rased-segment-btn {
+  min-width: 58px;
+  height: 32px;
+  padding-inline: 10px;
+}
+
+.rased-redesign-v02.rased-shell-light {
+  --rased-v02-bg: #edf5f7;
+  --rased-v02-panel: #ffffff;
+  --rased-v02-panel-soft: #f2f8fa;
+  --rased-v02-line: rgba(11, 95, 116, 0.16);
+  --rased-v02-line-strong: rgba(9, 150, 212, 0.32);
+  --rased-v02-text: #0d1b2a;
+  --rased-v02-muted: #496273;
+  background:
+    radial-gradient(900px 520px at 18% -10%, rgba(79, 187, 189, 0.16), transparent 64%),
+    radial-gradient(760px 520px at 84% 10%, rgba(9, 150, 212, 0.12), transparent 60%),
+    linear-gradient(180deg, #f5fbfc 0%, #e7f0f3 100%);
+  color: #0d1b2a;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-header {
+  background: rgba(247, 252, 253, 0.92);
+  border-bottom-color: rgba(11, 95, 116, 0.14);
+  box-shadow: 0 12px 32px rgba(11, 35, 45, 0.08);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-header-logo-wrap {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(11, 95, 116, 0.10);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-header-brand-sep {
+  background: rgba(11, 95, 116, 0.18);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-lang-toggle,
+.rased-redesign-v02.rased-shell-light .rased-logout-btn {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(11, 95, 116, 0.14);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-main {
+  background:
+    radial-gradient(780px 520px at 52% 46%, rgba(79, 187, 189, 0.10), transparent 68%),
+    linear-gradient(180deg, rgba(245, 251, 252, 0.76), rgba(231, 240, 243, 0.94)),
+    #edf5f7;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-kpi-bar,
+.rased-redesign-v02.rased-shell-light .rased-strip {
+  background: rgba(247, 252, 253, 0.92);
+  border-color: rgba(11, 95, 116, 0.14);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-kpi-bar-item,
+.rased-redesign-v02.rased-shell-light .rased-kpi-bar-filters,
+.rased-redesign-v02.rased-shell-light .rased-panel,
+.rased-redesign-v02.rased-shell-light .rased-kpi,
+.rased-redesign-v02.rased-shell-light .rased-daily-card,
+.rased-redesign-v02.rased-shell-light .rased-sec,
+.rased-redesign-v02.rased-shell-light .rased-peak-alerts,
+.rased-redesign-v02.rased-shell-light .rased-qmo-board,
+.rased-redesign-v02.rased-shell-light .rased-qmo-card,
+.rased-redesign-v02.rased-shell-light .rased-qmo-meter-card,
+.rased-redesign-v02.rased-shell-light .rased-qmo-assistant-launcher,
+.rased-redesign-v02.rased-shell-light .rased-day-panel,
+.rased-redesign-v02.rased-shell-light .rased-day-summary-card,
+.rased-redesign-v02.rased-shell-light .rased-day-group,
+.rased-redesign-v02.rased-shell-light .rased-day-events,
+.rased-redesign-v02.rased-shell-light .rased-resource-details-panel {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(11, 95, 116, 0.14);
+  color: #0d1b2a;
+  box-shadow: 0 18px 46px rgba(11, 35, 45, 0.10);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-panel-head,
+.rased-redesign-v02.rased-shell-light .rased-panel-body,
+.rased-redesign-v02.rased-shell-light .rased-panel-tabbar,
+.rased-redesign-v02.rased-shell-light .rased-day-panel-head,
+.rased-redesign-v02.rased-shell-light .rased-day-panel-body {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(11, 95, 116, 0.12);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-segment,
+.rased-redesign-v02.rased-shell-light .rased-daterange,
+.rased-redesign-v02.rased-shell-light .rased-date-input {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(11, 95, 116, 0.14);
+  color: #0d1b2a;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-segment-btn {
+  background: rgba(11, 95, 116, 0.05);
+  border-color: rgba(11, 95, 116, 0.10);
+  color: #26485a;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-segment-btn.is-active {
+  background: linear-gradient(180deg, rgba(96, 217, 221, 0.96), rgba(79, 187, 189, 0.86));
+  border-color: rgba(9, 150, 212, 0.34);
+  color: #04252a;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-map-wrap {
+  background: #dfecef;
+  border-color: rgba(11, 95, 116, 0.18);
+  box-shadow: 0 20px 54px rgba(11, 35, 45, 0.12);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-map::after {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(79, 187, 189, 0.08), transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.08));
+}
+
+.rased-redesign-v02.rased-shell-light .rased-map-controls,
+.rased-redesign-v02.rased-shell-light .rased-zoom,
+.rased-redesign-v02.rased-shell-light .rased-map-clock,
+.rased-redesign-v02.rased-shell-light .rased-map-btn {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(11, 95, 116, 0.16);
+  color: #0d1b2a;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-kpi-bar-val,
+.rased-redesign-v02.rased-shell-light .rased-kpi-val,
+.rased-redesign-v02.rased-shell-light .rased-panel-title,
+.rased-redesign-v02.rased-shell-light .rased-sec-head h3,
+.rased-redesign-v02.rased-shell-light .rased-day-panel-day,
+.rased-redesign-v02.rased-shell-light .rased-day-group-title,
+.rased-redesign-v02.rased-shell-light .rased-day-group-fig-val,
+.rased-redesign-v02.rased-shell-light .rased-day-metric-val,
+.rased-redesign-v02.rased-shell-light .rased-rollup-val {
+  color: #0d1b2a;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-kpi-bar-lbl,
+.rased-redesign-v02.rased-shell-light .rased-kpi-bar-filter-lbl,
+.rased-redesign-v02.rased-shell-light .rased-panel-eyebrow,
+.rased-redesign-v02.rased-shell-light .rased-panel-region,
+.rased-redesign-v02.rased-shell-light .rased-panel-timestamp,
+.rased-redesign-v02.rased-shell-light .rased-sec-hint,
+.rased-redesign-v02.rased-shell-light .rased-day-panel-date,
+.rased-redesign-v02.rased-shell-light .rased-day-section-hint,
+.rased-redesign-v02.rased-shell-light .rased-day-group-fig-key,
+.rased-redesign-v02.rased-shell-light .rased-day-metric-lbl,
+.rased-redesign-v02.rased-shell-light .rased-rollup-lbl {
+  color: #496273;
+}
