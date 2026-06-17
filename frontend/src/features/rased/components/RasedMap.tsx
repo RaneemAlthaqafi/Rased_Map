@@ -338,9 +338,11 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   const nationalFrameTimerRefs = useRef<number[]>([]);
   const didInitialNationalFrameRef = useRef(false);
   const selectedFocusTimerRef = useRef<number | null>(null);
+  const heatLayoutTimerRefs = useRef<number[]>([]);
   const [ready, setReady] = useState(false);
   const [theme, setTheme] = useState<BasemapTheme>("dark");
   const [currentZoom, setCurrentZoom] = useState(SA_ZOOM);
+  const [heatLayoutToken, setHeatLayoutToken] = useState(0);
   const heatVisibilityFrameRef = useRef<number | null>(null);
   const heatDetachedDuringMoveRef = useRef(false);
 
@@ -390,6 +392,27 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     canvas.style.display = visible ? "block" : "none";
   }, []);
 
+  const mapHasDrawableSize = useCallback(() => {
+    const map = mapRef.current;
+    const el = containerRef.current;
+    const mapSize = map?.getSize?.();
+    const rect = el?.getBoundingClientRect?.();
+    const width = Math.max(Number(mapSize?.x ?? 0), Number(rect?.width ?? 0));
+    const height = Math.max(Number(mapSize?.y ?? 0), Number(rect?.height ?? 0));
+    return width > 0 && height > 0;
+  }, []);
+
+  const queueHeatLayoutRetry = useCallback(() => {
+    if (typeof window === "undefined") return;
+    heatLayoutTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+    heatLayoutTimerRefs.current = [80, 220, 520].map((delay) =>
+      window.setTimeout(() => {
+        mapRef.current?.invalidateSize?.({ pan: false, debounceMoveend: true });
+        setHeatLayoutToken((token) => token + 1);
+      }, delay),
+    );
+  }, []);
+
   const detachHeatLayer = useCallback(() => {
     const heat = heatLayerRef.current;
     const map = mapRef.current;
@@ -408,14 +431,28 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const heat = heatLayerRef.current;
     const map = mapRef.current;
     if (!heat || !map) return;
-    if (heatDetachedDuringMoveRef.current && !map.hasLayer(heat)) {
-      heat.addTo(map);
-      heatDetachedDuringMoveRef.current = false;
+    if (!mapHasDrawableSize()) {
+      setHeatCanvasVisible(false);
+      queueHeatLayoutRetry();
+      return;
     }
-    heat._reset?.();
-    heat.redraw?.();
-    setHeatCanvasVisible(true);
-  }, [setHeatCanvasVisible]);
+    try {
+      if (heatDetachedDuringMoveRef.current && !map.hasLayer(heat)) {
+        heat.addTo(map);
+        heatDetachedDuringMoveRef.current = false;
+      }
+      heat._reset?.();
+      heat.redraw?.();
+      setHeatCanvasVisible(true);
+    } catch {
+      try {
+        if (map.hasLayer(heat)) map.removeLayer(heat);
+      } catch { /* ignore */ }
+      heatDetachedDuringMoveRef.current = true;
+      setHeatCanvasVisible(false);
+      queueHeatLayoutRetry();
+    }
+  }, [mapHasDrawableSize, queueHeatLayoutRetry, setHeatCanvasVisible]);
 
   const clearInvalidatePasses = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -434,7 +471,12 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       const map = mapRef.current;
       if (!map) return;
       map.invalidateSize({ pan: false, debounceMoveend: true });
-      refreshHeatCanvas();
+      if (mapHasDrawableSize()) {
+        refreshHeatCanvas();
+      } else {
+        setHeatCanvasVisible(false);
+        queueHeatLayoutRetry();
+      }
     };
 
     if (invalidateFrameRef.current !== null) {
@@ -449,7 +491,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     invalidateTimerRefs.current = includeSettlingPasses
       ? [140, 340].map((delay) => window.setTimeout(run, delay))
       : [];
-  }, [refreshHeatCanvas]);
+  }, [mapHasDrawableSize, queueHeatLayoutRetry, refreshHeatCanvas, setHeatCanvasVisible]);
 
   const measureMapPadding = useCallback((): MapPaddingOptions => {
     const controlsOnLeft = lang === "ar";
@@ -716,6 +758,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       ro?.disconnect();
       clearInvalidatePasses();
       clearNationalFramePasses();
+      heatLayoutTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+      heatLayoutTimerRefs.current = [];
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (heatVisibilityFrameRef.current) cancelAnimationFrame(heatVisibilityFrameRef.current);
       if (selectedFocusTimerRef.current !== null) {
@@ -871,6 +915,11 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const L = leafletRef.current;
     const map = mapRef.current;
     if (!L || !map) return;
+    if (!mapHasDrawableSize()) {
+      setHeatCanvasVisible(false);
+      queueHeatLayoutRetry();
+      return;
+    }
     const heatVisuals = heatVisualsForZoom(currentZoom);
     const points: [number, number, number][] = ports.flatMap((p) => {
       const s = snapByPort.get(p.portCd);
@@ -900,23 +949,52 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const heat = (L as any).heatLayer(points, heatOpts);
-      heat.addTo(map);
-      heatLayerRef.current = heat;
+      try {
+        heat.addTo(map);
+        heatLayerRef.current = heat;
+        heatDetachedDuringMoveRef.current = false;
+      } catch {
+        try { heat.remove?.(); } catch { /* ignore */ }
+        heatLayerRef.current = null;
+        setHeatCanvasVisible(false);
+        queueHeatLayoutRetry();
+      }
       return;
     }
 
     try {
       existing.setLatLngs(points);
       existing.setOptions(heatOpts);
+      refreshHeatCanvas();
     } catch {
       // Last-resort fallback: recreate the layer from scratch.
       try { existing.remove(); } catch { /* ignore */ }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const heat = (L as any).heatLayer(points, heatOpts);
-      heat.addTo(map);
-      heatLayerRef.current = heat;
+      try {
+        heat.addTo(map);
+        heatLayerRef.current = heat;
+        heatDetachedDuringMoveRef.current = false;
+      } catch {
+        try { heat.remove?.(); } catch { /* ignore */ }
+        heatLayerRef.current = null;
+        setHeatCanvasVisible(false);
+        queueHeatLayoutRetry();
+      }
     }
-  }, [ports, snapByPort, ready, theme, currentZoom, congestionFilter]);
+  }, [
+    ports,
+    snapByPort,
+    ready,
+    theme,
+    currentZoom,
+    congestionFilter,
+    heatLayoutToken,
+    mapHasDrawableSize,
+    queueHeatLayoutRetry,
+    refreshHeatCanvas,
+    setHeatCanvasVisible,
+  ]);
 
   // Port markers
   useEffect(() => {
