@@ -15,6 +15,7 @@ import {
   formatNum,
 } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
+import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
 import { eventDisplayName, eventSummary } from "../lib/eventLabels";
@@ -956,6 +957,7 @@ export function OperationalPanel({
           const hourlyDate = datesWithPred.includes(todayStr)
             ? todayStr
             : (datesWithPred[0] ?? selectedDate);
+          const portCdNum = parseInt(port.portCd, 10);
           const isDay = timeframe === "day";
 
           // Dynamic, operational title + one-line takeaway (let the text do the
@@ -1023,6 +1025,18 @@ export function OperationalPanel({
               {/* Hourly breakdown for the target date — predictions only. */}
               {/* Day: events as a small context card beside the hourly chart —
                   never as dots on the chart. Shown only if today has events. */}
+              {isDay && !forecastLoading && segSeries.length > 0 && Number.isFinite(portCdNum) && hourlyDate && (
+                <section className="rased-sec">
+                  <HourlyForecastChart
+                    portCd={portCdNum}
+                    group={grp}
+                    date={hourlyDate}
+                    lang={lang}
+                    accent={accent}
+                  />
+                </section>
+              )}
+
               {isDay && todayEvents.length > 0 && (
                 <section className="rased-sec">
                   <div className="rased-day-events-card">
@@ -1031,6 +1045,23 @@ export function OperationalPanel({
                   </div>
                 </section>
               )}
+              <section className="rased-sec">
+                <UpcomingPeakAlerts
+                  portCd={parseInt(port.portCd, 10)}
+                  date={selectedDate}
+                  lang={lang}
+                  onInspectPeak={(day, group) => onDayClick?.(day, groupDetailKind(group), group)}
+                />
+              </section>
+              <section className="rased-sec">
+                <QmoResourceBoard
+                  port={port}
+                  selectedDate={selectedDate}
+                  lang={lang}
+                  onOpenResourceStatus={onOpenResourceStatus}
+                  onOpenQmoAssistant={onOpenQmoAssistant}
+                />
+              </section>
             </>
           );
         })()}
