@@ -183,7 +183,7 @@ export function DayDetailsPanel({
 
       </div>
 
-      {onOpenResourceDetails ? (
+      {false && onOpenResourceDetails ? (
         <nav
           className="rased-day-panel-nav"
           aria-label={isAr ? "تنقل تفاصيل اليوم" : "Day details navigation"}
@@ -191,7 +191,7 @@ export function DayDetailsPanel({
           <button
             type="button"
             className="rased-day-panel-nav-action"
-            onClick={() => onOpenResourceDetails(date)}
+            onClick={() => onOpenResourceDetails?.(date)}
           >
             <span className="rased-day-panel-nav-icon" aria-hidden>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
