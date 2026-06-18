@@ -406,7 +406,7 @@ export function RasedOnboarding({ hasSelectedPort, onOpenSamplePort, onPrepareRe
     setCompleted(alreadyCompleted);
     setReady(true);
 
-    if (!alreadyCompleted || replayRequested) {
+    if (replayRequested) {
       launch(0);
     }
   }, [launch]);

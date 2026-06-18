@@ -369,48 +369,47 @@ function RasedPageContent() {
           )}
         </div>
 
-        {/* Day-details side panel — opens on chart click, mounted on the
-            opposite side of the operational panel. */}
-        <div className={`rased-context-left-rail ${isLeftRailOpen ? "is-open" : ""}`}>
-        {selectedPort && dayDetailDate && (
-          <DayDetailsPanel
-            port={selectedPort}
-            date={dayDetailDate}
-            forecastRows={forecastRowsForPort}
-            kind={dayDetailKind}
-            activeGroup={activeDayDetailGroup}
-            lang={lang}
-            onOpenResourceDetails={(dateForResources) => {
-              setSelectedDate(dateForResources);
-              setDayDetailDate(null);
-              setDayDetailGroup(null);
-              setQmoAssistantOpen(false);
-              setResourceDetailOpen(true);
-            }}
-            onClose={() => { setDayDetailDate(null); setDayDetailGroup(null); }}
-          />
-        )}
+        {isLeftRailOpen && selectedPort ? (
+          <div className="rased-context-left-rail is-open">
+            {dayDetailDate && (
+              <DayDetailsPanel
+                port={selectedPort}
+                date={dayDetailDate}
+                forecastRows={forecastRowsForPort}
+                kind={dayDetailKind}
+                activeGroup={activeDayDetailGroup}
+                lang={lang}
+                onOpenResourceDetails={(dateForResources) => {
+                  setSelectedDate(dateForResources);
+                  setDayDetailDate(null);
+                  setDayDetailGroup(null);
+                  setQmoAssistantOpen(false);
+                  setResourceDetailOpen(true);
+                }}
+                onClose={() => { setDayDetailDate(null); setDayDetailGroup(null); }}
+              />
+            )}
 
-        {selectedPort && resourceDetailOpen && (
-          <QmoResourceDetailsPanel
-            port={selectedPort}
-            selectedDate={selectedDate}
-            lang={lang}
-            onClose={() => setResourceDetailOpen(false)}
-          />
-        )}
+            {resourceDetailOpen && (
+              <QmoResourceDetailsPanel
+                port={selectedPort}
+                selectedDate={selectedDate}
+                lang={lang}
+                onClose={() => setResourceDetailOpen(false)}
+              />
+            )}
 
-        {selectedPort && qmoAssistantOpen && (
-          <QmoAssistantPanel
-            key={`${selectedPort.portCd}-${selectedDate}`}
-            port={selectedPort}
-            selectedDate={selectedDate}
-            lang={lang}
-            onClose={() => setQmoAssistantOpen(false)}
-          />
-        )}
-
-        </div>
+            {qmoAssistantOpen && (
+              <QmoAssistantPanel
+                key={`${selectedPort.portCd}-${selectedDate}`}
+                port={selectedPort}
+                selectedDate={selectedDate}
+                lang={lang}
+                onClose={() => setQmoAssistantOpen(false)}
+              />
+            )}
+          </div>
+        ) : null}
 
         <TimeframeStrip lastUpdatedAt={lastUpdatedAt} />
         <RasedOnboarding
