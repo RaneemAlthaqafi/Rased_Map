@@ -11,7 +11,6 @@ import type {
 } from "../types";
 import {
   formatCompact,
-  formatDateFull,
   formatNum,
 } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
@@ -20,8 +19,6 @@ import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
 import { eventDisplayName, eventSummary } from "../lib/eventLabels";
 import { detectPeakWindows } from "../lib/peaks";
-import { ShiftCard } from "./ShiftCard";
-import { LaneAllocationList } from "./LaneAllocationList";
 import {
   fetchEvents,
   fetchForecast,
@@ -58,7 +55,6 @@ interface Props {
   onClose: () => void;
 }
 
-type View = "list" | "day";
 type TrafficGroup = 1 | 2 | 3 | 4;
 
 function segmentToGroup(seg: PanelSegment): number {
@@ -528,9 +524,6 @@ export function OperationalPanel({
     );
   }
 
-  const [view, setView] = useState<View>("list");
-  const [showShifts, setShowShifts] = useState(false);
-  const [showLanes, setShowLanes] = useState(false);
   // Toggles on the General tab: page-owned so open detail panels update live.
   const paxDir = passengerDirection;
   const cargoDir = cargoDirection;
@@ -732,36 +725,6 @@ export function OperationalPanel({
     [forecastRows, prevYearMap],
   );
 
-  const visibleCards = useMemo(() => {
-    let days = state.recentDays;
-    if (dateRange) {
-      days = days.filter((d) => d.date >= dateRange.from && d.date <= dateRange.to);
-      // When the user picks an explicit range, show it exactly (oldest→newest).
-      return [...days].reverse();
-    }
-    // No explicit range → show today + upcoming days for the selected period.
-    // Day = today only, Week = 7, Month = 30, Year = 365 — so each period is
-    // distinct (previously Day and Month both showed 30, which didn't match).
-    const forwardCount =
-      timeframe === "day" ? 1 :
-      timeframe === "week" ? 7 : 30;
-    const todayIdx = days.findIndex((d) => d.isToday);
-    if (todayIdx < 0) return days.slice(-forwardCount).reverse();
-    const slice = days.slice(todayIdx, todayIdx + forwardCount);
-    // Keep today at the top, future below → already chronological, no reverse.
-    return slice;
-  }, [state.recentDays, timeframe, dateRange]);
-
-  const selectedCard =
-    visibleCards.find((x) => x.date === selectedDate) ??
-    visibleCards[0];
-
-  const goBack = () => setView("list");
-
-  useEffect(() => {
-    setView("list");
-  }, [port.portCd, segment]);
-
   const portName = isAr ? port.nameAr : port.nameEn;
   const region = isAr ? port.regionHint : port.regionHintEn;
 
@@ -863,27 +826,13 @@ export function OperationalPanel({
       {/* HEADER */}
       <div className="rased-panel-head">
         <div className="rased-panel-head-top">
-          {view !== "list" ? (
-            <button
-              type="button"
-              className="rased-panel-back"
-              onClick={goBack}
-              aria-label={isAr ? "رجوع" : "Back"}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                {isAr ? <polyline points="9 18 15 12 9 6" /> : <polyline points="15 18 9 12 15 6" />}
-              </svg>
-              <span>{isAr ? "رجوع" : "Back"}</span>
-            </button>
-          ) : (
-            <div className="rased-panel-title-wrap">
-              <div className="rased-panel-eyebrow">
-                {isAr ? `منفذ #${port.portCd}` : `Port #${port.portCd}`}
-                <span className="rased-panel-region">· {region}</span>
-              </div>
-              <h2 className="rased-panel-title">{portName}</h2>
+          <div className="rased-panel-title-wrap">
+            <div className="rased-panel-eyebrow">
+              {isAr ? `منفذ #${port.portCd}` : `Port #${port.portCd}`}
+              <span className="rased-panel-region">· {region}</span>
             </div>
-          )}
+            <h2 className="rased-panel-title">{portName}</h2>
+          </div>
           <div className="rased-panel-head-actions">
             <button
               type="button"
@@ -900,15 +849,6 @@ export function OperationalPanel({
             <button type="button" className="rased-panel-close" onClick={onClose} aria-label={isAr ? "إغلاق" : "Close"}>✕</button>
           </div>
         </div>
-
-        {view === "day" && selectedCard ? (
-          <div className="rased-panel-day-head">
-            <div className="rased-panel-day-eyebrow">
-              {portName} · {isAr ? selectedCard.weekdayLabel : selectedCard.weekdayLabelEn}
-            </div>
-            <div className="rased-panel-day-title">{formatDateFull(selectedCard.date, lang)}</div>
-          </div>
-        ) : null}
       </div>
 
       {/* BODY */}
@@ -946,7 +886,7 @@ export function OperationalPanel({
 
         {/* General tab: summary only (header KPIs + flow). Other segments
             show the daily cards list so the user can drill into a day. */}
-        {(forecastLoading || hasPredictions) && view === "list" && segment !== "general" && (() => {
+        {(forecastLoading || hasPredictions) && segment !== "general" && (() => {
           const grp = segmentToGroup(segment);
           const accent = colorForGroup(grp);
           const segSeries = forecastRows.length > 0 ? mergedSeries([grp]) : [];
@@ -1066,7 +1006,7 @@ export function OperationalPanel({
           );
         })()}
 
-        {(forecastLoading || hasPredictions) && view === "list" && segment === "general" && (() => {
+        {(forecastLoading || hasPredictions) && segment === "general" && (() => {
           return (
           <>
             {/* Prominent no-data state — shown when the port has zero rows in
@@ -1116,96 +1056,6 @@ export function OperationalPanel({
           </>
           );
         })()}
-
-        {(forecastLoading || hasPredictions) && view === "day" && selectedCard && (
-          <>
-            <section className="rased-sec">
-              <div className="rased-day-breakdown">
-                <div className="rased-day-metric">
-                  <div className="rased-day-metric-lbl">{isAr ? "إجمالي متوقع" : "Predicted total"}</div>
-                  <div className="rased-day-metric-val">{formatNum(selectedCard.predictedTotal, lang)}</div>
-                </div>
-                <div className="rased-day-metric">
-                  <div className="rased-day-metric-lbl">{isAr ? "مسافرون" : "Passengers"}</div>
-                  <div className="rased-day-metric-val">{formatNum(selectedCard.passengerSummary, lang)}</div>
-                </div>
-                <div className="rased-day-metric">
-                  <div className="rased-day-metric-lbl">{isAr ? "شاحنات" : "Cargo"}</div>
-                  <div className="rased-day-metric-val">{formatNum(selectedCard.trucksSummary, lang)}</div>
-                </div>
-                <div className="rased-day-metric">
-                  <div className="rased-day-metric-lbl">{isAr ? "سيارات" : "Cars"}</div>
-                  <div className="rased-day-metric-val">{formatNum(selectedCard.carsSummary, lang)}</div>
-                </div>
-              </div>
-            </section>
-
-            <section className="rased-sec">
-              <div className="rased-forecast-legend rased-forecast-legend-top">
-                <span><span className="rased-dot rased-dot-actual" /> {isAr ? "الفعلي" : "Actual"}</span>
-                <span><span className="rased-dot rased-dot-predicted" /> {isAr ? "متوقّع" : "Expected"}</span>
-              </div>
-              <ForecastMiniChart
-                series={state.forecast30d}
-                lang={lang}
-                eventsByDate={chartEventsByDate}
-                showTodayMarker={false}
-              />
-            </section>
-
-            <section className="rased-sec">
-              <div className="rased-sec-head">
-                <h3>{isAr ? "توزيع الورديات" : "QMO Shifts"}</h3>
-                <button
-                  type="button"
-                  className="rased-sec-toggle"
-                  onClick={() => setShowShifts((v) => !v)}
-                >
-                  {showShifts ? (isAr ? "إخفاء" : "Hide") : (isAr ? "إظهار" : "Show")}
-                </button>
-              </div>
-              {showShifts && (
-                <div className="rased-shift-grid">
-                  {state.resources.shiftSummaries.map((s) => (
-                    <ShiftCard key={s.shiftId} shift={s} lang={lang} />
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="rased-sec">
-              <div className="rased-sec-head">
-                <h3>{isAr ? "المسارات والموارد" : "Lanes & Resources"}</h3>
-                <button
-                  type="button"
-                  className="rased-sec-toggle"
-                  onClick={() => setShowLanes((v) => !v)}
-                >
-                  {showLanes ? (isAr ? "إخفاء" : "Hide") : (isAr ? "إظهار" : "Show")}
-                </button>
-              </div>
-              {showLanes && (
-                <>
-                  <div className="rased-resource-rollup">
-                    <div className="rased-rollup">
-                      <div className="rased-rollup-val">{formatNum(state.resources.totalCheckpointStaff, lang)}</div>
-                      <div className="rased-rollup-lbl">{isAr ? "إجمالي التفتيش" : "Total checkpoint"}</div>
-                    </div>
-                    <div className="rased-rollup">
-                      <div className="rased-rollup-val">{formatNum(state.resources.totalXrayStaff, lang)}</div>
-                      <div className="rased-rollup-lbl">{isAr ? "إجمالي الأشعة" : "Total x-ray"}</div>
-                    </div>
-                    <div className="rased-rollup">
-                      <div className="rased-rollup-val">{formatNum(state.resources.totalInspectionResources, lang)}</div>
-                      <div className="rased-rollup-lbl">{isAr ? "موارد التفتيش" : "Inspection"}</div>
-                    </div>
-                  </div>
-                  <LaneAllocationList lanes={state.resources.laneAllocations} lang={lang} />
-                </>
-              )}
-            </section>
-          </>
-        )}
 
       </div>
 

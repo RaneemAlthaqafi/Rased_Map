@@ -6000,8 +6000,8 @@
   inset-inline-end: auto !important;
   width: var(--rased-v02-rail-w) !important;
   max-width: calc(100vw - 28px) !important;
-  z-index: 760 !important;
-  pointer-events: none;
+  z-index: 1200 !important;
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   background:
@@ -6015,7 +6015,7 @@
     0 30px 80px rgba(0, 0, 0, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   overflow: hidden;
-  transform: translateX(calc(-100% - 18px));
+  transform: none !important;
   transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -6103,5 +6103,53 @@
   .rased-redesign-v02 .rased-main.has-selected-port.has-left-rail .rased-map-wrap {
     left: 10px !important;
     right: 10px !important;
+  }
+}
+
+/* Absolute final lock for the details/resources rail. In Arabic RTL,
+   inline-end is the visual left side, which is the empty navigation rail the
+   drilldown content must occupy. */
+.rased-redesign-v02 .rased-main > .rased-physical-left-rail {
+  position: absolute !important;
+  top: 14px !important;
+  bottom: calc(var(--rased-strip-height) + 14px) !important;
+  left: 14px !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+  width: var(--rased-v02-rail-w) !important;
+  max-width: calc(100vw - 28px) !important;
+  transform: none !important;
+  translate: none !important;
+  z-index: 1300 !important;
+}
+
+[dir="rtl"] .rased-redesign-v02 .rased-main > .rased-physical-left-rail {
+  left: auto !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: 14px !important;
+}
+
+.rased-redesign-v02 .rased-main > .rased-physical-left-rail > .rased-context-left-panel {
+  position: relative !important;
+  inset: auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: 100% !important;
+  transform: none !important;
+}
+
+@media (max-width: 1260px) {
+  .rased-redesign-v02 .rased-main > .rased-physical-left-rail {
+    top: 10px !important;
+    bottom: calc(var(--rased-strip-height) + 10px) !important;
+    left: 10px !important;
+    width: min(430px, calc(100vw - 20px)) !important;
+  }
+
+  [dir="rtl"] .rased-redesign-v02 .rased-main > .rased-physical-left-rail {
+    left: auto !important;
+    inset-inline-end: 10px !important;
   }
 }

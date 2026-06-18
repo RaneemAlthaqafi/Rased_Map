@@ -370,7 +370,7 @@ function RasedPageContent() {
         </div>
 
         {isLeftRailOpen && selectedPort ? (
-          <div className="rased-context-left-rail is-open">
+          <div className="rased-context-left-rail rased-physical-left-rail is-open">
             {dayDetailDate && (
               <DayDetailsPanel
                 port={selectedPort}
