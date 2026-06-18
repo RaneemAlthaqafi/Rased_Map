@@ -163,7 +163,7 @@ function RasedPageContent() {
     selectedPort && operationalState?.portCd === selectedPort.portCd
       ? operationalState
       : null;
-  const isLeftRailOpen = !!selectedPort && (Boolean(dayDetailDate) || resourceDetailOpen || qmoAssistantOpen);
+  const isLeftRailOpen = !!selectedPort;
   const activeDayDetailGroup =
     dayDetailGroup ??
     (dayDetailKind === "passenger" ? passengerDirection :
@@ -176,6 +176,13 @@ function RasedPageContent() {
     if (panelSegment === "car_out") return { kind: "passenger", group: 2 };
     return { kind: "passenger", group: passengerDirection };
   }, [panelSegment, passengerDirection]);
+  const fallbackDayDetailTarget = getActiveDayDetailTarget();
+  const leftRailDayDetailDate =
+    selectedPort && !resourceDetailOpen && !qmoAssistantOpen
+      ? (dayDetailDate ?? selectedDate ?? todayKey())
+      : null;
+  const leftRailDayDetailKind = dayDetailDate ? dayDetailKind : fallbackDayDetailTarget.kind;
+  const leftRailDayDetailGroup = dayDetailDate ? activeDayDetailGroup : fallbackDayDetailTarget.group;
 
   const openActiveDayDetail = useCallback((date = selectedDate || todayKey()) => {
     const target = getActiveDayDetailTarget();
@@ -188,13 +195,8 @@ function RasedPageContent() {
 
   const handleTimeframeChange = useCallback((next: Timeframe) => {
     setTimeframe(next);
-    if (next === "day" && selectedPortCd) {
+    if (selectedPortCd) {
       openActiveDayDetail(selectedDate || todayKey());
-    } else {
-      setDayDetailDate(null);
-      setDayDetailGroup(null);
-      setResourceDetailOpen(false);
-      setQmoAssistantOpen(false);
     }
   }, [openActiveDayDetail, selectedDate, selectedPortCd]);
 
@@ -204,8 +206,9 @@ function RasedPageContent() {
       const today = todayKey();
       setSelectedDate(today);
       setPanelSegment(passengerSegment(passengerDirection));
-      setDayDetailDate(null);
-      setDayDetailGroup(null);
+      setDayDetailDate(today);
+      setDayDetailKind("passenger");
+      setDayDetailGroup(passengerDirection);
       setResourceDetailOpen(false);
       setQmoAssistantOpen(false);
     } else {
@@ -335,8 +338,6 @@ function RasedPageContent() {
               onCargoDirectionChange={handleCargoDirectionChange}
               dateRange={dateRange}
               onDayClick={(d, k, g) => {
-                setTimeframe("day");
-                setSelectedDate(d);
                 setResourceDetailOpen(false);
                 setQmoAssistantOpen(false);
                 setDayDetailDate(d);
@@ -371,13 +372,13 @@ function RasedPageContent() {
 
         {isLeftRailOpen && selectedPort ? (
           <div className="rased-context-left-rail rased-physical-left-rail is-open">
-            {dayDetailDate && (
+            {leftRailDayDetailDate && (
               <DayDetailsPanel
                 port={selectedPort}
-                date={dayDetailDate}
+                date={leftRailDayDetailDate}
                 forecastRows={forecastRowsForPort}
-                kind={dayDetailKind}
-                activeGroup={activeDayDetailGroup}
+                kind={leftRailDayDetailKind}
+                activeGroup={leftRailDayDetailGroup}
                 lang={lang}
                 onOpenResourceDetails={(dateForResources) => {
                   setSelectedDate(dateForResources);
@@ -386,7 +387,7 @@ function RasedPageContent() {
                   setQmoAssistantOpen(false);
                   setResourceDetailOpen(true);
                 }}
-                onClose={() => { setDayDetailDate(null); setDayDetailGroup(null); }}
+                onClose={() => openActiveDayDetail(selectedDate || todayKey())}
               />
             )}
 
@@ -395,7 +396,7 @@ function RasedPageContent() {
                 port={selectedPort}
                 selectedDate={selectedDate}
                 lang={lang}
-                onClose={() => setResourceDetailOpen(false)}
+                onClose={() => openActiveDayDetail(selectedDate || todayKey())}
               />
             )}
 
@@ -405,7 +406,7 @@ function RasedPageContent() {
                 port={selectedPort}
                 selectedDate={selectedDate}
                 lang={lang}
-                onClose={() => setQmoAssistantOpen(false)}
+                onClose={() => openActiveDayDetail(selectedDate || todayKey())}
               />
             )}
           </div>
