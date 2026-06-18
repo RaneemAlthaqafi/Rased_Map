@@ -355,7 +355,7 @@ export function QmoAssistantPanel({
 
   return (
     <aside
-      className={`rased-day-panel rased-qmo-assistant-panel rased-context-left-panel rased-day-panel-${isAr ? "ar" : "en"}`}
+      className={`rased-context-panel rased-qmo-assistant-panel rased-context-left-panel rased-day-panel-${isAr ? "ar" : "en"}`}
       dir={isAr ? "rtl" : "ltr"}
       role="dialog"
       aria-modal="false"

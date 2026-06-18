@@ -29,7 +29,7 @@ export function QmoResourceDetailsPanel({
 
   return (
     <aside
-      className={`rased-day-panel rased-resource-details-panel rased-context-left-panel rased-day-panel-${isAr ? "ar" : "en"}`}
+      className={`rased-context-panel rased-resource-details-panel rased-context-left-panel rased-day-panel-${isAr ? "ar" : "en"}`}
       dir={isAr ? "rtl" : "ltr"}
       role="dialog"
       aria-modal="false"
