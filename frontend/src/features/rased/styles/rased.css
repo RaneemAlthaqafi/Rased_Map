@@ -5950,3 +5950,40 @@
     right: 10px !important;
   }
 }
+
+/* Hard lock: day/resource drilldowns are physical-left panels, never the right
+   operational panel. This selector is deliberately last and class-based. */
+.rased-redesign-v02 .rased-left-drilldown-panel {
+  position: absolute !important;
+  top: 14px !important;
+  bottom: calc(var(--rased-strip-height) + 14px) !important;
+  left: 14px !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+  width: var(--rased-v02-rail-w) !important;
+  max-width: calc(100vw - 28px) !important;
+  height: auto;
+  z-index: 700 !important;
+  transform: none !important;
+}
+
+.rased-redesign-v02 .rased-left-rail-slot > .rased-left-drilldown-panel {
+  position: relative !important;
+  top: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: 100%;
+}
+
+@media (max-width: 1260px) {
+  .rased-redesign-v02 .rased-left-drilldown-panel {
+    top: 10px !important;
+    bottom: calc(var(--rased-strip-height) + 10px) !important;
+    left: 10px !important;
+    width: min(430px, calc(100vw - 20px)) !important;
+  }
+}
