@@ -5881,3 +5881,72 @@
     width: min(430px, calc(100vw - 20px)) !important;
   }
 }
+
+/* Explicit physical-left drilldown rail. Details/resources are mounted inside
+   this slot so they never reuse the right operational rail. */
+.rased-redesign-v02 .rased-left-rail-slot {
+  position: absolute !important;
+  top: 14px !important;
+  bottom: calc(var(--rased-strip-height) + 14px) !important;
+  left: 14px !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+  width: var(--rased-v02-rail-w) !important;
+  z-index: 660;
+  pointer-events: none;
+  transform: translateX(calc(-100% - 18px));
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.rased-redesign-v02 .rased-left-rail-slot.is-open {
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+.rased-redesign-v02 .rased-left-rail-slot > .rased-day-panel,
+.rased-redesign-v02 .rased-left-rail-slot > .rased-resource-details-panel,
+.rased-redesign-v02 .rased-left-rail-slot > .rased-qmo-assistant-panel {
+  position: relative !important;
+  inset: auto !important;
+  top: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: 100%;
+  max-height: none;
+  transform: none !important;
+}
+
+.rased-redesign-v02 .rased-left-rail-slot .rased-day-panel-close {
+  display: inline-grid;
+}
+
+.rased-redesign-v02 .rased-main.has-selected-port .rased-map-wrap {
+  left: 14px !important;
+  right: calc(var(--rased-v02-rail-w) + 28px) !important;
+}
+
+.rased-redesign-v02 .rased-main.has-selected-port.has-left-rail .rased-map-wrap {
+  left: calc(var(--rased-v02-rail-w) + 28px) !important;
+  right: calc(var(--rased-v02-rail-w) + 28px) !important;
+}
+
+@media (max-width: 1260px) {
+  .rased-redesign-v02 .rased-left-rail-slot {
+    top: 10px !important;
+    bottom: calc(var(--rased-strip-height) + 10px) !important;
+    left: 10px !important;
+    width: min(430px, calc(100vw - 20px)) !important;
+  }
+
+  .rased-redesign-v02 .rased-main.has-selected-port .rased-map-wrap,
+  .rased-redesign-v02 .rased-main.has-selected-port.has-left-rail .rased-map-wrap {
+    left: 10px !important;
+    right: 10px !important;
+  }
+}

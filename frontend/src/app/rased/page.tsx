@@ -163,6 +163,7 @@ function RasedPageContent() {
     selectedPort && operationalState?.portCd === selectedPort.portCd
       ? operationalState
       : null;
+  const isLeftRailOpen = !!selectedPort && (Boolean(dayDetailDate) || resourceDetailOpen || qmoAssistantOpen);
   const activeDayDetailGroup =
     dayDetailGroup ??
     (dayDetailKind === "passenger" ? passengerDirection :
@@ -305,7 +306,7 @@ function RasedPageContent() {
         onCargoDirectionChange={handleCargoDirectionChange}
       />
 
-      <main className={`rased-main ${selectedPort ? "has-selected-port" : ""}`}>
+      <main className={`rased-main ${selectedPort ? "has-selected-port" : ""} ${isLeftRailOpen ? "has-left-rail" : ""}`}>
         <RasedMap
           ports={ports}
           snapshots={snapshots}
@@ -370,6 +371,7 @@ function RasedPageContent() {
 
         {/* Day-details side panel — opens on chart click, mounted on the
             opposite side of the operational panel. */}
+        <div className={`rased-left-rail-slot ${isLeftRailOpen ? "is-open" : ""}`}>
         {selectedPort && dayDetailDate && (
           <DayDetailsPanel
             port={selectedPort}
@@ -407,6 +409,8 @@ function RasedPageContent() {
             onClose={() => setQmoAssistantOpen(false)}
           />
         )}
+
+        </div>
 
         <TimeframeStrip lastUpdatedAt={lastUpdatedAt} />
         <RasedOnboarding
