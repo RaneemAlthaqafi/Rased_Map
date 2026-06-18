@@ -47,7 +47,7 @@ const MAP_BOTTOM_PADDING = 92;
 const MAP_DEFAULT_SIDE_PADDING = 54;
 const MAP_CONTROL_SIDE_PADDING = 88;
 const MAP_EDGE_GUTTER = 24;
-const SIDE_PANEL_SELECTOR = ".rased-panel-slot, .rased-day-panel";
+const SIDE_PANEL_SELECTOR = ".rased-panel-slot, .rased-context-left-rail";
 
 let didPatchHeatCanvasReadback = false;
 

@@ -371,7 +371,7 @@ function RasedPageContent() {
 
         {/* Day-details side panel — opens on chart click, mounted on the
             opposite side of the operational panel. */}
-        <div className={`rased-left-rail-slot ${isLeftRailOpen ? "is-open" : ""}`}>
+        <div className={`rased-context-left-rail ${isLeftRailOpen ? "is-open" : ""}`}>
         {selectedPort && dayDetailDate && (
           <DayDetailsPanel
             port={selectedPort}

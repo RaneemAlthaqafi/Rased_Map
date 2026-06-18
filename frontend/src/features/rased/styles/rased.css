@@ -5987,3 +5987,72 @@
     width: min(430px, calc(100vw - 20px)) !important;
   }
 }
+
+/* Final v0.2 rail fix: details/resources live in this physical-left rail.
+   Do not position the panel itself; the rail owns placement. */
+.rased-redesign-v02 .rased-context-left-rail {
+  position: absolute !important;
+  top: 14px !important;
+  bottom: calc(var(--rased-strip-height) + 14px) !important;
+  left: 14px !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+  width: var(--rased-v02-rail-w) !important;
+  max-width: calc(100vw - 28px) !important;
+  z-index: 760 !important;
+  pointer-events: none;
+  transform: translateX(calc(-100% - 18px));
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.rased-redesign-v02 .rased-context-left-rail.is-open {
+  pointer-events: auto;
+  transform: translateX(0) !important;
+}
+
+.rased-redesign-v02 .rased-context-left-rail > .rased-context-left-panel {
+  position: relative !important;
+  inset: auto !important;
+  top: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: 100% !important;
+  max-height: none !important;
+  transform: none !important;
+  z-index: auto !important;
+}
+
+.rased-redesign-v02 .rased-context-left-rail .rased-day-panel-close {
+  display: inline-grid !important;
+}
+
+.rased-redesign-v02 .rased-main.has-selected-port .rased-map-wrap {
+  left: 14px !important;
+  right: calc(var(--rased-v02-rail-w) + 28px) !important;
+}
+
+.rased-redesign-v02 .rased-main.has-selected-port.has-left-rail .rased-map-wrap {
+  left: calc(var(--rased-v02-rail-w) + 28px) !important;
+  right: calc(var(--rased-v02-rail-w) + 28px) !important;
+}
+
+@media (max-width: 1260px) {
+  .rased-redesign-v02 .rased-context-left-rail {
+    top: 10px !important;
+    bottom: calc(var(--rased-strip-height) + 10px) !important;
+    left: 10px !important;
+    width: min(430px, calc(100vw - 20px)) !important;
+  }
+
+  .rased-redesign-v02 .rased-main.has-selected-port .rased-map-wrap,
+  .rased-redesign-v02 .rased-main.has-selected-port.has-left-rail .rased-map-wrap {
+    left: 10px !important;
+    right: 10px !important;
+  }
+}
