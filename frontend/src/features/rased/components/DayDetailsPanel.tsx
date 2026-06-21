@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ForecastPoint, EventInfo } from "@/lib/api/rased-api";
 import { fetchHourlyForecast, fetchEvents, type HourlyForecastPoint } from "@/lib/api/rased-api";
 import type { PortSeed } from "../data/ports";
 import { formatDateFull, formatNum } from "../lib/format";
 import { colorForGroup } from "../lib/colors";
+import { RasedLightningChart } from "./charts/RasedLightningChart";
+import { CHART_PALETTE } from "./charts/chartTheme";
+import { AR, type FlowType, type MovementType, type RasedChartSeries } from "./charts/chartTypes";
 import {
   eventDisplayName,
   eventMetaText,
@@ -267,74 +270,34 @@ function GroupRow({
     return () => { cancelled = true; };
   }, [portCd, group, date]);
 
-  const slots = useMemo(() => {
+  // Per product spec only hourly *predictions* exist (no hourly actuals), so a
+  // single current-movement line is drawn — the same unified chart used in the
+  // right panel, so the left rail never drifts visually.
+  const flow: FlowType = group <= 2 ? "passengers" : "trucks";
+  const movement: MovementType =
+    group === 1 ? "arrival" : group === 2 ? "departure" : group === 3 ? "import" : "export";
+  const unit = flow === "trucks" ? AR.unitTruck : AR.unitPassenger;
+
+  const series = useMemo<RasedChartSeries[]>(() => {
     const map = new Map<number, number | null>();
     (hourly ?? []).forEach((r) => map.set(r.hour, r.predicted));
-    return Array.from({ length: 24 }, (_, h) => map.get(h) ?? null);
-  }, [hourly]);
+    const points = Array.from({ length: 24 }, (_, h) => ({
+      x: h,
+      labelAr: `${String(h).padStart(2, "0")}:00`,
+      value: map.has(h) ? (map.get(h) ?? null) : null,
+      unitAr: unit,
+      rawHour: h,
+    }));
+    return [{ key: "actual", labelAr: "الحركة الحالية", color: CHART_PALETTE.actual, points }];
+  }, [hourly, unit]);
 
-  const W = 200;
-  const H = 64;
-  const max = Math.max(1, ...slots.filter((v): v is number => v != null));
-  const xAt = (i: number) => (i / 23) * W;
-  const yAt = (v: number) => H - (v / max) * (H - 4) - 2;
+  const hasAny = series[0].points.some((p) => p.value != null);
 
-  const lineSegments: string[][] = [];
-  let cur: string[] = [];
-  slots.forEach((v, i) => {
-    if (v == null) { if (cur.length > 1) lineSegments.push(cur); cur = []; }
-    else cur.push(`${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`);
-  });
-  if (cur.length > 1) lineSegments.push(cur);
-  const path = lineSegments.map((seg) => `M ${seg.join(" L ")}`).join(" ");
-  const areaPaths = lineSegments.map((seg) => {
-    const firstX = seg[0]?.split(",")[0] ?? "0";
-    const lastX = seg[seg.length - 1]?.split(",")[0] ?? firstX;
-    return `M ${seg.join(" L ")} L ${lastX},${H} L ${firstX},${H} Z`;
-  });
-
-  const peak = slots.reduce<number>((best, v, i, arr) => (v != null && v > (arr[best] ?? -Infinity) ? i : best), 0);
-  const fmtHour = (h: number) => {
-    const period = isAr ? (h >= 12 ? "م" : "ص") : (h >= 12 ? "PM" : "AM");
-    const hh = h % 12 === 0 ? 12 : h % 12;
-    return `${hh}:00 ${period}`;
-  };
-  const fmtHourShort = (h: number) => {
-    const period = isAr ? (h >= 12 ? "م" : "ص") : (h >= 12 ? "p" : "a");
-    const hh = h % 12 === 0 ? 12 : h % 12;
-    return `${hh}${period}`;
-  };
-  const peak12 = fmtHour(peak);
-
-  const hasAny = slots.some((v) => v != null);
-
-  // Hover state: which hour the cursor is over (0-23, or null when off).
-  // We snap to the nearest sampled hour so the dot lands on the data point.
-  const [hoverHour, setHoverHour] = useState<number | null>(null);
-  const hoverVal = hoverHour != null ? slots[hoverHour] : null;
-
-  const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!hasAny) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width) return;
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    setHoverHour(Math.round(ratio * 23));
-  };
-
-  // Pull the hovered point's pixel position back into the relative parent so
-  // we can place the tooltip above it. xAt is in viewBox units; the SVG uses
-  // preserveAspectRatio="none", so percentage mapping is straightforward.
-  const hoverPctX = hoverHour != null ? (hoverHour / 23) * 100 : null;
   return (
     <div className="rased-day-group">
       <div className="rased-day-group-head">
         <span className="rased-day-group-dot" style={{ background: accent }} />
         <span className="rased-day-group-title">{isAr ? titleAr : titleEn}</span>
-        {hasAny && (
-          <span className="rased-day-group-peak">
-            {isAr ? "الذروة" : "Peak"}: {peak12}
-          </span>
-        )}
       </div>
 
       <div className="rased-day-group-figs">
@@ -352,73 +315,20 @@ function GroupRow({
         </span>
       </div>
 
-      <div className="rased-day-group-spark">
+      <div className="rased-day-group-chart">
         {hasAny ? (
-          <>
-            <svg
-              viewBox={`0 0 ${W} ${H}`}
-              width="100%"
-              height={H}
-              preserveAspectRatio="none"
-              onPointerMove={onMove}
-              onPointerEnter={onMove}
-              onPointerLeave={() => setHoverHour(null)}
-              role="img"
-              aria-label={isAr ? "منحنى ساعات اليوم" : "Hourly distribution"}
-            >
-              {areaPaths.map((areaPath, index) => (
-                <path key={index} d={areaPath} fill={accent} fillOpacity="0.13" />
-              ))}
-              <path d={path} fill="none" stroke={accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              {peak >= 0 && slots[peak] != null && (
-                <circle cx={xAt(peak)} cy={yAt(slots[peak] as number)} r="2.5" fill="#FABB33" stroke="#04252a" strokeWidth="0.8" />
-              )}
-              {/* Hover dot */}
-              {hoverHour != null && hoverVal != null && (
-                <g pointerEvents="none">
-                  <circle
-                    cx={xAt(hoverHour)}
-                    cy={yAt(hoverVal)}
-                    r="3"
-                    fill={accent}
-                    stroke="#04252a"
-                    strokeWidth="1"
-                  />
-                </g>
-              )}
-            </svg>
-            {hoverHour != null && hoverPctX != null && (
-              <div
-                className={`rased-day-group-spark-tip ${hoverPctX > 80 ? "is-end" : hoverPctX < 20 ? "is-start" : ""}`}
-                /* physical `left` so RTL doesn't flip the tooltip to the
-                 * opposite side of the cursor — the SVG itself draws in
-                 * physical coords regardless of document direction. */
-                style={{ left: `${hoverPctX}%`, right: "auto" }}
-              >
-                <span className="rased-day-group-spark-tip-hour">{fmtHour(hoverHour)}</span>
-                <span className="rased-day-group-spark-tip-val" style={{ color: accent }}>
-                  {hoverVal != null ? formatNum(Math.round(hoverVal), lang) : (isAr ? "لا قراءة" : "no data")}
-                </span>
-              </div>
-            )}
-            <div className="rased-day-group-hour-axis" aria-label={isAr ? "محور الساعات وقيم التوقع" : "Hourly axis and forecast values"}>
-              <div className="rased-day-group-hour-grid">
-                {slots.map((value, hour) => (
-                  <span
-                    key={hour}
-                    className={`rased-day-group-hour-cell ${hour === peak ? "is-peak" : ""} ${hoverHour === hour ? "is-hover" : ""}`}
-                    style={{
-                      "--accent": accent,
-                    } as CSSProperties}
-                    title={`${fmtHour(hour)} · ${value != null ? formatNum(Math.round(value), lang) : (isAr ? "لا قراءة" : "no data")}`}
-                    dir={isAr ? "rtl" : "ltr"}
-                  >
-                    <small>{fmtHourShort(hour)}</small>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </>
+          <RasedLightningChart
+            period="day"
+            flowType={flow}
+            movementType={movement}
+            titleAr=""
+            xAxisTitleAr={AR.xTime}
+            yAxisTitleAr={flow === "trucks" ? AR.yTrucks : AR.yPassengers}
+            series={series}
+            showLastYear={false}
+            height={190}
+            lang={lang}
+          />
         ) : (
           <span className="rased-day-group-spark-empty">{isAr ? "لا توزيع ساعي" : "No hourly data"}</span>
         )}

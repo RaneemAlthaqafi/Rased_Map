@@ -900,29 +900,15 @@ export function OperationalPanel({
           const portCdNum = parseInt(port.portCd, 10);
           const isDay = timeframe === "day";
 
-          // Dynamic, operational title + one-line takeaway (let the text do the
-          // work). Peaks computed on the visible (future-only) window.
+          // Peaks computed on the visible (future-only) window. The chart now
+          // owns its Arabic title ("الحركة خلال الأسبوع/الشهر") and a peak
+          // callout, so the panel no longer renders a separate chart heading.
           const windowed = windowSeries(segSeries);
-          const segTitleAr = grp === 1 ? "القدوم" : grp === 2 ? "المغادرة" : grp === 3 ? "الاستيراد" : "التصدير";
-          const periodPhraseAr = isDay ? "اليوم" : timeframe === "week" ? "للأسبوع القادم" : "للشهر القادم";
-          const periodPhraseEn = isDay ? "today" : timeframe === "week" ? "next 7 days" : "next 30 days";
-          const chartTitle = isAr
-            ? `توقعات ${segTitleAr} ${periodPhraseAr}`
-            : `${groupShort(grp as TrafficGroup, false)} forecast · ${periodPhraseEn}`;
           const peakWindows = detectPeakWindows(windowed.map((p) => (p.predictedVehicles > 0 ? p.predictedVehicles : null)));
-          const topPeak = !isDay && peakWindows.length > 0 ? windowed[peakWindows[0].peakIndex] : null;
-          const takeaway = topPeak
-            ? (isAr ? `أعلى ذروة ${peakDateLabel(topPeak.date, isAr)}` : `Highest peak ${peakDateLabel(topPeak.date, isAr)}`)
-            : "";
           const todayEvents = isDay ? (chartEventsByDate.get(hourlyDate) ?? []) : [];
 
           return (
             <>
-              <div className="rased-chart-head">
-                <h3 className="rased-chart-title">{chartTitle}</h3>
-                {takeaway ? <p className="rased-chart-takeaway">{takeaway}</p> : null}
-              </div>
-
               {/* Daily curve — hidden in Day mode (the hourly breakdown takes over). */}
               {!isDay && (
                 <section className="rased-sec">
@@ -936,7 +922,8 @@ export function OperationalPanel({
                     <ForecastMiniChart
                       series={windowed}
                       lang={lang}
-                      accent={accent}
+                      metric={grp <= 2 ? "passengers" : "trucks"}
+                      period={timeframe === "month" ? "month" : "week"}
                       eventsByDate={chartEventsByDate}
                       onPointClick={(date) => onDayClick?.(
                         date,

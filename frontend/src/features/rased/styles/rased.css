@@ -6233,3 +6233,247 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── Unified LightningChart chart system (Rased v0.2) ───────────────────────
+   Wrapper chrome around the WebGL canvas: HTML title, year-over-year toggle,
+   peak callout chip, fallback. Visible text is Arabic; the canvas itself is
+   drawn by lcjs. */
+.rased-lc {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.rased-lc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rased-lc-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rased-lc-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #eaf6f8;
+}
+
+.rased-lc-takeaway {
+  margin: 0;
+  font-size: 12.5px;
+  color: #9cb9c2;
+}
+
+/* Year-over-year toggle — prominent button on the visual-left of the header. */
+.rased-lc-year-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(214, 247, 90, 0.5);
+  background: rgba(214, 247, 90, 0.06);
+  color: #eaf6f8;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rased-lc-year-btn:hover:not(:disabled) {
+  border-color: rgba(214, 247, 90, 0.8);
+  background: rgba(214, 247, 90, 0.12);
+}
+
+.rased-lc-year-btn.is-on {
+  border-color: #d6f75a;
+  background: rgba(214, 247, 90, 0.2);
+  box-shadow: 0 0 0 1px rgba(214, 247, 90, 0.35), 0 4px 14px rgba(214, 247, 90, 0.12);
+}
+
+.rased-lc-year-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rased-lc-year-swatch {
+  width: 16px;
+  height: 4px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+/* Peak callout chip — always answers "where is the peak?" in plain Arabic. */
+.rased-lc-peak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  font-size: 12.5px;
+  color: #ffd9df;
+}
+
+.rased-lc-peak-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f43f5e;
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.7);
+}
+
+.rased-lc-peak-label {
+  font-weight: 700;
+  color: #f43f5e;
+}
+
+.rased-lc-peak-x {
+  color: #cdd6e6;
+}
+
+.rased-lc-peak-val {
+  color: #fff;
+  font-weight: 700;
+}
+
+.rased-lc-canvas {
+  width: 100%;
+  min-height: 200px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.rased-lc-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  color: #9cb9c2;
+  font-size: 13px;
+}
+
+/* Fallback (no WebGL / load error) chrome. */
+.rased-lc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12.5px;
+  color: #d8edf0;
+}
+
+.rased-lc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rased-lc-legend-line {
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.rased-lc-axis-titles {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #9cb9c2;
+}
+
+/* Light-mode overrides. */
+.rased-lc-light .rased-lc-title {
+  color: #0b2329;
+}
+.rased-lc-light .rased-lc-takeaway,
+.rased-lc-light .rased-lc-axis-titles {
+  color: #4b6b73;
+}
+.rased-lc-light .rased-lc-year-btn {
+  color: #143c46;
+}
+.rased-lc-light .rased-lc-legend {
+  color: #143c46;
+}
+
+/* ── Chart QA harness (/rased/qa/charts) ──────────────────────────────────── */
+.rased-chart-harness {
+  min-height: 100vh;
+  padding: 24px;
+  font-family: inherit;
+}
+.rased-chart-harness-dark {
+  background: #04252a;
+  color: #eaf6f8;
+}
+.rased-chart-harness-light {
+  background: #eef6f7;
+  color: #0b2329;
+}
+
+.rased-chart-harness-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.rased-chart-harness-bar h1 {
+  font-size: 18px;
+  margin: 0;
+}
+.rased-chart-harness-controls {
+  display: flex;
+  gap: 10px;
+}
+.rased-chart-harness-controls button {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(96, 217, 221, 0.4);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rased-chart-harness-controls button.is-on {
+  background: rgba(96, 217, 221, 0.18);
+  border-color: #60d9dd;
+}
+
+.rased-chart-harness-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 20px;
+}
+.rased-chart-harness-cell {
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(216, 237, 240, 0.14);
+  background: rgba(6, 32, 38, 0.45);
+}
+.rased-chart-harness-light .rased-chart-harness-cell {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(20, 60, 70, 0.16);
+}
+.rased-chart-harness-cell-meta {
+  font-size: 12.5px;
+  color: #9cb9c2;
+  margin-bottom: 10px;
+}
+.rased-chart-harness-light .rased-chart-harness-cell-meta {
+  color: #4b6b73;
+}
