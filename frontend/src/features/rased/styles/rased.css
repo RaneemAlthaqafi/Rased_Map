@@ -6153,3 +6153,83 @@
     inset-inline-end: 10px !important;
   }
 }
+
+/* Date range clarity: two independent fields, readable labels, and visible
+   calendar glyphs in dark mode. */
+.rased-redesign-v02 .rased-daterange {
+  display: grid !important;
+  grid-template-columns: minmax(148px, 1fr) minmax(148px, 1fr);
+  align-items: stretch;
+  gap: 10px !important;
+  min-height: auto !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.rased-redesign-v02 .rased-daterange-field {
+  display: grid !important;
+  grid-template-rows: auto auto;
+  gap: 6px !important;
+  min-height: 54px;
+  padding: 8px 12px 9px !important;
+  border: 1px solid rgba(79, 187, 189, 0.22);
+  border-radius: 10px;
+  background: rgba(4, 37, 42, 0.88);
+}
+
+.rased-redesign-v02 .rased-daterange-field-lbl {
+  font-size: 13px !important;
+  line-height: 1.15 !important;
+  font-weight: 800;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  color: #d8edf0;
+}
+
+.rased-redesign-v02 .rased-date-input {
+  width: 100%;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: #f4f7fd !important;
+  color-scheme: dark !important;
+  font-size: 15px !important;
+  font-weight: 800;
+}
+
+.rased-redesign-v02 .rased-daterange-arrow {
+  display: none !important;
+}
+
+.rased-redesign-v02 .rased-date-input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 1 !important;
+  filter: invert(1) grayscale(1) brightness(2.6) contrast(1.15) !important;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-daterange-field {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(11, 95, 116, 0.14);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-daterange-field-lbl {
+  color: #26485a;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-date-input {
+  color: #0d1b2a !important;
+  color-scheme: light !important;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-date-input::-webkit-calendar-picker-indicator {
+  filter: none !important;
+  opacity: 0.82 !important;
+}
+
+@media (max-width: 768px) {
+  .rased-redesign-v02 .rased-daterange {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
