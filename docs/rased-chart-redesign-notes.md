@@ -72,6 +72,24 @@ the 10 states from spec §4 (period × flow × movement, last-year on/off, dark/
 - [ ] **Visual on staging** (WebGL render, dark+light, RTL, no overlap) — verify in browser after deploy
 - [ ] **lcjs license on server** — community license may not cover the staging IP; set `NEXT_PUBLIC_LCJS_LICENSE` or the readable SVG fallback shows instead
 
+## Update — Arabic rendering (architecture pivot)
+**Root cause:** LightningChart draws text on its WebGL canvas with a glyph
+layout that applies **no Arabic shaping and no bidi** — labels came out as
+isolated, reversed letters ("عدد المسافرين" → "نيرفاسملا ددع"). HTML siblings
+(the year button, peak chip) rendered fine, which confirmed it's lcjs canvas
+text, not the font. Waiting on `document.fonts.ready` / forcing the font did
+**not** help (the font was already correct).
+
+**Fix:** lcjs now draws **only** the data — lines, point markers, peak marker —
+with its axes collapsed (`setPadding(0)`, `axis.setThickness(0)`, Empty ticks,
+`emptyLine` stroke). All Arabic (axis titles, X labels, tooltip) is an **HTML
+overlay** the browser shapes correctly. Alignment is deterministic: the canvas
+is inset by fixed gutter constants (`PAD_L/R/T/B`) and the overlay maps
+data→pixels with the same gutters + the same axis intervals, so lines line up
+with labels/crosshair/tooltip. Hover/crosshair/tooltip and drill-down are
+handled in React over a transparent hit layer (lcjs cursor disabled). This also
+removed the heavy `setCursorFormatting` / tick-style code.
+
 ## Notes / follow-ups
 - Event dots on the week/month curve were dropped for clarity; events still surface in the day-details panel and the "أحداث مؤثرة" card. Palette reserves `events` (`#B78CFF`) if re-added later.
 - Real panel uses fixed chart palette (actual teal / expected blue / last-year lime); the day-details rail keeps the per-direction accent on the dot + figures but the hourly line uses the same teal so left/right match.
