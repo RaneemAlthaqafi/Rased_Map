@@ -128,21 +128,24 @@ const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribut
 // Calm, theme-matched ramp (no loud orange): teal (low) → cyan (medium) →
 // purple (elevated) → red (high) → small white-hot core (severe). Severe shows
 // only as a tight bright core, not a giant red blob.
+// Wide-gap ramp for at-a-glance reading: calm ports sit in a faint teal that
+// lets the basemap through; congested ports climb to a strong red and a bright
+// white-hot core. Cool+faint = fine, warm+bright = congested.
 const HEAT_GRADIENT_DARK = {
   0.0: "rgba(79, 187, 189, 0.0)",
-  0.22: "rgba(79, 187, 189, 0.52)", // low — teal
-  0.45: "rgba(96, 217, 221, 0.70)", // medium — cyan
-  0.66: "rgba(139, 92, 246, 0.80)", // elevated — violet
-  0.85: "rgba(244, 63, 94, 0.90)",  // high — red
-  1.0: "rgba(255, 255, 255, 0.95)", // severe — hot white core
+  0.28: "rgba(79, 187, 189, 0.40)", // low — faint teal (recedes)
+  0.48: "rgba(96, 217, 221, 0.62)", // moderate — cyan
+  0.66: "rgba(139, 92, 246, 0.80)", // high — violet
+  0.82: "rgba(244, 63, 94, 0.95)",  // severe — strong red
+  1.0: "rgba(255, 255, 255, 1.0)",  // hottest — white core
 };
 const HEAT_GRADIENT_LIGHT = {
   0.0: "rgba(79, 187, 189, 0.0)",
-  0.22: "rgba(79, 187, 189, 0.42)",
-  0.45: "rgba(96, 217, 221, 0.60)",
-  0.66: "rgba(139, 92, 246, 0.70)",
-  0.85: "rgba(244, 63, 94, 0.82)",
-  1.0: "rgba(255, 255, 255, 0.92)",
+  0.28: "rgba(79, 187, 189, 0.34)",
+  0.48: "rgba(96, 217, 221, 0.55)",
+  0.66: "rgba(139, 92, 246, 0.72)",
+  0.82: "rgba(244, 63, 94, 0.90)",
+  1.0: "rgba(255, 255, 255, 0.96)",
 };
 
 const CUSTOM_LABELS: Array<{ lat: number; lng: number; ar: string; en: string; size?: number; faint?: boolean }> = [
@@ -185,12 +188,14 @@ function heatSpreadKm(
  * large free-flowing one stays cool; volume only nudges it.
  */
 function computeHeatIntensity(snap: PortTrafficSnapshot | undefined): number {
-  if (!snap) return 0.2;
+  if (!snap) return 0.16;
   const congestion = clamp01(snap.congestionScore / 100);
   const volume = clamp01(snap.heatIntensity);
-  const score = congestion * 0.62 + volume * 0.3;
-  // Floor so any active port is still faintly visible; scale the rest.
-  return clamp01(0.18 + score * 0.82);
+  // Congestion dominates (volume only nudges) and the result spans a wide range,
+  // so a calm port lands in the faint teal zone and a congested one reaches the
+  // bright red/white end — clear at a glance.
+  const score = congestion * 0.82 + volume * 0.12;
+  return clamp01(0.12 + score * 0.88);
 }
 
 function buildHeatPoints(
@@ -244,7 +249,7 @@ function heatVisualsForZoom(zoom: number): { radius: number; blur: number; minOp
   return {
     radius: Math.round(lerp(78, 38, progress)),
     blur: Math.round(lerp(48, 22, progress)),
-    minOpacity: lerp(0.26, 0.5, progress),
+    minOpacity: lerp(0.2, 0.42, progress),
   };
 }
 

@@ -133,11 +133,13 @@ export function NationwideKpiBar({
     { k: "month", ar: "شهر", en: "Month" },
   ];
 
+  // Colors mirror the heatmap ramp + congestionColor() so the filter, the map
+  // markers and the heat all read as one system.
   const congLevels: Array<{ k: CongestionFilter; ar: string; en: string; color: string }> = [
     { k: "all", ar: "الكل", en: "All", color: "#d0dae8" },
-    { k: "severe", ar: "شديد", en: "Severe", color: "#E84A41" },
-    { k: "high", ar: "عالٍ", en: "High", color: "#FABB33" },
-    { k: "moderate", ar: "متوسط", en: "Moderate", color: "#0996D4" },
+    { k: "severe", ar: "شديد", en: "Severe", color: "#F43F5E" },
+    { k: "high", ar: "عالٍ", en: "High", color: "#8B5CF6" },
+    { k: "moderate", ar: "متوسط", en: "Moderate", color: "#60D9DD" },
     { k: "low", ar: "منخفض", en: "Low", color: "#4FBBBD" },
   ];
 
