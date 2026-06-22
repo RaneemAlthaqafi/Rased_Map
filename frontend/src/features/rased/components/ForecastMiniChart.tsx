@@ -11,6 +11,8 @@ import {
   type FlowType,
   type RasedChartSeries,
 } from "./charts/chartTypes";
+import { selectPeakEventAnnotations } from "../lib/peaks";
+import { eventDisplayName } from "../lib/eventLabels";
 
 interface Props {
   series: ForecastSeriesPoint[];
@@ -34,6 +36,7 @@ export function ForecastMiniChart({
   period = "week",
   accent = "#F08C3A",
   mode = "dark",
+  eventsByDate,
   onPointClick,
 }: Props) {
   if (!series.length) return null;
@@ -70,6 +73,7 @@ export function ForecastMiniChart({
       metric={metric}
       lang={lang}
       mode={mode}
+      eventsByDate={eventsByDate}
       onPointClick={onPointClick}
     />
   );
@@ -77,7 +81,7 @@ export function ForecastMiniChart({
 
 /* ── Unified week/month chart (actual + expected + last-year) ──────────────── */
 function MergedChart({
-  series, pickPredicted, pickActual, period, metric, lang, mode, onPointClick,
+  series, pickPredicted, pickActual, period, metric, lang, mode, eventsByDate, onPointClick,
 }: {
   series: ForecastSeriesPoint[];
   pickPredicted: (s: ForecastSeriesPoint) => number;
@@ -86,6 +90,7 @@ function MergedChart({
   metric: "vehicles" | "passengers" | "trucks";
   lang: "ar" | "en";
   mode: "dark" | "light";
+  eventsByDate?: Map<string, EventInfo[]>;
   onPointClick?: (date: string) => void;
 }) {
   const [showLastYear, setShowLastYear] = useState(false);
@@ -96,7 +101,7 @@ function MergedChart({
   const labelFor = (s: ForecastSeriesPoint): string =>
     period === "month" ? dayMonthLabel(s.date, lang) : weekdayLabel(s.date, lang);
 
-  const { chartSeries, hasPrevYear } = useMemo(() => {
+  const { chartSeries, hasPrevYear, eventMarkers } = useMemo(() => {
     const actual = series.map((s, i) => {
       const v = pickActual(s);
       return { x: i, labelAr: labelFor(s), value: v != null ? Math.round(v) : null, unitAr: unit, rawDate: s.date };
@@ -117,9 +122,19 @@ function MergedChart({
       { key: "expected", labelAr: AR.expected, color: CHART_PALETTE.expected, dash: true, points: expected },
       { key: "lastYear", labelAr: AR.lastYear, color: CHART_PALETTE.lastYear, dash: true, points: lastYear },
     ];
-    return { chartSeries: out, hasPrevYear: lastYear.some((p) => p.value != null) };
+    // Top-3 peak events to annotate on the curve (one per top peak window).
+    const predValues = series.map((s) => {
+      const v = pickPredicted(s);
+      return v > 0 ? v : null;
+    });
+    const eventMarkers = selectPeakEventAnnotations(series, predValues, eventsByDate, 3).map((a) => ({
+      x: a.index,
+      labelAr: eventDisplayName(a.event, lang),
+    }));
+
+    return { chartSeries: out, hasPrevYear: lastYear.some((p) => p.value != null), eventMarkers };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series, period, metric, lang]);
+  }, [series, period, metric, lang, eventsByDate]);
 
   return (
     <RasedLightningChart
@@ -129,6 +144,7 @@ function MergedChart({
       xAxisTitleAr={period === "month" ? AR.xPeriod : AR.xDays}
       yAxisTitleAr={flow === "trucks" ? AR.yTrucks : AR.yPassengers}
       series={chartSeries}
+      eventMarkers={eventMarkers}
       showLastYear={showLastYear && hasPrevYear}
       onToggleLastYear={() => setShowLastYear((v) => !v)}
       lastYearDisabledHintAr={hasPrevYear ? undefined : (isAr ? "لا تتوفر بيانات العام الماضي" : "No last-year data")}

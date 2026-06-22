@@ -58,6 +58,8 @@ export interface RasedLightningChartProps {
   /** Disable the toggle (no last-year data) with an Arabic hint. */
   lastYearDisabledHintAr?: string;
   peakPoint?: RasedChartPeak;
+  /** Top peak events to annotate on the curve (week/month) — at most ~3. */
+  eventMarkers?: Array<{ x: number; labelAr: string }>;
   /** Drill-down: fired with the 0-based point index nearest the click. */
   onSelectIndex?: (index: number) => void;
   height?: number;
@@ -83,6 +85,7 @@ export const AR = {
   expected: "المتوقعة",
   lastYear: "العام الماضي",
   peak: "الذروة",
+  events: "أحداث",
   unitPassenger: "مسافر",
   unitTruck: "شاحنة",
   arrival: "قدوم",

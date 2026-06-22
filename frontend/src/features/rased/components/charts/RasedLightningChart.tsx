@@ -38,6 +38,7 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
     xAxisTitleAr,
     yAxisTitleAr,
     peakPoint,
+    eventMarkers,
     onSelectIndex,
     height = 320,
     mode = "dark",
@@ -134,6 +135,18 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
   const hovered = hoverX != null && geom ? buildHover(visibleSeries, hoverX) : null;
   const primary = hovered?.rows[0] ?? null; // crosshair-H + axis projections anchor on this
 
+  // Top peak-event annotations, anchored to the visible curve at each event day.
+  const eventAnchors =
+    geom && eventMarkers?.length
+      ? eventMarkers
+          .map((e) => {
+            const v = valueAtX(visibleSeries, e.x);
+            return v == null ? null : { x: e.x, labelAr: e.labelAr, value: v };
+          })
+          .filter((e): e is { x: number; labelAr: string; value: number } => e != null)
+      : [];
+  const hoveredEvent = hovered ? eventMarkers?.find((e) => e.x === hovered.x)?.labelAr ?? null : null;
+
   return (
     <div
       className={`rased-lc rased-lc-${mode}`}
@@ -176,6 +189,12 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
               {s.labelAr}
             </span>
           ))}
+          {eventAnchors.length ? (
+            <span className="rased-lc-legend-item">
+              <i className="rased-lc-legend-event" aria-hidden />
+              {AR.events}
+            </span>
+          ) : null}
         </div>
         {peak ? (
           <div className="rased-lc-peak-chip">
@@ -211,6 +230,16 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
             ))}
 
             {plot}
+
+            {/* Top peak-event markers (distinct ring) — always visible. */}
+            {eventAnchors.map((e) => (
+              <span
+                key={`ev${e.x}`}
+                className="rased-lc-event-marker"
+                style={{ left: px(e.x), top: py(e.value) }}
+                title={e.labelAr}
+              />
+            ))}
 
             {hovered && primary ? (
               <>
@@ -283,6 +312,12 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
                   </span>
                 </div>
               ))}
+              {hoveredEvent ? (
+                <div className="rased-lc-tip-event">
+                  <span className="rased-lc-event-dot-inline" aria-hidden />
+                  {hoveredEvent}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -305,6 +340,20 @@ function svgPath(s: RasedChartSeries, fx: (x: number) => number, fy: (v: number)
   }
   if (cur.length) segs.push(cur);
   return segs.filter((seg) => seg.length > 0).map((seg) => `M ${seg.join(" L ")}`).join(" ");
+}
+
+/** Value on the visible curve at x (actual → expected → last-year), for
+ *  anchoring event markers to whichever line is drawn there. */
+function valueAtX(visibleSeries: RasedChartSeries[], x: number): number | null {
+  for (const key of ["actual", "expected", "lastYear"] as const) {
+    const p = visibleSeries.find((s) => s.key === key)?.points.find((pt) => pt.x === x);
+    if (p && p.value != null) return p.value;
+  }
+  for (const s of visibleSeries) {
+    const p = s.points.find((pt) => pt.x === x);
+    if (p && p.value != null) return p.value;
+  }
+  return null;
 }
 
 /* ── Geometry ─────────────────────────────────────────────────────────────── */
