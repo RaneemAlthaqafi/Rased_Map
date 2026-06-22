@@ -6,11 +6,13 @@ import {
   fetchQmoResourceBoard,
   type QmoResourceBoardResponse,
 } from "@/lib/api/rased-api";
+import { trafficGroupLabel, type TrafficGroup } from "../lib/trafficFilters";
 import { QmoAssistantLauncher } from "./QmoAssistantLauncher";
 
 interface Props {
   port: PortSeed;
   selectedDate: string;
+  activeGroup?: TrafficGroup | null;
   lang: "ar" | "en";
   onOpenResourceStatus?: () => void;
   onOpenQmoAssistant?: () => void;
@@ -43,6 +45,7 @@ function ResourceIcon() {
 export function QmoResourceBoard({
   port,
   selectedDate,
+  activeGroup = null,
   lang,
   onOpenResourceStatus,
   onOpenQmoAssistant,
@@ -86,6 +89,7 @@ export function QmoResourceBoard({
   }, [port.portCd, selectedDate]);
 
   const title = isAr ? "حالة الموارد" : "Resource Status";
+  const activeFilterLabel = activeGroup ? trafficGroupLabel(activeGroup, lang) : null;
   const subtitle = isAr
     ? "\u062a\u0648\u0635\u064a\u0627\u062a \u0627\u0644\u0645\u0633\u0627\u0631\u0627\u062a \u0648\u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646 \u062d\u0633\u0628 \u0627\u0644\u0645\u0646\u0627\u0648\u0628\u0629"
     : "Lane and staffing recommendations by shift";
@@ -111,6 +115,9 @@ export function QmoResourceBoard({
             {isAr ? "\u0625\u062f\u0627\u0631\u0629 \u0645\u0648\u0627\u0631\u062f \u0627\u0644\u0645\u0646\u0641\u0630" : "Port Resource Management"}
           </span>
           <strong>{title}</strong>
+          {activeFilterLabel ? (
+            <span className="rased-resource-filter-chip">{activeFilterLabel}</span>
+          ) : null}
           {resourceState === "ready" && waitMin != null ? (
             <span className="rased-resource-wait">
               {isAr

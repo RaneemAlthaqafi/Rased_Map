@@ -14,6 +14,7 @@ import { useRealData } from "@/features/rased/api/useRealData";
 import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
 import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
 import { useI18n } from "@/lib/i18n/context";
+import { trafficGroupFromSegment } from "@/features/rased/lib/trafficFilters";
 import type {
   CongestionFilter,
   DateRange,
@@ -163,6 +164,10 @@ function RasedPageContent() {
     selectedPort && operationalState?.portCd === selectedPort.portCd
       ? operationalState
       : null;
+  const activeTrafficGroup = useMemo(
+    () => trafficGroupFromSegment(panelSegment, passengerDirection),
+    [panelSegment, passengerDirection],
+  );
   const isLeftRailOpen = !!selectedPort;
   const activeDayDetailGroup =
     dayDetailGroup ??
@@ -419,6 +424,7 @@ function RasedPageContent() {
               <QmoResourceDetailsPanel
                 port={selectedPort}
                 selectedDate={selectedDate}
+                activeGroup={activeTrafficGroup}
                 lang={lang}
                 onClose={() => openLeftRailDefault(selectedDate || todayKey())}
               />

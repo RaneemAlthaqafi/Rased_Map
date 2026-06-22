@@ -3,11 +3,13 @@
 import { useEffect } from "react";
 import type { PortSeed } from "../data/ports";
 import { PortNameWithFlag } from "../lib/portFlags";
+import { trafficGroupLabel, type TrafficGroup } from "../lib/trafficFilters";
 import { QmoResourceTable } from "./QmoResourceTable";
 
 interface Props {
   port: PortSeed;
   selectedDate: string;
+  activeGroup?: TrafficGroup | null;
   lang: "ar" | "en";
   onClose: () => void;
 }
@@ -15,6 +17,7 @@ interface Props {
 export function QmoResourceDetailsPanel({
   port,
   selectedDate,
+  activeGroup = null,
   lang,
   onClose,
 }: Props) {
@@ -45,6 +48,12 @@ export function QmoResourceDetailsPanel({
           <PortNameWithFlag port={port} lang={lang} className="is-inline" />
           <span aria-hidden>·</span>
           <span>{selectedDate}</span>
+          {activeGroup ? (
+            <>
+              <span aria-hidden>·</span>
+              <span className="rased-day-panel-filter-chip">{trafficGroupLabel(activeGroup, lang)}</span>
+            </>
+          ) : null}
         </div>
         <h2 className="rased-day-panel-title">
           <span className="rased-day-panel-day">
@@ -66,6 +75,7 @@ export function QmoResourceDetailsPanel({
           <QmoResourceTable
             portCd={Number(port.portCd)}
             selectedDate={selectedDate}
+            activeGroup={activeGroup}
             lang={lang}
           />
         </div>

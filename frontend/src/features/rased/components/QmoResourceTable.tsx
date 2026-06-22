@@ -7,6 +7,11 @@ import {
   type QmoResourceTableRow,
   type QmoResourceShiftCell,
 } from "@/lib/api/rased-api";
+import {
+  directionKindForGroup,
+  flowKindForGroup,
+  type TrafficGroup,
+} from "../lib/trafficFilters";
 
 type Lang = "ar" | "en";
 type DirectionFilter = "all" | "arrival" | "departure";
@@ -17,6 +22,7 @@ type StatusKind = "stable" | "attention" | "critical" | "empty";
 interface Props {
   portCd: number;
   selectedDate: string;
+  activeGroup?: TrafficGroup | null;
   lang: Lang;
 }
 
@@ -286,7 +292,7 @@ function buildFlatRows(rows: QmoResourceTableRow[]): FlatRow[] {
   return out;
 }
 
-export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
+export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, lang }: Props) {
   const labels = LABELS[lang];
   const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -296,6 +302,8 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
   const [procedureFilter, setProcedureFilter] = useState<string>("all");
   const [shiftFilter, setShiftFilter] = useState<ShiftFilter>("all");
   const [laneTypeFilter, setLaneTypeFilter] = useState<string>("");
+  const lockedDirectionFilter = activeGroup ? directionKindForGroup(activeGroup) : null;
+  const lockedLaneKind = activeGroup ? flowKindForGroup(activeGroup) : null;
 
   useEffect(() => {
     let active = true;
@@ -337,23 +345,48 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
     }
     return Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1], lang === "ar" ? "ar" : "en"));
   }, [table?.rows, lang]);
+  const lockedLaneTypeValue = useMemo(
+    () => (lockedLaneKind ? laneTypeOptions.find(([value]) => laneTypeKind(value) === lockedLaneKind)?.[0] ?? "" : ""),
+    [laneTypeOptions, lockedLaneKind],
+  );
 
-  // Lane type is a required filter (no "all"), so default to the first option.
+  // Lane type is a required filter (no "all"). If the top flow/movement filter
+  // is active, lock the table to the matching lane family and direction.
   useEffect(() => {
-    if (laneTypeOptions.length === 0) return;
+    if (laneTypeOptions.length === 0) {
+      if (laneTypeFilter) setLaneTypeFilter("");
+      return;
+    }
+    if (lockedLaneKind) {
+      const next = lockedLaneTypeValue;
+      if (laneTypeFilter !== next) setLaneTypeFilter(next);
+      return;
+    }
     if (!laneTypeOptions.some(([value]) => value === laneTypeFilter)) {
       setLaneTypeFilter(laneTypeOptions[0][0]);
     }
-  }, [laneTypeOptions, laneTypeFilter]);
+  }, [laneTypeOptions, laneTypeFilter, lockedLaneKind, lockedLaneTypeValue]);
 
-  const selectedLaneKind = laneTypeKind(laneTypeFilter);
+  useEffect(() => {
+    if (lockedDirectionFilter && directionFilter !== lockedDirectionFilter) {
+      setDirectionFilter(lockedDirectionFilter);
+    }
+  }, [directionFilter, lockedDirectionFilter]);
+
+  const effectiveDirectionFilter = lockedDirectionFilter ?? directionFilter;
+  const effectiveLaneTypeFilter = lockedLaneTypeValue || laneTypeFilter;
+  const selectedLaneKind = lockedLaneKind ?? laneTypeKind(effectiveLaneTypeFilter);
 
   const flatRows = useMemo(() => buildFlatRows(table?.rows ?? []), [table?.rows]);
 
   const filteredRows = useMemo(() => {
     const result = flatRows.filter((item) => {
-      if (laneTypeFilter && (item.row.laneType ?? "").trim() !== laneTypeFilter) return false;
-      if (directionFilter !== "all" && directionKind(item.row) !== directionFilter) return false;
+      if (lockedLaneKind) {
+        if (laneTypeKind(item.row.laneType) !== lockedLaneKind) return false;
+      } else if (laneTypeFilter && (item.row.laneType ?? "").trim() !== laneTypeFilter) {
+        return false;
+      }
+      if (effectiveDirectionFilter !== "all" && directionKind(item.row) !== effectiveDirectionFilter) return false;
       if (shiftFilter !== "all" && item.shiftId !== shiftFilter) return false;
       if (procedureFilter !== "all" && item.row.procedure !== procedureFilter) return false;
       return true;
@@ -369,13 +402,13 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
       return Number(a.shiftId) - Number(b.shiftId);
     });
     return result;
-  }, [flatRows, directionFilter, shiftFilter, procedureFilter, laneTypeFilter, lang]);
+  }, [flatRows, effectiveDirectionFilter, shiftFilter, procedureFilter, laneTypeFilter, lockedLaneKind, lang]);
 
   const hasActiveFilters =
-    directionFilter !== "all" || shiftFilter !== "all" || procedureFilter !== "all";
+    (!lockedDirectionFilter && directionFilter !== "all") || shiftFilter !== "all" || procedureFilter !== "all";
 
   function resetFilters() {
-    setDirectionFilter("all");
+    if (!lockedDirectionFilter) setDirectionFilter("all");
     setShiftFilter("all");
     setProcedureFilter("all");
   }
@@ -416,8 +449,9 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
           {laneTypeOptions.length > 0 ? (
             <select
               aria-label={labels.laneType}
-              value={laneTypeFilter}
+              value={effectiveLaneTypeFilter}
               onChange={(event) => setLaneTypeFilter(event.target.value)}
+              disabled={!!lockedLaneKind}
             >
               {laneTypeOptions.map(([value, label]) => (
                 <option key={value} value={value}>
@@ -429,8 +463,9 @@ export function QmoResourceTable({ portCd, selectedDate, lang }: Props) {
 
           <select
             aria-label={labels.direction}
-            value={directionFilter}
+            value={effectiveDirectionFilter}
             onChange={(event) => setDirectionFilter(event.target.value as DirectionFilter)}
+            disabled={!!lockedDirectionFilter}
           >
             <option value="all">{labels.direction}</option>
             <option value="arrival">{directionFilterLabel("arrival", selectedLaneKind, lang)}</option>

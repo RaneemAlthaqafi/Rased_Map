@@ -706,13 +706,14 @@
 .rased-panel-head-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .rased-panel-eyebrow { font-size: 10px; color: #4fbbbd; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; }
 .rased-panel-region { color: #d0dae8; margin-inline-start: 4px; font-weight: 500; }
-.rased-panel-title { font-size: 19px; font-weight: 700; margin-top: 0; color: #f4f7fd; line-height: 1.15; }
+.rased-panel-title { font-size: 19px; font-weight: 700; margin-top: 0; padding-bottom: 3px; color: #f4f7fd; line-height: 1.28; }
 .rased-port-name-with-flag {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   max-width: 100%;
+  padding-block: 1px 2px;
   vertical-align: middle;
 }
 .rased-port-name-with-flag > span:last-child {
@@ -731,16 +732,21 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  font-size: 17px;
+  overflow: hidden;
+  font-size: 0;
   line-height: 1;
-  background: linear-gradient(145deg, rgba(244, 247, 253, 0.14), rgba(79, 187, 189, 0.08));
+  background: rgba(244, 247, 253, 0.08);
   border: 1px solid rgba(244, 247, 253, 0.18);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.rased-flag-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 .rased-port-name-with-flag.is-inline .rased-port-flag {
   width: 19px;
   height: 19px;
-  font-size: 13px;
   box-shadow: none;
 }
 .rased-panel-close {
@@ -5135,6 +5141,8 @@
   color: #ffffff;
   font-size: 22px;
   font-weight: 800;
+  line-height: 1.32;
+  padding-bottom: 5px;
   letter-spacing: 0;
 }
 
@@ -6233,7 +6241,7 @@
 .rased-redesign-v02 .rased-daterange {
   display: grid !important;
   grid-template-columns: minmax(148px, 1fr) minmax(148px, 1fr);
-  align-items: stretch;
+  align-items: end;
   gap: 10px !important;
   min-height: auto !important;
   padding: 0 !important;
@@ -6244,16 +6252,17 @@
 .rased-redesign-v02 .rased-daterange-field {
   display: grid !important;
   grid-template-rows: auto auto;
-  gap: 6px !important;
-  min-height: 54px;
-  padding: 8px 12px 9px !important;
-  border: 1px solid rgba(79, 187, 189, 0.22);
-  border-radius: 10px;
-  background: rgba(4, 37, 42, 0.88);
+  gap: 5px !important;
+  min-height: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
 }
 
 .rased-redesign-v02 .rased-daterange-field-lbl {
-  font-size: 13px !important;
+  padding-inline: 4px;
+  font-size: 14px !important;
   line-height: 1.15 !important;
   font-weight: 800;
   letter-spacing: 0 !important;
@@ -6261,16 +6270,32 @@
   color: #d8edf0;
 }
 
+.rased-redesign-v02 .rased-date-input-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 148px;
+  height: 44px;
+  border: 1px solid rgba(79, 187, 189, 0.28);
+  border-radius: 10px;
+  background: rgba(4, 37, 42, 0.88);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.015);
+}
+
 .rased-redesign-v02 .rased-date-input {
   width: 100%;
   min-width: 0 !important;
-  padding: 0 !important;
+  height: 100%;
+  padding-block: 0 !important;
+  padding-inline: 40px 12px !important;
   border: 0 !important;
   background: transparent !important;
   color: #f4f7fd !important;
   color-scheme: dark !important;
   font-size: 15px !important;
   font-weight: 800;
+  direction: ltr;
+  text-align: left;
 }
 
 .rased-redesign-v02 .rased-daterange-arrow {
@@ -6279,11 +6304,37 @@
 
 .rased-redesign-v02 .rased-date-input::-webkit-calendar-picker-indicator {
   cursor: pointer;
-  opacity: 1 !important;
-  filter: invert(1) grayscale(1) brightness(2.6) contrast(1.15) !important;
+  opacity: 0 !important;
+  width: 32px;
+  height: 100%;
+  margin: 0;
+  position: absolute;
+  inset-inline-start: 4px;
+  z-index: 2;
 }
 
-.rased-redesign-v02.rased-shell-light .rased-daterange-field {
+.rased-redesign-v02 .rased-date-icon {
+  position: absolute;
+  inset-inline-start: 13px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  color: #f4f7fd;
+  transform: translateY(-50%);
+  pointer-events: none;
+  opacity: 0.96;
+}
+
+.rased-redesign-v02 .rased-date-icon svg {
+  width: 100%;
+  height: 100%;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-date-input-box {
   background: rgba(255, 255, 255, 0.86);
   border-color: rgba(11, 95, 116, 0.14);
 }
@@ -6297,15 +6348,46 @@
   color-scheme: light !important;
 }
 
-.rased-redesign-v02.rased-shell-light .rased-date-input::-webkit-calendar-picker-indicator {
-  filter: none !important;
-  opacity: 0.82 !important;
+.rased-redesign-v02.rased-shell-light .rased-date-icon {
+  color: #26485a;
+  opacity: 0.86;
 }
 
 @media (max-width: 768px) {
   .rased-redesign-v02 .rased-daterange {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.rased-redesign-v02 .rased-day-panel-filter-chip,
+.rased-redesign-v02 .rased-resource-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid rgba(96, 217, 221, 0.28);
+  border-radius: 999px;
+  background: rgba(96, 217, 221, 0.12);
+  color: #dffbfc;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.rased-redesign-v02 .rased-day-panel-filter-chip {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.rased-redesign-v02 .rased-resource-filter-chip {
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-day-panel-filter-chip,
+.rased-redesign-v02.rased-shell-light .rased-resource-filter-chip {
+  background: rgba(11, 95, 116, 0.08);
+  border-color: rgba(11, 95, 116, 0.14);
+  color: #0b5f74;
 }
 
 /* ── Unified LightningChart chart system (Rased v0.2) ───────────────────────

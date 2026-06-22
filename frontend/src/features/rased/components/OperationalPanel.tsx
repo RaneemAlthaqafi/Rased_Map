@@ -20,6 +20,7 @@ import { colorForGroup } from "../lib/colors";
 import { eventDisplayName, eventSummary } from "../lib/eventLabels";
 import { detectPeakWindows } from "../lib/peaks";
 import { PortNameWithFlag } from "../lib/portFlags";
+import type { TrafficGroup } from "../lib/trafficFilters";
 import {
   fetchEvents,
   fetchForecast,
@@ -55,8 +56,6 @@ interface Props {
   onResetView: () => void;
   onClose: () => void;
 }
-
-type TrafficGroup = 1 | 2 | 3 | 4;
 
 function segmentToGroup(seg: PanelSegment): number {
   if (seg === "car_in") return 1;
@@ -313,11 +312,13 @@ function UpcomingPeakAlerts({
   portCd,
   date,
   lang,
+  activeGroup = null,
   onInspectPeak,
 }: {
   portCd: number;
   date: string;
   lang: "ar" | "en";
+  activeGroup?: TrafficGroup | null;
   onInspectPeak?: (date: string, group: TrafficGroup) => void;
 }) {
   const isAr = lang === "ar";
@@ -337,7 +338,7 @@ function UpcomingPeakAlerts({
       return;
     }
 
-    const groups: TrafficGroup[] = [1, 2, 3, 4];
+    const groups: TrafficGroup[] = activeGroup ? [activeGroup] : [1, 2, 3, 4];
     Promise.all(
       groups.map((group) =>
         fetchHourlyForecast({ port_cd: portCd, group, date })
@@ -356,7 +357,7 @@ function UpcomingPeakAlerts({
     return () => {
       cancelled = true;
     };
-  }, [portCd, date]);
+  }, [portCd, date, activeGroup]);
 
   useEffect(() => {
     let cancelled = false;
@@ -729,6 +730,7 @@ export function OperationalPanel({
   );
 
   const region = isAr ? port.regionHint : port.regionHintEn;
+  const activeTrafficGroup = (segmentToGroup(segment) || passengerDirection) as TrafficGroup;
 
   // Person silhouette — used for passenger tabs.
   // Arrow direction: right = departure (مغادرة), left = arrival (قدوم).
@@ -981,6 +983,7 @@ export function OperationalPanel({
                   portCd={parseInt(port.portCd, 10)}
                   date={selectedDate}
                   lang={lang}
+                  activeGroup={grp as TrafficGroup}
                   onInspectPeak={(day, group) => onDayClick?.(day, groupDetailKind(group), group)}
                 />
               </section>
@@ -988,6 +991,7 @@ export function OperationalPanel({
                 <QmoResourceBoard
                   port={port}
                   selectedDate={selectedDate}
+                  activeGroup={grp as TrafficGroup}
                   lang={lang}
                   onOpenResourceStatus={onOpenResourceStatus}
                   onOpenQmoAssistant={onOpenQmoAssistant}
@@ -1030,6 +1034,7 @@ export function OperationalPanel({
                 portCd={parseInt(port.portCd, 10)}
                 date={selectedDate}
                 lang={lang}
+                activeGroup={activeTrafficGroup}
                 onInspectPeak={(day, group) => onDayClick?.(day, groupDetailKind(group), group)}
               />
             </section>
@@ -1039,6 +1044,7 @@ export function OperationalPanel({
               <QmoResourceBoard
                 port={port}
                 selectedDate={selectedDate}
+                activeGroup={activeTrafficGroup}
                 lang={lang}
                 onOpenResourceStatus={onOpenResourceStatus}
                 onOpenQmoAssistant={onOpenQmoAssistant}
