@@ -440,6 +440,27 @@
 }
 @keyframes rased-spin { to { transform: rotate(360deg); } }
 
+/* Congestion glow "heatmap": one soft colour glow per port (DOM marker), colour
+   = congestion level, size = level. Screen-blends on the dark basemap so it
+   reads as a glow and overlapping ports merge. */
+.rased-heat-glow-wrap { background: transparent !important; border: none !important; pointer-events: none; }
+.rased-heat-glow {
+  border-radius: 50%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: radial-gradient(circle closest-side,
+    rgba(var(--rgb), 0.82) 0%,
+    rgba(var(--rgb), 0.42) 40%,
+    rgba(var(--rgb), 0) 72%);
+}
+.rased-theme-light .rased-heat-glow {
+  mix-blend-mode: multiply;
+  background: radial-gradient(circle closest-side,
+    rgba(var(--rgb), 0.5) 0%,
+    rgba(var(--rgb), 0.28) 42%,
+    rgba(var(--rgb), 0) 72%);
+}
+
 /* Port markers — calm, no orbit pulse */
 .rased-port-wrap { background: transparent !important; border: none !important; }
 .rased-port {

@@ -244,6 +244,14 @@ function lerp(from: number, to: number, progress: number): number {
   return from + (to - from) * progress;
 }
 
+/** "#RRGGBB" → "r, g, b" for building rgba() gradients in inline styles. */
+function hexToRgb(hex: string): string {
+  const h = hex.replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  const n = parseInt(full, 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+}
+
 function zoomVisualProgress(zoom: number): number {
   return clamp01((zoom - 5.6) / 2.8);
 }
@@ -384,6 +392,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   const tileLayerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const heatLayerRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const glowLayerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const markersRef = useRef<Map<string, MarkerEntry>>(new Map());
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -840,6 +850,14 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     // sides based on RTL/LTR and stay clear of the panel + bottom strip.
     L.control.attribution({ position: "bottomleft", prefix: false }).addTo(map).addAttribution(base.attribution);
 
+    // Congestion glow pane — soft per-port colour glows that ARE the heatmap
+    // (replaces leaflet.heat, which can't render sparse points cleanly). Sits
+    // just above the tiles, below everything else, and ignores pointer events.
+    const glowPane = map.createPane("rased-heat-glow");
+    glowPane.style.zIndex = "350";
+    glowPane.style.pointerEvents = "none";
+    glowLayerRef.current = L.layerGroup().addTo(map);
+
     // Dedicated traffic panes: lanes sit just above the heat overlay (z 400),
     // vehicles above the lanes but below port markers (z 600) and country labels
     // (z 460) so port markers + labels always stay readable on top.
@@ -912,6 +930,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       heatLayerRef.current = null;
       laneLayerRef.current = null;
       vehicleLayerRef.current = null;
+      glowLayerRef.current = null;
       vehicleAnimRef.current = null;
       labelLayerRef.current = null;
       markersRef.current.forEach((entry) => entry.hoverCleanup?.());
@@ -1049,92 +1068,45 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     return m;
   }, [snapshots]);
 
-  // Heatmap
+  // Congestion glow "heatmap" — one soft radial glow per port, coloured by its
+  // congestion level and sized by it. Deterministic, unlike leaflet.heat (which
+  // either over-accumulated to a wash or diluted to nothing with 11 sparse
+  // points): a congested port is a big vivid red/orange glow, a calm one a small
+  // soft teal glow — readable from the glow alone. Glows pan/zoom natively (DOM
+  // markers), so no detach/redraw juggling.
   useEffect(() => {
     const L = leafletRef.current;
     const map = mapRef.current;
-    if (!L || !map) return;
-    if (!mapHasDrawableSize()) {
-      setHeatCanvasVisible(false);
-      queueHeatLayoutRetry();
-      return;
-    }
-    const heatVisuals = heatVisualsForZoom(currentZoom);
-    const points: [number, number, number][] = ports.flatMap((p) => {
-      const s = snapByPort.get(p.portCd);
-      // Filter by the numeric score so the map matches the KPI number exactly.
-      if (!congestionFilterMatches(congestionFilter, s)) return [];
-      return buildHeatPoints(p, s, computeHeatIntensity(s));
+    const glowLayer = glowLayerRef.current;
+    if (!L || !map || !glowLayer) return;
+    glowLayer.clearLayers();
+
+    const zp = clamp01((currentZoom - 5.2) / 3.0);
+    const sizeMul = 0.85 + zp * 1.15; // grows as you zoom in
+
+    ports.forEach((port) => {
+      const snap = snapByPort.get(port.portCd);
+      if (!congestionFilterMatches(congestionFilter, snap)) return;
+      if (!snap || snap.isReal !== true) return; // no glow for no-data ports
+      const level = snap.congestionLevel;
+      const rgb = hexToRgb(congestionColor(level).bg);
+      const base =
+        level === "severe" ? 205 : level === "high" ? 160 : level === "moderate" ? 124 : 94;
+      const size = Math.round(base * sizeMul);
+      const icon = L.divIcon({
+        className: "rased-heat-glow-wrap",
+        html: `<div class="rased-heat-glow" style="--rgb:${rgb};width:${size}px;height:${size}px"></div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+      });
+      L.marker([port.latitude, port.longitude], {
+        icon,
+        pane: "rased-heat-glow",
+        interactive: false,
+        keyboard: false,
+      }).addTo(glowLayer);
     });
-    const gradient = theme === "dark" ? HEAT_GRADIENT_DARK : HEAT_GRADIENT_LIGHT;
-    const heatOpts = {
-      radius: heatVisuals.radius,
-      blur: heatVisuals.blur,
-      max: 1.0,
-      minOpacity: heatVisuals.minOpacity,
-      maxZoom: 12,
-      gradient,
-    };
-
-    // Guard: a previous ref may point to a heat layer whose internal _map got
-    // detached (common with leaflet.heat after basemap swap or re-init).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const existing: any = heatLayerRef.current;
-    const stillAttached = existing && existing._map && map.hasLayer(existing);
-
-    if (!stillAttached) {
-      if (existing) {
-        try { existing.remove(); } catch { /* ignore */ }
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const heat = hardenHeatLayer((L as any).heatLayer(points, heatOpts));
-      try {
-        heat.addTo(map);
-        heatLayerRef.current = heat;
-        heatDetachedDuringMoveRef.current = false;
-      } catch {
-        try { heat.remove?.(); } catch { /* ignore */ }
-        heatLayerRef.current = null;
-        setHeatCanvasVisible(false);
-        queueHeatLayoutRetry();
-      }
-      return;
-    }
-
-    try {
-      existing.setLatLngs(points);
-      existing.setOptions(heatOpts);
-      refreshHeatCanvas();
-    } catch {
-      // Last-resort fallback: recreate the layer from scratch.
-      try { existing.remove(); } catch { /* ignore */ }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const heat = hardenHeatLayer((L as any).heatLayer(points, heatOpts));
-      try {
-        heat.addTo(map);
-        heatLayerRef.current = heat;
-        heatDetachedDuringMoveRef.current = false;
-      } catch {
-        try { heat.remove?.(); } catch { /* ignore */ }
-        heatLayerRef.current = null;
-        setHeatCanvasVisible(false);
-        queueHeatLayoutRetry();
-      }
-    }
-  }, [
-    ports,
-    snapByPort,
-    ready,
-    theme,
-    currentZoom,
-    congestionFilter,
-    heatLayoutToken,
-    mapHasDrawableSize,
-    queueHeatLayoutRetry,
-    hardenHeatLayer,
-    refreshHeatCanvas,
-    setHeatCanvasVisible,
-  ]);
+  }, [ports, snapByPort, congestionFilter, currentZoom, ready]);
 
   // Port markers
   useEffect(() => {
