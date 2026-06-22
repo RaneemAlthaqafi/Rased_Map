@@ -6357,10 +6357,20 @@
   width: 100%;
 }
 
-/* SVG plot layer — draws the series lines (inset by the gutters, same box the
-   overlay maps into). Strokes use non-scaling-stroke so they stay crisp. */
+/* Plot area — the data box (plot inset by the gutters). Everything that maps to
+   data coordinates (lines, markers, gridlines, crosshair, dots) lives here and
+   is positioned by percent of THIS box, so lines and dots always coincide. */
+.rased-lc-area {
+  position: absolute;
+  overflow: visible;
+}
+
+/* SVG line layer — fills the area; non-scaling-stroke keeps lines crisp. */
 .rased-lc-svg {
   position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: visible;
   pointer-events: none;
 }
@@ -6401,6 +6411,8 @@
 
 .rased-lc-grid-line {
   position: absolute;
+  left: 0;
+  right: 0;
   height: 0;
   border-top: 1px solid var(--rased-lc-grid, rgba(216, 237, 240, 0.14));
   transform: translateY(-0.5px);
@@ -6456,11 +6468,25 @@
   color: var(--rased-lc-muted, #9cb9c2);
 }
 
-.rased-lc-crosshair {
+/* "+" crosshair: vertical at the hovered X, horizontal at the primary value. */
+.rased-lc-cross-v {
   position: absolute;
+  top: 0;
+  bottom: 0;
   width: 0;
   border-left: 1px dashed rgba(244, 247, 253, 0.42);
   transform: translateX(-0.5px);
+  pointer-events: none;
+}
+
+.rased-lc-cross-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed rgba(244, 247, 253, 0.42);
+  transform: translateY(-0.5px);
+  pointer-events: none;
 }
 
 .rased-lc-dot {
@@ -6470,11 +6496,37 @@
   border-radius: 50%;
   transform: translate(-50%, -50%);
   box-shadow: 0 0 0 2px rgba(4, 37, 42, 0.92);
+  pointer-events: none;
 }
 
 .rased-lc-hit {
   position: absolute;
+  inset: 0;
   z-index: 2;
+}
+
+/* Hover projections onto the axes (the value at X / Y, like a cursor readout). */
+.rased-lc-axis-val {
+  position: absolute;
+  font-size: 12px;
+  font-weight: 700;
+  color: #04252a;
+  background: var(--rased-lc-axis, #d8edf0);
+  border-radius: 5px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.rased-lc-yval {
+  left: 2px;
+  transform: translateY(-50%);
+  text-align: center;
+}
+
+.rased-lc-xval {
+  transform: translateX(-50%);
 }
 
 .rased-lc-tip {
@@ -6529,8 +6581,11 @@
 }
 
 /* Light mode */
-.rased-lc-light .rased-lc-crosshair {
+.rased-lc-light .rased-lc-cross-v {
   border-left-color: rgba(20, 60, 70, 0.4);
+}
+.rased-lc-light .rased-lc-cross-h {
+  border-top-color: rgba(20, 60, 70, 0.4);
 }
 .rased-lc-light .rased-lc-dot {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92);
@@ -6576,6 +6631,30 @@
   height: 3px;
   border-radius: 2px;
   display: inline-block;
+}
+
+/* Live-chart legend + peak callout on one row above the plot. */
+.rased-lc-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 2px 0 8px;
+}
+
+.rased-lc-legend-mark {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+/* Dashed legend swatch — masks the (inline-colored) bar into dashes. */
+.rased-lc-legend-mark.is-dash {
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 9px);
+  mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 9px);
 }
 
 .rased-lc-axis-titles {
