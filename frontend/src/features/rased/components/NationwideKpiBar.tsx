@@ -9,7 +9,7 @@ import type {
   PortTrafficSnapshot,
   Timeframe,
 } from "../types";
-import { isCongestedSnapshot } from "../lib/congestion";
+import { congestionFilterMatches, isCongestedSnapshot } from "../lib/congestion";
 import { formatCompact, formatNum } from "../lib/format";
 
 interface Props {
@@ -114,19 +114,19 @@ export function NationwideKpiBar({
   const isAr = lang === "ar";
 
   const scope = useMemo(() => {
-    if (!selectedPortCd) return snapshots;
+    if (!selectedPortCd) return snapshots.filter((snapshot) => congestionFilterMatches(congestionFilter, snapshot));
     const hit = snapshots.filter((s) => s.portCd === selectedPortCd);
     return hit.length ? hit : snapshots;
-  }, [snapshots, selectedPortCd]);
+  }, [snapshots, selectedPortCd, congestionFilter]);
 
   const roll = useMemo(() => {
     const passengers = scope.reduce((s, x) => s + x.passengers, 0);
     const trucks = scope.reduce((s, x) => s + x.trucks, 0);
     const dailyVehicles = passengers + trucks;
     const vehiclesPerHr = Math.round(dailyVehicles / 24);
-    const congestedPorts = snapshots.filter(isCongestedSnapshot).length;
-    return { vehicles: vehiclesPerHr, passengers, trucks, congestedPorts };
-  }, [scope, snapshots]);
+    const congestedPorts = scope.filter(isCongestedSnapshot).length;
+    return { vehicles: vehiclesPerHr, passengers, trucks, congestedPorts, portsCount: scope.length };
+  }, [scope]);
 
   const portScoped = !!selectedPortCd;
   const activeFlow: FlowType =
@@ -254,7 +254,7 @@ export function NationwideKpiBar({
               <div className="rased-kpi-bar-copy">
                 <div className="rased-kpi-bar-val">
                   {formatNum(roll.congestedPorts, lang)}
-                  <span className="rased-kpi-bar-val-suffix">/{snapshots.length}</span>
+                  <span className="rased-kpi-bar-val-suffix">/{roll.portsCount}</span>
                 </div>
                 <div className="rased-kpi-bar-lbl">{isAr ? "منافذ مزدحمة" : "Congested ports"}</div>
               </div>

@@ -5132,18 +5132,26 @@
 }
 
 .rased-redesign-v02 .rased-panel-head {
-  padding: 14px 16px 12px;
+  padding: 14px 16px 18px;
   background: rgba(6, 28, 44, 0.72);
   border-bottom-color: var(--rased-v02-line);
+  overflow: visible;
 }
 
 .rased-redesign-v02 .rased-panel-title {
   color: #ffffff;
   font-size: 22px;
   font-weight: 800;
-  line-height: 1.32;
-  padding-bottom: 5px;
+  line-height: 1.58;
+  padding-bottom: 8px;
   letter-spacing: 0;
+  overflow: visible;
+}
+
+.rased-redesign-v02 .rased-panel-title-wrap,
+.rased-redesign-v02 .rased-panel-title .rased-port-name-with-flag,
+.rased-redesign-v02 .rased-panel-title .rased-port-name-with-flag > span:last-child {
+  overflow: visible;
 }
 
 .rased-redesign-v02 .rased-panel-eyebrow {
@@ -5447,6 +5455,8 @@
 .rased-redesign-v02 .rased-panel-head {
   background: rgba(4, 37, 42, 0.74);
   border-bottom-color: rgba(79, 187, 189, 0.20);
+  padding-bottom: 20px;
+  overflow: visible;
 }
 
 .rased-redesign-v02 .rased-hourly-card {
