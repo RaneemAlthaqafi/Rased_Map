@@ -126,14 +126,24 @@ def get_events_for_port(
 
     df = df.sort_values(["DATE_STR", "COUNTRY"])
     out: list[dict] = []
+
+    def optional_text(row: pd.Series, column: str) -> str | None:
+        value = str(row.get(column, "")).strip()
+        return value if value and value.lower() not in {"nan", "none", "nat"} else None
+
     for _, r in df.iterrows():
         out.append({
             "date": str(r["DATE_STR"]),
             "country": str(r["COUNTRY"]),
             "name": str(r["EVENT_NAME"]),
-            "type": str(r.get("EVENT_TYPE", "")).strip() or None,
-            "behavior": str(r.get("EVENT_BEHAVIOR", "")).strip() or None,
-            "category": str(r.get("EVENT_CATEGORY", "")).strip() or None,
+            "type": optional_text(r, "EVENT_TYPE"),
+            "behavior": optional_text(r, "EVENT_BEHAVIOR"),
+            "category": optional_text(r, "EVENT_CATEGORY"),
+            "country_ar": optional_text(r, "COUNTRY_AR"),
+            "name_ar": optional_text(r, "EVENT_NAME_AR"),
+            "type_ar": optional_text(r, "EVENT_TYPE_AR"),
+            "behavior_ar": optional_text(r, "EVENT_BEHAVIOR_AR"),
+            "category_ar": optional_text(r, "EVENT_CATEGORY_AR"),
         })
     return out
 

@@ -2,55 +2,8 @@ import type { EventInfo } from "@/lib/api/rased-api";
 
 type Lang = "ar" | "en";
 
-const COUNTRY_AR: Record<string, string> = {
-  KSA: "السعودية",
-  UAE: "الإمارات",
-  Kuwait: "الكويت",
-  Bahrain: "البحرين",
-  Qatar: "قطر",
-  Jordan: "الأردن",
-  Oman: "عُمان",
-  ME: "الشرق الأوسط",
-};
-
-const TYPE_AR: Record<string, string> = {
-  major: "حدث رئيسي",
-  event: "حدث",
-  minor: "ثانوي",
-};
-
-const CATEGORY_AR: Record<string, string> = {
-  religious: "ديني",
-  holiday: "إجازة",
-  public: "إجازة عامة",
-  national: "وطني",
-  school: "تعليمي",
-  education: "تعليمي",
-  sports: "رياضي",
-  sport: "رياضي",
-  cultural: "ثقافي",
-  weather: "طقس",
-  conflict: "تنبيه أمني",
-};
-
-const NAME_TRANSLATIONS: Array<[RegExp, string]> = [
-  [/\bRamadan\b/gi, "رمضان"],
-  [/\bEid\s*(al|-|ul)?\s*Fitr\b/gi, "عيد الفطر"],
-  [/\bEid\s*(al|-|ul)?\s*Adha\b/gi, "عيد الأضحى"],
-  [/\bHajj\b|\bHaj\b/gi, "الحج"],
-  [/\bSaudi\s+National\s+Day\b/gi, "اليوم الوطني السعودي"],
-  [/\bNational\s+Day\b/gi, "اليوم الوطني"],
-  [/\bFounding\s+Day\b/gi, "يوم التأسيس"],
-  [/\bIslamic\s+New\s+Year\b/gi, "رأس السنة الهجرية"],
-  [/\bProphet'?s?\s+Birthday\b|\bMawlid\b/gi, "المولد النبوي"],
-  [/\bSchool\s+Holiday\b/gi, "إجازة مدرسية"],
-  [/\bSchool\b/gi, "المدارس"],
-  [/\bHoliday\b/gi, "إجازة"],
-  [/\bF1\b|\bFormula\s*1\b/gi, "فورمولا 1"],
-  [/\bFootball\b/gi, "كرة القدم"],
-  [/\bMarathon\b/gi, "ماراثون"],
-  [/\bConflict\b/gi, "تنبيه أمني"],
-];
+const AR_EVENT_FALLBACK = "\u062d\u062f\u062b \u0645\u0624\u062b\u0631";
+const META_SEPARATOR = " \u00b7 ";
 
 export function cleanEventText(value: string | null | undefined): string {
   const raw = String(value ?? "").trim();
@@ -63,52 +16,65 @@ export function cleanEventText(value: string | null | undefined): string {
   return cleaned;
 }
 
-export function translateEventCountry(country: string | null | undefined, lang: Lang): string {
-  const value = cleanEventText(country);
-  if (!value) return "";
-  return lang === "ar" ? (COUNTRY_AR[value] ?? value) : value;
+function eventLabel(
+  value: string | null | undefined,
+  lang: Lang,
+  valueAr?: string | null,
+): string {
+  if (lang === "ar") {
+    const arabic = cleanEventText(valueAr);
+    if (arabic) return arabic;
+  }
+  return cleanEventText(value);
 }
 
-export function translateEventType(type: string | null | undefined, lang: Lang): string {
-  const value = cleanEventText(type);
-  if (!value) return "";
-  if (lang !== "ar") return value;
-  return TYPE_AR[value.toLowerCase()] ?? value;
+export function translateEventCountry(
+  country: string | null | undefined,
+  lang: Lang,
+  countryAr?: string | null,
+): string {
+  return eventLabel(country, lang, countryAr);
 }
 
-export function translateEventCategory(category: string | null | undefined, lang: Lang): string {
-  const value = cleanEventText(category);
-  if (!value) return "";
-  if (lang !== "ar") return value;
-  return CATEGORY_AR[value.toLowerCase()] ?? value;
+export function translateEventType(
+  type: string | null | undefined,
+  lang: Lang,
+  typeAr?: string | null,
+): string {
+  return eventLabel(type, lang, typeAr);
 }
 
-export function translateEventName(name: string | null | undefined, lang: Lang): string {
-  let value = cleanEventText(name);
-  if (!value || lang !== "ar") return value;
-  NAME_TRANSLATIONS.forEach(([pattern, replacement]) => {
-    value = value.replace(pattern, replacement);
-  });
-  return value;
+export function translateEventCategory(
+  category: string | null | undefined,
+  lang: Lang,
+  categoryAr?: string | null,
+): string {
+  return eventLabel(category, lang, categoryAr);
+}
+
+export function translateEventName(
+  name: string | null | undefined,
+  lang: Lang,
+  nameAr?: string | null,
+): string {
+  return eventLabel(name, lang, nameAr);
 }
 
 export function eventDisplayName(event: EventInfo, lang: Lang): string {
-  return translateEventName(event.name, lang) || (lang === "ar" ? "حدث مؤثر" : "Event");
+  return translateEventName(event.name, lang, event.name_ar) || (lang === "ar" ? AR_EVENT_FALLBACK : "Event");
 }
 
 export function eventMetaText(event: EventInfo, lang: Lang): string {
   return [
-    translateEventCountry(event.country, lang),
-    translateEventType(event.type, lang),
-    translateEventCategory(event.category, lang),
-  ].filter(Boolean).join(" · ");
+    translateEventCountry(event.country, lang, event.country_ar),
+    translateEventType(event.type, lang, event.type_ar),
+    translateEventCategory(event.category, lang, event.category_ar),
+  ].filter(Boolean).join(META_SEPARATOR);
 }
 
 export function eventSummary(events: EventInfo[], lang: Lang): string {
   if (events.length === 0) return "";
   const first = eventDisplayName(events[0], lang);
   if (events.length === 1) return first;
-  return lang === "ar"
-    ? `${first} +${events.length - 1}`
-    : `${first} +${events.length - 1}`;
+  return `${first} +${events.length - 1}`;
 }

@@ -533,12 +533,18 @@ _EVENT_ALIASES: dict[str, list[str]] = {
     "DATE": ["DATE", "DDATE", "DATE_START", "START_DATE"],
     "DATE_END": ["DATE_END", "END_DATE"],
     "DAY": ["DAY", "DAY_NAME"],
+    "DAY_AR": ["DAY_AR", "DAY_NAME_AR"],
     # Master file uses a comma-separated "Countries" cell; legacy used "Country".
     "COUNTRY": ["COUNTRY", "REGION", "COUNTRIES"],
+    "COUNTRY_AR": ["COUNTRY_AR", "REGION_AR", "COUNTRIES_AR"],
     "EVENT_TYPE": ["EVENT_TYPE", "TYPE"],
+    "EVENT_TYPE_AR": ["EVENT_TYPE_AR", "TYPE_AR"],
     "EVENT_BEHAVIOR": ["EVENT_BEHAVIOR", "BEHAVIOR"],
+    "EVENT_BEHAVIOR_AR": ["EVENT_BEHAVIOR_AR", "BEHAVIOR_AR"],
     "EVENT_NAME": ["EVENT_NAME", "NAME"],
+    "EVENT_NAME_AR": ["EVENT_NAME_AR", "NAME_AR"],
     "EVENT_CATEGORY": ["EVENT_CATEGORY_NEW", "EVENT_CATEGORY", "CATEGORY"],
+    "EVENT_CATEGORY_AR": ["EVENT_CATEGORY_NEW_AR", "EVENT_CATEGORY_AR", "CATEGORY_AR"],
     "PRESSURE_TIER": ["PRESSURE_TIER", "TIER"],
 }
 
@@ -556,6 +562,29 @@ _COUNTRY_NORMALISE: dict[str, str] = {
     "SA": "KSA", "KSA": "KSA", "SAUDI": "KSA", "SAUDI ARABIA": "KSA",
     "YE": "Yemen", "YEMEN": "Yemen",
     "ME": "ME", "ALL": "ME", "GCC": "ME", "REGION": "ME",
+    "\u0627\u0644\u0628\u062d\u0631\u064a\u0646": "Bahrain",
+    "\u0642\u0637\u0631": "Qatar",
+    "\u0627\u0644\u0643\u0648\u064a\u062a": "Kuwait",
+    "\u0639\u0645\u0627\u0646": "Oman",
+    "\u0627\u0644\u0623\u0631\u062f\u0646": "Jordan",
+    "\u0627\u0644\u0639\u0631\u0627\u0642": "Iraq",
+    "\u0627\u0644\u0625\u0645\u0627\u0631\u0627\u062a": "UAE",
+    "\u0627\u0644\u0633\u0639\u0648\u062f\u064a\u0629": "KSA",
+    "\u0627\u0644\u064a\u0645\u0646": "Yemen",
+    "\u0627\u0644\u0634\u0631\u0642 \u0627\u0644\u0623\u0648\u0633\u0637": "ME",
+}
+
+_COUNTRY_AR_BY_NORMALIZED: dict[str, str] = {
+    "Bahrain": "\u0627\u0644\u0628\u062d\u0631\u064a\u0646",
+    "Qatar": "\u0642\u0637\u0631",
+    "Kuwait": "\u0627\u0644\u0643\u0648\u064a\u062a",
+    "Oman": "\u0639\u0645\u0627\u0646",
+    "Jordan": "\u0627\u0644\u0623\u0631\u062f\u0646",
+    "Iraq": "\u0627\u0644\u0639\u0631\u0627\u0642",
+    "UAE": "\u0627\u0644\u0625\u0645\u0627\u0631\u0627\u062a",
+    "KSA": "\u0627\u0644\u0633\u0639\u0648\u062f\u064a\u0629",
+    "Yemen": "\u0627\u0644\u064a\u0645\u0646",
+    "ME": "\u0627\u0644\u0634\u0631\u0642 \u0627\u0644\u0623\u0648\u0633\u0637",
 }
 
 _MAX_EVENT_SPAN_DAYS = 120  # guard against runaway expansion of very long ranges
@@ -564,6 +593,21 @@ _MAX_EVENT_SPAN_DAYS = 120  # guard against runaway expansion of very long range
 def _normalise_country(token: str) -> str:
     t = str(token).strip()
     return _COUNTRY_NORMALISE.get(t.upper(), t) if t else ""
+
+
+def _split_event_list(value: object) -> list[str]:
+    """Split comma-separated event cells, accepting Arabic comma too."""
+    if value is None or pd.isna(value):
+        return []
+    raw = str(value).replace("\u060c", ",")
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def _clean_event_text(value: object) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    text = str(value).strip()
+    return "" if text.lower() in {"nan", "none", "nat"} else text
 
 
 def parse_events(path: Path) -> pd.DataFrame:
@@ -620,34 +664,77 @@ def parse_events(path: Path) -> pd.DataFrame:
     else:
         df["DATE_END"] = df["DATE"]
 
+    text_cols = [
+        "COUNTRY", "COUNTRY_AR",
+        "EVENT_NAME", "EVENT_NAME_AR",
+        "EVENT_TYPE", "EVENT_TYPE_AR",
+        "EVENT_BEHAVIOR", "EVENT_BEHAVIOR_AR",
+        "EVENT_CATEGORY", "EVENT_CATEGORY_AR",
+        "DAY", "DAY_AR",
+        "PRESSURE_TIER",
+    ]
+    for col in text_cols:
+        if col in df.columns:
+            df[col] = df[col].map(_clean_event_text)
     if "EVENT_TYPE" in df.columns:
-        df["EVENT_TYPE"] = df["EVENT_TYPE"].astype(str).str.strip().str.title()
-    df["EVENT_NAME"] = df["EVENT_NAME"].astype(str).str.strip()
+        df["EVENT_TYPE"] = df["EVENT_TYPE"].map(lambda v: v.title() if v else "")
 
-    # Explode multi-country cells, then normalise each code to the app vocabulary.
-    df["COUNTRY"] = df["COUNTRY"].astype(str).str.split(",")
-    df = df.explode("COUNTRY", ignore_index=True)
-    df["COUNTRY"] = df["COUNTRY"].map(_normalise_country)
-    df = df[df["COUNTRY"].astype(bool)]
-
-    # Expand each event to one row per active day (bounded) so it links to every
-    # forecast day it covers.
-    extra_cols = [c for c in ("EVENT_TYPE", "EVENT_BEHAVIOR", "EVENT_CATEGORY", "DAY") if c in df.columns]
+    # Expand each event to one row per country and active day. The normalised
+    # COUNTRY value remains the stable join key used by PORT_COUNTRY_MAP, while
+    # *_AR fields are display-only values for the Arabic UI.
+    extra_cols = [
+        c for c in (
+            "COUNTRY_AR",
+            "EVENT_NAME_AR",
+            "EVENT_TYPE",
+            "EVENT_TYPE_AR",
+            "EVENT_BEHAVIOR",
+            "EVENT_BEHAVIOR_AR",
+            "EVENT_CATEGORY",
+            "EVENT_CATEGORY_AR",
+            "DAY",
+            "DAY_AR",
+            "PRESSURE_TIER",
+        )
+        if c in df.columns
+    ]
     records: list[dict] = []
-    for row in df.itertuples(index=False):
-        start = getattr(row, "DATE")
-        end = getattr(row, "DATE_END")
+    for _, row in df.iterrows():
+        event_name = _clean_event_text(row.get("EVENT_NAME"))
+        if not event_name:
+            continue
+
+        country_tokens = _split_event_list(row.get("COUNTRY"))
+        if not country_tokens:
+            continue
+        country_ar_tokens = _split_event_list(row.get("COUNTRY_AR")) if "COUNTRY_AR" in df.columns else []
+
+        start = row["DATE"]
+        end = row["DATE_END"]
         span = (end - start).days
         days = [start] if (span < 0 or span > _MAX_EVENT_SPAN_DAYS) else pd.date_range(start, end, freq="D")
-        for d in days:
-            rec = {
-                "DATE_STR": d.strftime("%Y-%m-%d"),
-                "COUNTRY": getattr(row, "COUNTRY"),
-                "EVENT_NAME": getattr(row, "EVENT_NAME"),
-            }
-            for col in extra_cols:
-                rec[col] = getattr(row, col)
-            records.append(rec)
+
+        for country_index, country_token in enumerate(country_tokens):
+            country = _normalise_country(country_token)
+            if not country:
+                continue
+            country_ar = (
+                country_ar_tokens[country_index]
+                if country_index < len(country_ar_tokens)
+                else _COUNTRY_AR_BY_NORMALIZED.get(country, "")
+            )
+            for d in days:
+                rec = {
+                    "DATE_STR": d.strftime("%Y-%m-%d"),
+                    "COUNTRY": country,
+                    "EVENT_NAME": event_name,
+                }
+                for col in extra_cols:
+                    if col == "COUNTRY_AR":
+                        rec[col] = country_ar
+                    else:
+                        rec[col] = _clean_event_text(row.get(col))
+                records.append(rec)
 
     keep = ["DATE_STR", "COUNTRY", "EVENT_NAME", *extra_cols]
     out = (

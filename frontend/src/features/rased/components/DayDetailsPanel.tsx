@@ -222,9 +222,9 @@ function EventRow({ ev, lang }: { ev: EventInfo; lang: "ar" | "en" }) {
     sev === "major" ? "is-major" :
     sev === "event" ? "is-event" :
     "is-minor";
-  const country = translateEventCountry(ev.country, lang);
-  const category = translateEventCategory(ev.category, lang);
-  const type = translateEventType(ev.type, lang);
+  const country = translateEventCountry(ev.country, lang, ev.country_ar);
+  const category = translateEventCategory(ev.category, lang, ev.category_ar);
+  const type = translateEventType(ev.type, lang, ev.type_ar);
   const meta = eventMetaText(ev, lang);
 
   return (

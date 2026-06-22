@@ -125,6 +125,11 @@ export interface EventInfo {
   type?: string | null;       // Major / Event / Minor
   behavior?: string | null;   // Recurring / One-time / Seasonal
   category?: string | null;   // Religious / Sports / Cultural / ...
+  country_ar?: string | null;
+  name_ar?: string | null;
+  type_ar?: string | null;
+  behavior_ar?: string | null;
+  category_ar?: string | null;
 }
 
 export interface EventsUploadResult {

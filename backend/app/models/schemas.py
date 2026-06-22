@@ -146,6 +146,11 @@ class EventInfo(BaseModel):
     type: str | None = None       # Major / Event / Minor
     behavior: str | None = None   # Recurring / One-time / Seasonal
     category: str | None = None   # Religious / Sports / Cultural ...
+    country_ar: str | None = None
+    name_ar: str | None = None
+    type_ar: str | None = None
+    behavior_ar: str | None = None
+    category_ar: str | None = None
 
 
 class EventsUploadResult(BaseModel):

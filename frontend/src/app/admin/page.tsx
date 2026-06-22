@@ -612,11 +612,12 @@ function AdminPageContent() {
         <section className="rased-admin-section">
           <h2>4. Upload Regional Events &amp; Holidays</h2>
           <p className="rased-admin-desc">
-            Upload the regional events / holidays file. Expected columns:
-            <code>Date, Day, Country, Event_Type, Event_Behavior, Event_Name,
-            Day_Number, Event_Category_New</code>. Drives the &quot;why is there
-            congestion?&quot; explanations on the day-details panel — e.g. F1 Saudi GP,
-            Eid al-Adha, Dead Sea Marathon, etc.
+            Upload the regional events / holidays file. Current master columns:
+            <code>Date_Start, Date_End, Category, Category_AR, Event_Name,
+            Event_Name_AR, Countries, Countries_AR, Notes</code>. Legacy
+            <code>Date, Country, Event_Type, Event_Behavior, Event_Name,
+            Event_Category_New</code> files are still accepted. Drives the
+            &quot;why is there congestion?&quot; explanations on the day-details panel.
           </p>
 
           <div
