@@ -20,6 +20,13 @@ interface RasedMapProps {
   resetToken?: number;
   /** Called whenever the map theme toggles so the shell can sync. */
   onThemeChange?: (theme: "dark" | "light") => void;
+  /** When set, the map's theme is controlled by the shell instead of its own
+      internal toggle — used by embedded instances (e.g. the day-mode dashboard
+      cell) so they never drift from the shell theme. Hides the in-map toggle. */
+  themeOverride?: "dark" | "light";
+  /** "focus" disables the background-click deselect so an embedded map can't
+      tear down the dashboard that hosts it. Defaults to "full". */
+  interactionMode?: "full" | "focus";
 }
 
 type BasemapTheme = "dark" | "light";
@@ -372,7 +379,7 @@ function buildHoverHtml(
   `;
 }
 
-function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congestionFilter, resetToken, onThemeChange }: RasedMapProps) {
+function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congestionFilter, resetToken, onThemeChange, themeOverride, interactionMode = "full" }: RasedMapProps) {
   const { lang } = useI18n();
   const wrapRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -407,7 +414,15 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   const selectedFocusTimerRef = useRef<number | null>(null);
   const heatLayoutTimerRefs = useRef<number[]>([]);
   const [ready, setReady] = useState(false);
-  const [theme, setTheme] = useState<BasemapTheme>("dark");
+  const [internalTheme, setInternalTheme] = useState<BasemapTheme>("dark");
+  // Controlled when `themeOverride` is supplied (embedded instances), otherwise
+  // the map owns its own theme via the in-map toggle. Every downstream read of
+  // `theme` (basemap, markers, glow, wrap class) uses this effective value.
+  const theme: BasemapTheme = themeOverride ?? internalTheme;
+  // Read inside the once-registered map click handler so changing the prop
+  // never re-creates the map. "focus" suppresses background-click deselect.
+  const interactionModeRef = useRef(interactionMode);
+  interactionModeRef.current = interactionMode;
   const [currentZoom, setCurrentZoom] = useState(SA_ZOOM);
   const [heatLayoutToken, setHeatLayoutToken] = useState(0);
   const heatVisibilityFrameRef = useRef<number | null>(null);
@@ -875,6 +890,9 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
 
     map.on("click", () => {
       hideHoverTooltip();
+      // Embedded "focus" maps must not deselect the port — that would tear down
+      // the dashboard hosting them.
+      if (interactionModeRef.current === "focus") return;
       onPortSelect(null);
     });
     map.on("zoomend", () => {
@@ -1357,7 +1375,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   }, [resetToken, detachHeatLayer, queueNationalFrame]);
 
   const toggleTheme = useCallback(() => {
-    setTheme((t) => {
+    setInternalTheme((t) => {
       const next = t === "dark" ? "light" : "dark";
       onThemeChange?.(next);
       return next;
@@ -1376,6 +1394,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       <div ref={containerRef} className="rased-map" />
       <div ref={hoverTooltipRef} className="rased-cursor-tooltip" aria-hidden="true" />
       <div className="rased-map-controls">
+        {themeOverride == null && (
         <button type="button" className="rased-map-btn" onClick={toggleTheme} title={lang === "ar" ? "تبديل السمة" : "Toggle theme"}>
           {theme === "dark" ? (
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1387,6 +1406,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
             </svg>
           )}
         </button>
+        )}
         <button type="button" className="rased-map-btn" onClick={reset} title={lang === "ar" ? "إعادة العرض" : "Reset view"}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
