@@ -8,6 +8,9 @@ ARG GIT_SHA=dev
 ARG BUILD_DATE=unknown
 ARG IMAGE_TAG=local
 ARG RASED_BASE_PATH=
+# LightningChart JS license — inlined into the client bundle at build time
+# (NEXT_PUBLIC_*). Empty by default → lcjs uses the community license.
+ARG NEXT_PUBLIC_LCJS_LICENSE=
 
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV GIT_SHA=${GIT_SHA}
@@ -17,6 +20,7 @@ ENV RASED_BASE_PATH=${RASED_BASE_PATH}
 ENV NEXT_PUBLIC_RASED_BUILD_SHA=${GIT_SHA}
 ENV NEXT_PUBLIC_RASED_IMAGE_TAG=${IMAGE_TAG}
 ENV NEXT_PUBLIC_RASED_BASE_PATH=${RASED_BASE_PATH}
+ENV NEXT_PUBLIC_LCJS_LICENSE=${NEXT_PUBLIC_LCJS_LICENSE}
 
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund

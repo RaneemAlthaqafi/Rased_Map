@@ -6,11 +6,18 @@
  * / last-year / peak) are fixed; per-movement accent is available for callouts.
  */
 
+// Series colors drawn from the existing dashboard palette (lib/colors.ts +
+// format.ts) so the charts match the current government theme rather than
+// introducing a new one.
+//   actual   → teal      (existing "actual" color)
+//   expected → sky blue   (GROUP_ACCENTS departure)
+//   lastYear → amber      (GROUP_ACCENTS import — distinct, on-theme)
+//   peak     → red        (severe-congestion red)
 export const CHART_PALETTE = {
-  actual: "#60D9DD",
-  expected: "#8FB7FF",
-  lastYear: "#D6F75A",
-  peak: "#F43F5E",
+  actual: "#4FBBBD",
+  expected: "#5DADE2",
+  lastYear: "#FABB33",
+  peak: "#E84A41",
   events: "#B78CFF",
 } as const;
 

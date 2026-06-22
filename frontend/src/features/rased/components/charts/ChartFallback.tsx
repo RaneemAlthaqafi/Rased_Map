@@ -2,7 +2,7 @@
 
 import type { RasedLightningChartProps, RasedChartSeries } from "./chartTypes";
 import { AR } from "./chartTypes";
-import { resolveColors } from "./chartTheme";
+import { resolveColors, CHART_PALETTE } from "./chartTheme";
 import { chartNum } from "./chartFormat";
 
 /**
@@ -132,7 +132,7 @@ export function ChartFallback(props: RasedLightningChartProps) {
             />
           ))}
           {peak ? (
-            <circle cx={xAt(peak.x)} cy={yAt(peak.value)} r="5" fill="#F43F5E" stroke={colors.background === "transparent" ? "#04252a" : "#fff"} strokeWidth="1.5" />
+            <circle cx={xAt(peak.x)} cy={yAt(peak.value)} r="5" fill={CHART_PALETTE.peak} stroke={colors.background === "transparent" ? "#04252a" : "#fff"} strokeWidth="1.5" />
           ) : null}
           {tickIdx.map((xi) => {
             const lbl = ref?.points.find((p) => p.x === xi)?.labelAr ?? "";

@@ -44,6 +44,7 @@ jobs:
           GIT_SHA: ${{ github.sha }}
           RASED_IMAGE_TAG: stagingv0.2
           NEXT_TELEMETRY_DISABLED: "1"
+          NEXT_PUBLIC_LCJS_LICENSE: ${{ secrets.LCJS_LICENSE }}
         run: npm run build
 
   build:
@@ -82,5 +83,6 @@ jobs:
             BUILD_DATE=${{ steps.meta.outputs.build_date }}
             IMAGE_TAG=stagingv0.2
             RASED_BASE_PATH=
+            NEXT_PUBLIC_LCJS_LICENSE=${{ secrets.LCJS_LICENSE }}
           cache-from: type=gha,scope=rased-frontend-v02
           cache-to: type=gha,mode=max,scope=rased-frontend-v02

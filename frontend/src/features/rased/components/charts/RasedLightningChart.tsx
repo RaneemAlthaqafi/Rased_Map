@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RasedLightningChartProps, RasedChartSeries } from "./chartTypes";
 import { AR } from "./chartTypes";
-import { resolveColors, CHART_PALETTE, CHART_LINE } from "./chartTheme";
+import { resolveColors, CHART_PALETTE, CHART_LINE, CHART_FONTS } from "./chartTheme";
 import { chartNum } from "./chartFormat";
 import { ChartFallback } from "./ChartFallback";
 
@@ -81,7 +81,19 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
 
     (async () => {
       try {
+        // The Arabic UI font (Thmanyah, next/font display:swap) loads async.
+        // lcjs draws labels to a canvas that does NOT inherit CSS fonts and
+        // paints once on init — if the web font isn't ready yet, Arabic falls
+        // back to a font that may lack/shape glyphs poorly. Wait for fonts so
+        // the canvas uses the real Arabic font.
         const lc = await import("@lightningchart/lcjs");
+        try {
+          if (typeof document !== "undefined" && document.fonts?.ready) {
+            await document.fonts.ready;
+          }
+        } catch {
+          /* fonts API unavailable — proceed with whatever is loaded */
+        }
         if (disposed || !containerRef.current) return;
         chart = buildChart(lc, containerRef.current, props, visibleSeries, peak);
       } catch {
@@ -186,6 +198,13 @@ function derivePeak(visibleSeries: RasedChartSeries[]): DerivedPeak | null {
   return best;
 }
 
+// lcjs's style records are extremely deeply generic — letting tsc infer the
+// chained style-mutator calls blows the type-checker's heap. These aliases keep
+// the styling calls loosely typed (runtime is identical); core data calls stay
+// fully typed.
+type LcAny = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type LcMut = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
 /* ── lcjs chart construction (runs only client-side, after dynamic import) ──── */
 function buildChart(
   lc: typeof import("@lightningchart/lcjs"),
@@ -205,42 +224,84 @@ function buildChart(
     emptyLine,
     emptyFill,
     AxisTickStrategies,
-    UIElementBuilders,
     StipplePatterns,
   } = lc;
 
   const mode = props.mode ?? "dark";
   const lang = props.lang ?? "ar";
   const colors = resolveColors(mode);
+  // License is read from env (NEXT_PUBLIC_* is inlined at build time). A trial /
+  // deployment key also requires licenseInformation (appTitle + company) to
+  // validate; without a key lcjs falls back to the community license.
   const license = process.env.NEXT_PUBLIC_LCJS_LICENSE;
-
-  const engine = lightningChart(license ? { license } : {});
+  const engine = lightningChart(
+    license
+      ? {
+          license,
+          licenseInformation: {
+            appTitle: process.env.NEXT_PUBLIC_LCJS_APP_TITLE || "LightningChart JS Trial",
+            company: process.env.NEXT_PUBLIC_LCJS_COMPANY || "LightningChart Ltd.",
+          },
+        }
+      : {},
+  );
   const chart = engine.ChartXY({
     container,
     theme: mode === "light" ? Themes.light : Themes.darkGold,
   });
 
-  // Title is rendered in HTML above the canvas; keep the canvas clean.
+  // lcjs draws labels onto a canvas that does NOT inherit CSS fonts. Pull the
+  // page's resolved (Arabic) font off the container and force it onto every
+  // text element so Arabic shapes correctly instead of falling back.
+  const fontFamily =
+    (typeof getComputedStyle !== "undefined" && getComputedStyle(container).fontFamily) ||
+    '"Segoe UI", Tahoma, Arial, sans-serif';
+
+  const solid = (hexA: string) => new SolidFill({ color: ColorHEX(hexA) });
+  const axisTextFill = solid(colors.axisText);
+  const axisLineStroke = new SolidLine({ thickness: 1, fillStyle: solid(toHexA(colors.axisText, 0.28)) });
+  const gridStroke = new SolidLine({ thickness: 1, fillStyle: solid(toHexA(colors.axisText, 0.1)) });
+
+  // Title is rendered in HTML above the canvas; keep the canvas clean and let
+  // the dark app theme show through (transparent background, not darkGold's).
   chart.setTitle("");
+  chart.setTitleFillStyle(emptyFill);
   chart.setBackgroundFillStyle(emptyFill);
   chart.setSeriesBackgroundFillStyle(emptyFill);
-  chart.setPadding({ left: 6, right: 16, top: 6, bottom: 4 });
+  chart.setPadding({ left: 8, right: 18, top: 8, bottom: 6 });
   chart.setCursorMode("show-all");
 
   const axisX = chart.getDefaultAxisX();
   const axisY = chart.getDefaultAxisY();
 
-  const axisStroke = new SolidLine({
-    thickness: 1,
-    fillStyle: new SolidFill({ color: ColorHEX(toHexA(colors.axisText, 0.35)) }),
-  });
-  axisX.setStrokeStyle(axisStroke);
-  axisY.setStrokeStyle(axisStroke);
+  axisX.setStrokeStyle(axisLineStroke);
+  axisY.setStrokeStyle(emptyLine);
   axisX.setTitle(props.xAxisTitleAr);
   axisY.setTitle(props.yAxisTitleAr);
 
-  // X axis: categorical labels from the reference series (longest non-null run),
-  // decimated so dense charts (24 hourly points) don't overlap.
+  // lcjs style records are deeply generic; chaining many style mutators makes
+  // tsc do pathological inference (heap blow-up). These callbacks are typed
+  // loosely on purpose — runtime is unaffected. Keep this isolated to styling.
+  const font = (f: LcMut, size: number, weight?: number) => {
+    const out = f.setFamily(fontFamily).setSize(size);
+    return weight ? out.setWeight(weight) : out;
+  };
+  for (const ax of [axisX, axisY]) {
+    (ax as LcAny).setTitleFont((f: LcMut) => font(f, CHART_FONTS.axisTitle, 600));
+    (ax as LcAny).setTitleFillStyle(solid(colors.mutedText));
+  }
+  const styleTicks = (ticks: LcMut, gridForY: boolean): LcMut =>
+    ticks
+      .setMinorTickStyle((m: LcMut) => m.setLabelFillStyle(emptyFill).setTickStyle(emptyLine).setGridStrokeStyle(emptyLine))
+      .setMajorTickStyle((m: LcMut) =>
+        m
+          .setLabelFont((f: LcMut) => font(f, CHART_FONTS.axisTick))
+          .setLabelFillStyle(axisTextFill)
+          .setTickStyle(gridForY ? emptyLine : axisLineStroke)
+          .setGridStrokeStyle(gridForY ? gridStroke : emptyLine),
+      );
+
+  // X label lookup from the reference series (longest non-null run).
   const ref =
     [...visibleSeries].sort(
       (a, b) =>
@@ -249,29 +310,28 @@ function buildChart(
     )[0] ?? visibleSeries[0];
   const xLabels = new Map<number, string>();
   ref.points.forEach((p) => xLabels.set(p.x, p.labelAr));
-  const xs = ref.points.map((p) => p.x);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const tickIdx = decimate(ref.points.map((p) => p.x));
+  const xsArr = ref.points.map((p) => p.x);
+  const minX = Math.min(...xsArr);
+  const maxX = Math.max(...xsArr);
 
-  axisX.setTickStrategy(AxisTickStrategies.Empty);
+  // X axis: Numeric strategy auto-decimates labels (no overlap); the formatter
+  // maps each integer index to its Arabic label. No vertical gridlines.
   axisX.setInterval({ start: minX - 0.4, end: maxX + 0.4, stopAxisAfter: false });
-  for (const xi of tickIdx) {
-    const label = xLabels.get(xi) ?? "";
-    axisX
-      .addCustomTick(UIElementBuilders.AxisTickMajor)
-      .setValue(xi)
-      .setTextFormatter(() => label);
-  }
+  axisX.setTickStrategy(AxisTickStrategies.Numeric, (ticks) =>
+    styleTicks(ticks as LcMut, false).setFormattingFunction((v: number) => {
+      const i = Math.round(v);
+      return Math.abs(v - i) < 1e-6 ? (xLabels.get(i) ?? "") : "";
+    }),
+  );
 
-  // Y axis: grouped Latin numbers, 0-based, with a little headroom.
+  // Y axis: grouped Latin numbers, 0-based, faint horizontal gridlines.
   const yMax = Math.max(
     1,
     ...visibleSeries.flatMap((s) => s.points.map((p) => p.value ?? 0)),
   );
   axisY.setInterval({ start: 0, end: yMax * 1.12, stopAxisAfter: false });
   axisY.setTickStrategy(AxisTickStrategies.Numeric, (ticks) =>
-    ticks.setFormattingFunction((v) => chartNum(v, lang)),
+    styleTicks(ticks as LcMut, true).setFormattingFunction((v: number) => chartNum(v, lang)),
   );
 
   // Series, drawn back-to-front: last-year first (sits behind), then expected,
@@ -330,6 +390,13 @@ function buildChart(
   // (mouse always moves before clicking, so this is accurate at click time).
   let lastIndex: number | null = peak ? peak.x : null;
 
+  // Arabic font on the tooltip text so the result table shapes correctly.
+  (chart as LcAny).setCursor((cursor: LcMut) =>
+    cursor.setResultTable((table: LcMut) =>
+      table.setTextFont((f: LcMut) => f.setFamily(fontFamily).setSize(CHART_FONTS.tooltip)),
+    ),
+  );
+
   // One tooltip listing every visible series at the hovered X (spec §11).
   chart.setCursorFormatting((_chart, hit, hits) => {
     const list = (hits && hits.length ? hits : [hit]).filter(Boolean);
@@ -346,7 +413,7 @@ function buildChart(
         { text: `${chartNum(Math.round(h.y), lang)} ${unit}`.trim() },
       ]);
     }
-    return rows as ReturnType<Parameters<typeof chart.setCursorFormatting>[0]>;
+    return rows as LcAny;
   });
 
   // Drill-down: clicking the plot opens the point nearest the cursor.
@@ -369,18 +436,6 @@ function buildChart(
 }
 
 /* ── helpers ──────────────────────────────────────────────────────────────── */
-
-/** Pick a readable subset of x-indices so ticks never overlap (≤ ~8 labels). */
-function decimate(indices: number[]): number[] {
-  const n = indices.length;
-  if (n <= 9) return indices;
-  const step = Math.ceil(n / 8);
-  const out: number[] = [];
-  for (let i = 0; i < n; i += step) out.push(indices[i]);
-  const last = indices[n - 1];
-  if (out[out.length - 1] !== last) out.push(last);
-  return out;
-}
 
 /** Apply an alpha to a hex/rgb color string for axis/grid tints. */
 function toHexA(color: string, alpha: number): string {
