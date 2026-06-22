@@ -454,10 +454,13 @@ function buildChart(
 
   const axisX = chart.getDefaultAxisX();
   const axisY = chart.getDefaultAxisY();
+  // Hide the lcjs axis chrome (the HTML overlay provides labels). Empty ticks +
+  // emptyLine stroke self-collapse the axis to ~0 thickness, so the series area
+  // still ≈ canvas − padding. NOTE: do NOT setThickness(0) — collapsing an axis
+  // to zero thickness also stops its series from drawing.
   for (const ax of [axisX, axisY]) {
     ax.setTickStrategy(AxisTickStrategies.Empty);
     ax.setStrokeStyle(emptyLine);
-    ax.setThickness(0);
     (ax as LcAny).setTitle("");
   }
   axisX.setInterval({ start: geom.xStart, end: geom.xEnd, stopAxisAfter: false });
