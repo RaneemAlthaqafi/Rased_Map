@@ -6357,12 +6357,39 @@
   width: 100%;
 }
 
-.rased-lc-canvas-layer {
-  position: relative;
-  width: 100%;
-  min-height: 180px;
-  overflow: hidden;
-  border-radius: 8px;
+/* SVG plot layer — draws the series lines (inset by the gutters, same box the
+   overlay maps into). Strokes use non-scaling-stroke so they stay crisp. */
+.rased-lc-svg {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* Point markers + peak — HTML so they're true circles, positioned with the same
+   fx/fy as the lines, so they sit exactly on the line. */
+.rased-lc-marker {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  box-shadow: 0 0 0 2px rgba(4, 37, 42, 0.55);
+}
+
+.rased-lc-peak-marker {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #e84a41;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  box-shadow: 0 0 0 3px rgba(232, 74, 65, 0.25), 0 0 10px rgba(232, 74, 65, 0.55);
+}
+
+.rased-lc-light .rased-lc-marker {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7);
 }
 
 .rased-lc-overlay {

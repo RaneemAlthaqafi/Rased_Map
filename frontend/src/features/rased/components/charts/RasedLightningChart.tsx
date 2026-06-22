@@ -1,37 +1,36 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { RasedLightningChartProps, RasedChartSeries } from "./chartTypes";
 import { AR } from "./chartTypes";
 import { resolveColors, CHART_PALETTE, CHART_LINE } from "./chartTheme";
 import { chartNum } from "./chartFormat";
-import { ChartFallback } from "./ChartFallback";
 
 /**
  * The one Rased chart. Drives Today (hourly), Week, Month and the day-details
  * left rail so they never drift visually.
  *
- * Why lcjs only draws the lines: LightningChart renders text onto a WebGL
- * canvas with its own glyph layout that does NOT apply Arabic shaping or bidi —
- * Arabic comes out as isolated, reversed letters ("عدد" → "ددع"). So lcjs draws
- * ONLY the data (lines, points, peak) with its axes collapsed to zero, and every
- * piece of Arabic (axis titles, X labels, tooltip) is an HTML overlay the
- * browser shapes correctly. The overlay aligns to the canvas via shared gutter
- * constants (the canvas is inset by exactly these gutters, lcjs has 0 padding /
- * 0 axis thickness, so data→pixel mapping matches on both sides).
- *
- * lcjs is loaded with a dynamic `import()` inside `useEffect` so it never runs
- * during SSR / `next build` and is code-split out. Disposed on unmount, rebuilt
- * when the data changes. If lcjs can't init (no WebGL / load error) we render a
- * readable static `<ChartFallback>` instead of crashing.
+ * Rendered as SVG lines + HTML chrome, NOT LightningChart's WebGL canvas.
+ * Reasons learned the hard way: lcjs draws canvas text with no Arabic shaping /
+ * bidi (labels came out reversed and disjoint), its plot area can't be aligned
+ * pixel-perfectly to an HTML overlay (hover dots missed the line points), and it
+ * stamps a trial watermark. For a ≤30-point operational chart none of lcjs's
+ * WebGL value applies. Here the lines, point markers, peak, crosshair, dots,
+ * gridlines, axis labels and tooltip ALL use one coordinate system (the same
+ * `fx`/`fy` over a gutter-inset plot box), so everything lines up exactly and
+ * the browser shapes every Arabic label correctly.
  */
 
-// Plot gutters (px). Shared by the lcjs canvas inset AND the HTML overlay so the
-// drawn lines line up exactly with the axis labels / crosshair / tooltip.
+// Plot gutters (px). The SVG plot box and the HTML overlay share these, so the
+// lines, markers, labels and crosshair all map to the same pixels.
 const PAD_L = 58;
 const PAD_R = 16;
 const PAD_T = 12;
 const PAD_B = 46;
+
+// SVG user-space size (arbitrary; preserveAspectRatio="none" stretches it to the
+// plot box). Strokes use non-scaling-stroke so they stay crisp + uniform.
+const VB = 1000;
 
 export function RasedLightningChart(props: RasedLightningChartProps) {
   const {
@@ -50,12 +49,9 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
     lang = "ar",
   } = props;
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [failed, setFailed] = useState(false);
   const [hoverX, setHoverX] = useState<number | null>(null);
 
-  // The series actually drawn: drop last-year when toggled off, drop series
-  // with no real points.
+  // Drawn series: drop last-year when toggled off, drop empty series.
   const visibleSeries = useMemo<RasedChartSeries[]>(
     () =>
       series.filter(
@@ -66,20 +62,12 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
     [series, showLastYear],
   );
 
-  // Stable signature → recompute geometry / rebuild the chart only when
-  // something visible changes (not on every render or hover).
   const signature = useMemo(
     () =>
-      JSON.stringify({
-        mode,
-        s: visibleSeries.map((s) => ({
-          k: s.key,
-          c: s.color,
-          d: s.dash,
-          p: s.points.map((p) => [p.x, p.value]),
-        })),
-      }),
-    [mode, visibleSeries],
+      JSON.stringify(
+        visibleSeries.map((s) => ({ k: s.key, c: s.color, d: s.dash, p: s.points.map((p) => [p.x, p.value]) })),
+      ),
+    [visibleSeries],
   );
 
   const geom = useMemo(
@@ -88,58 +76,67 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
     [signature],
   );
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || !geom) return;
-
-    let disposed = false;
-    let chart: { dispose: () => unknown } | null = null;
-
-    (async () => {
-      try {
-        const lc = await import("@lightningchart/lcjs");
-        // lcjs measures the container once at init and renders blank if it
-        // reads 0×0. Wait (up to a few frames) until the container actually
-        // has a size before creating the chart.
-        for (let i = 0; i < 10; i++) {
-          const c = containerRef.current;
-          if (disposed) return;
-          if (c && c.clientWidth > 0 && c.clientHeight > 0) break;
-          await new Promise<void>((r) => requestAnimationFrame(() => r()));
-        }
-        if (disposed || !containerRef.current) return;
-        chart = buildChart(lc, containerRef.current, mode, visibleSeries, geom);
-      } catch {
-        if (!disposed) setFailed(true);
-      }
-    })();
-
-    return () => {
-      disposed = true;
-      if (chart) {
-        try {
-          chart.dispose();
-        } catch {
-          /* already gone */
-        }
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geom, mode]);
-
-  if (failed) {
-    return <ChartFallback {...props} />;
-  }
-
   const colors = resolveColors(mode);
   const peak = geom?.peak ?? null;
 
-  // Fraction helpers (0..1 within the plot box). Shared with the lcjs interval.
+  // Fractions (0..1 within the plot box) → shared by SVG + HTML.
   const fx = (x: number) => (geom ? (x - geom.xStart) / (geom.xEnd - geom.xStart) : 0);
   const fy = (v: number) => (geom ? 1 - v / geom.yEnd : 0);
-  // CSS position inside the gutter-inset plot box.
   const leftAt = (x: number) => `calc(${PAD_L}px + (100% - ${PAD_L + PAD_R}px) * ${fx(x)})`;
   const topAt = (v: number) => `calc(${PAD_T}px + (100% - ${PAD_T + PAD_B}px) * ${fy(v)})`;
+
+  // Back-to-front: last-year, expected, then actual on top.
+  const drawList = useMemo(() => {
+    const order: Record<string, number> = { lastYear: 0, expected: 1, actual: 2 };
+    return [...visibleSeries].sort((a, b) => (order[a.key] ?? 1) - (order[b.key] ?? 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+
+  // Static plot (lines + point markers). Memoized so hover doesn't re-render it.
+  const plot = useMemo(() => {
+    if (!geom) return null;
+    return (
+      <>
+        <svg
+          className="rased-lc-svg"
+          viewBox={`0 0 ${VB} ${VB}`}
+          preserveAspectRatio="none"
+          style={{ top: PAD_T, left: PAD_L, right: PAD_R, bottom: PAD_B }}
+          aria-hidden
+        >
+          {drawList.map((s) => (
+            <path
+              key={s.key}
+              d={svgPath(s, fx, fy)}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={s.key === "lastYear" ? CHART_LINE.lastYearWidth : CHART_LINE.width}
+              strokeDasharray={s.key === "expected" ? "7 5" : s.key === "lastYear" ? "1.5 5" : undefined}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </svg>
+        {/* Point markers (HTML → perfect circles, same coords as the lines). */}
+        {drawList.map((s) =>
+          s.points
+            .filter((p) => p.value != null)
+            .map((p) => (
+              <span
+                key={`${s.key}-${p.x}`}
+                className="rased-lc-marker"
+                style={{ left: leftAt(p.x), top: topAt(p.value as number), background: s.color }}
+              />
+            )),
+        )}
+        {peak ? (
+          <span className="rased-lc-peak-marker" style={{ left: leftAt(peak.x), top: topAt(peak.value) }} />
+        ) : null}
+      </>
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, mode]);
 
   const hovered = hoverX != null && geom ? buildHover(visibleSeries, hoverX) : null;
 
@@ -169,11 +166,7 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
               title={lastYearDisabledHintAr || undefined}
               aria-pressed={showLastYear ? "true" : "false"}
             >
-              <span
-                className="rased-lc-year-swatch"
-                style={{ background: CHART_PALETTE.lastYear }}
-                aria-hidden
-              />
+              <span className="rased-lc-year-swatch" style={{ background: CHART_PALETTE.lastYear }} aria-hidden />
               {AR.lastYear}
             </button>
           ) : null}
@@ -192,65 +185,52 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
       {!geom ? (
         <div className="rased-lc-empty" style={{ height }}>{AR.noData}</div>
       ) : (
-        // dir=ltr: the canvas is drawn left→right (time rightward); positioning
-        // overlay elements physically avoids RTL mirroring them off the data.
+        // dir=ltr: data is plotted left→right; physical positioning avoids RTL
+        // mirroring the points off the lines.
         <div className="rased-lc-plot" style={{ height }} dir="ltr">
-          {/* lcjs canvas — a normal-flow block with an explicit pixel height so
-              lcjs reads a non-zero size at init (an absolutely-positioned
-              container can measure as zero and never recover). lcjs padding (=
-              the gutters) keeps the drawn series inside the overlay's box. */}
-          <div
-            ref={containerRef}
-            className="rased-lc-canvas-layer"
-            style={{ height }}
-            role="img"
-            aria-label={titleAr}
-          />
-
-          {/* HTML chrome — all Arabic lives here so the browser shapes it. */}
-          <div className="rased-lc-overlay" aria-hidden>
-            {/* Horizontal gridlines + Y labels */}
-            {geom.yTicks.map((v) => (
-              <div key={`g${v}`} className="rased-lc-grid-line" style={{ top: topAt(v), left: PAD_L, right: PAD_R }} />
-            ))}
-            {geom.yTicks.map((v) => (
-              <div key={`y${v}`} className="rased-lc-ylabel" style={{ top: topAt(v), width: PAD_L }}>
-                {chartNum(v, lang)}
-              </div>
-            ))}
-
-            {/* X labels */}
-            {geom.xTicks.map((t) => (
-              <div key={`x${t.x}`} className="rased-lc-xlabel" style={{ left: leftAt(t.x), bottom: PAD_B - 24 }}>
-                {t.label}
-              </div>
-            ))}
-
-            {/* Axis titles */}
-            <div className="rased-lc-axis-title-y" style={{ bottom: PAD_B }}>
-              <span>{yAxisTitleAr}</span>
+          {/* Gridlines + Y labels */}
+          {geom.yTicks.map((v) => (
+            <div key={`g${v}`} className="rased-lc-grid-line" style={{ top: topAt(v), left: PAD_L, right: PAD_R }} />
+          ))}
+          {geom.yTicks.map((v) => (
+            <div key={`y${v}`} className="rased-lc-ylabel" style={{ top: topAt(v), width: PAD_L }}>
+              {chartNum(v, lang)}
             </div>
-            <div className="rased-lc-axis-title-x" style={{ left: PAD_L, right: PAD_R }}>
-              {xAxisTitleAr}
-            </div>
+          ))}
 
-            {/* Crosshair + per-series dots on hover */}
-            {hovered ? (
-              <>
-                <div className="rased-lc-crosshair" style={{ left: leftAt(hovered.x), top: PAD_T, bottom: PAD_B }} />
-                {hovered.rows.map((r) => (
-                  <span
-                    key={`d${r.key}`}
-                    className="rased-lc-dot"
-                    style={{ left: leftAt(hovered.x), top: topAt(r.value), background: r.color }}
-                  />
-                ))}
-              </>
-            ) : null}
+          {/* Lines + markers (memoized) */}
+          {plot}
+
+          {/* X labels */}
+          {geom.xTicks.map((t) => (
+            <div key={`x${t.x}`} className="rased-lc-xlabel" style={{ left: leftAt(t.x), bottom: PAD_B - 24 }}>
+              {t.label}
+            </div>
+          ))}
+
+          {/* Axis titles */}
+          <div className="rased-lc-axis-title-y" style={{ bottom: PAD_B }}>
+            <span>{yAxisTitleAr}</span>
+          </div>
+          <div className="rased-lc-axis-title-x" style={{ left: PAD_L, right: PAD_R }}>
+            {xAxisTitleAr}
           </div>
 
-          {/* Hover/click capture — sits over the canvas so lcjs gets no events
-              (no accidental zoom) and we own the tooltip + drill-down. */}
+          {/* Crosshair + per-series dots on hover */}
+          {hovered ? (
+            <>
+              <div className="rased-lc-crosshair" style={{ left: leftAt(hovered.x), top: PAD_T, bottom: PAD_B }} />
+              {hovered.rows.map((r) => (
+                <span
+                  key={`d${r.key}`}
+                  className="rased-lc-dot"
+                  style={{ left: leftAt(hovered.x), top: topAt(r.value), background: r.color }}
+                />
+              ))}
+            </>
+          ) : null}
+
+          {/* Hover/click capture */}
           <div
             className="rased-lc-hit"
             style={{ top: PAD_T, left: PAD_L, right: PAD_R, bottom: PAD_B, cursor: onSelectIndex ? "pointer" : "crosshair" }}
@@ -292,6 +272,29 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
   );
 }
 
+/* ── SVG path ─────────────────────────────────────────────────────────────── */
+function svgPath(
+  s: RasedChartSeries,
+  fx: (x: number) => number,
+  fy: (v: number) => number,
+): string {
+  const segs: string[][] = [];
+  let cur: string[] = [];
+  for (const p of s.points) {
+    if (p.value == null) {
+      if (cur.length) segs.push(cur);
+      cur = [];
+      continue;
+    }
+    cur.push(`${(fx(p.x) * VB).toFixed(2)},${(fy(p.value) * VB).toFixed(2)}`);
+  }
+  if (cur.length) segs.push(cur);
+  return segs
+    .filter((seg) => seg.length > 0)
+    .map((seg) => `M ${seg.join(" L ")}`)
+    .join(" ");
+}
+
 /* ── Geometry ─────────────────────────────────────────────────────────────── */
 type DerivedPeak = { x: number; value: number; xLabelAr: string };
 interface Geom {
@@ -307,7 +310,6 @@ interface Geom {
 
 function computeGeom(visibleSeries: RasedChartSeries[]): Geom | null {
   if (!visibleSeries.length) return null;
-  // Reference series = longest non-null run → owns the X labels.
   const ref =
     [...visibleSeries].sort(
       (a, b) =>
@@ -322,10 +324,7 @@ function computeGeom(visibleSeries: RasedChartSeries[]): Geom | null {
   const xStart = minX - 0.5;
   const xEnd = maxX + 0.5;
 
-  const yMax = Math.max(
-    1,
-    ...visibleSeries.flatMap((s) => s.points.map((p) => p.value ?? 0)),
-  );
+  const yMax = Math.max(1, ...visibleSeries.flatMap((s) => s.points.map((p) => p.value ?? 0)));
   const { yEnd, ticks: yTicks } = computeYAxis(yMax);
 
   return {
@@ -340,7 +339,6 @@ function computeGeom(visibleSeries: RasedChartSeries[]): Geom | null {
   };
 }
 
-/** ≤ ~8 evenly-spaced X labels so they never overlap. */
 function decimateTicks(points: RasedChartSeries["points"]): Array<{ x: number; label: string }> {
   const n = points.length;
   const pick = (p: RasedChartSeries["points"][number]) => ({ x: p.x, label: p.labelAr });
@@ -353,7 +351,6 @@ function decimateTicks(points: RasedChartSeries["points"]): Array<{ x: number; l
   return out;
 }
 
-/** Nice rounded Y axis: 0 → niceMax with even steps, small headroom over the data. */
 function computeYAxis(yMax: number): { yEnd: number; ticks: number[] } {
   const max = Math.max(1, yMax);
   const step = niceNum(max / 4, true);
@@ -394,7 +391,6 @@ interface Hover { x: number; labelAr: string; rows: HoverRow[] }
 function buildHover(visibleSeries: RasedChartSeries[], x: number): Hover | null {
   let labelAr = "";
   const rows: HoverRow[] = [];
-  // Display order: actual, expected, last-year.
   const order: Record<string, number> = { actual: 0, expected: 1, lastYear: 2 };
   const sorted = [...visibleSeries].sort((a, b) => (order[a.key] ?? 1) - (order[b.key] ?? 1));
   for (const s of sorted) {
@@ -405,120 +401,4 @@ function buildHover(visibleSeries: RasedChartSeries[], x: number): Hover | null 
   }
   if (!rows.length) return null;
   return { x, labelAr, rows };
-}
-
-/* ── lcjs construction — lines / points / peak only (no canvas text) ───────── */
-// lcjs style records are deeply generic; chaining mutators blows tsc's heap, so
-// the few styling calls are loosely typed (runtime identical).
-type LcAny = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-
-function buildChart(
-  lc: typeof import("@lightningchart/lcjs"),
-  container: HTMLDivElement,
-  mode: "dark" | "light",
-  visibleSeries: RasedChartSeries[],
-  geom: Geom,
-): { dispose: () => unknown } {
-  const {
-    lightningChart,
-    Themes,
-    PointShape,
-    SolidLine,
-    DashedLine,
-    SolidFill,
-    ColorHEX,
-    emptyLine,
-    emptyFill,
-    AxisTickStrategies,
-    StipplePatterns,
-  } = lc;
-
-  // License from env (NEXT_PUBLIC_* inlined at build); trial/deployment keys
-  // also need licenseInformation. No key → community license.
-  const license = process.env.NEXT_PUBLIC_LCJS_LICENSE;
-  const engine = lightningChart(
-    license
-      ? {
-          license,
-          licenseInformation: {
-            appTitle: process.env.NEXT_PUBLIC_LCJS_APP_TITLE || "LightningChart JS Trial",
-            company: process.env.NEXT_PUBLIC_LCJS_COMPANY || "LightningChart Ltd.",
-          },
-        }
-      : {},
-  );
-  const chart = engine.ChartXY({
-    container,
-    theme: mode === "light" ? Themes.light : Themes.darkGold,
-  });
-
-  // Strip all chrome — the HTML overlay owns axes/labels/tooltip. Transparent
-  // so the app theme shows through. The canvas fills the plot; lcjs padding ==
-  // the overlay gutters, so the series area lands exactly on the gutter box the
-  // overlay maps data into (axes have 0 thickness, so plot = canvas - padding).
-  chart.setTitle("");
-  chart.setTitleFillStyle(emptyFill);
-  chart.setBackgroundFillStyle(emptyFill);
-  chart.setSeriesBackgroundFillStyle(emptyFill);
-  chart.setPadding({ left: PAD_L, right: PAD_R, top: PAD_T, bottom: PAD_B });
-  chart.setCursorMode(undefined);
-
-  const axisX = chart.getDefaultAxisX();
-  const axisY = chart.getDefaultAxisY();
-  // Hide the lcjs axis chrome (the HTML overlay provides labels). Empty ticks +
-  // emptyLine stroke self-collapse the axis to ~0 thickness, so the series area
-  // still ≈ canvas − padding. NOTE: do NOT setThickness(0) — collapsing an axis
-  // to zero thickness also stops its series from drawing.
-  for (const ax of [axisX, axisY]) {
-    ax.setTickStrategy(AxisTickStrategies.Empty);
-    ax.setStrokeStyle(emptyLine);
-    (ax as LcAny).setTitle("");
-  }
-  axisX.setInterval({ start: geom.xStart, end: geom.xEnd, stopAxisAfter: false });
-  axisY.setInterval({ start: 0, end: geom.yEnd, stopAxisAfter: false });
-
-  // Back-to-front: last-year, then expected, then actual on top.
-  const order: Record<string, number> = { lastYear: 0, expected: 1, actual: 2 };
-  const drawList = [...visibleSeries].sort((a, b) => (order[a.key] ?? 1) - (order[b.key] ?? 1));
-  for (const s of drawList) {
-    const color = ColorHEX(s.color);
-    const fill = new SolidFill({ color });
-    const lineStyle =
-      s.key === "lastYear"
-        ? new DashedLine({ thickness: CHART_LINE.lastYearWidth, fillStyle: fill, pattern: StipplePatterns.Dotted })
-        : s.dash
-          ? new DashedLine({ thickness: CHART_LINE.width, fillStyle: fill, pattern: StipplePatterns.Dashed })
-          : new SolidLine({ thickness: CHART_LINE.width, fillStyle: fill });
-
-    const ls = chart
-      .addPointLineSeries()
-      .setName(s.labelAr)
-      .setPointShape(PointShape.Circle)
-      .setStrokeStyle(lineStyle)
-      .setPointFillStyle(fill)
-      .setPointSize(CHART_LINE.pointSize);
-
-    const px: number[] = [];
-    const py: number[] = [];
-    for (const p of s.points) {
-      if (p.value == null) continue;
-      px.push(p.x);
-      py.push(p.value);
-    }
-    ls.appendSamples({ x: px, y: py });
-  }
-
-  // Peak marker — emphasised point, excluded from any solve.
-  if (geom.peak) {
-    chart
-      .addPointLineSeries()
-      .setStrokeStyle(emptyLine)
-      .setPointShape(PointShape.Circle)
-      .setPointFillStyle(new SolidFill({ color: ColorHEX(CHART_PALETTE.peak) }))
-      .setPointSize(13)
-      .setCursorEnabled(false)
-      .appendSamples({ x: [geom.peak.x], y: [geom.peak.value] });
-  }
-
-  return { dispose: () => chart.dispose() };
 }
