@@ -8,7 +8,7 @@ import { formatDateFull, formatNum } from "../lib/format";
 import { colorForGroup } from "../lib/colors";
 import { RasedLightningChart } from "./charts/RasedLightningChart";
 import { CHART_PALETTE } from "./charts/chartTheme";
-import { AR, type FlowType, type MovementType, type RasedChartSeries } from "./charts/chartTypes";
+import { AR, flowUnit, xAxisTitle, yAxisTitle, type FlowType, type MovementType, type RasedChartSeries } from "./charts/chartTypes";
 import {
   eventDisplayName,
   eventMetaText,
@@ -283,7 +283,7 @@ function GroupRow({
   const flow: FlowType = group <= 2 ? "passengers" : "trucks";
   const movement: MovementType =
     group === 1 ? "arrival" : group === 2 ? "departure" : group === 3 ? "import" : "export";
-  const unit = flow === "trucks" ? AR.unitTruck : AR.unitPassenger;
+  const unit = flowUnit(flow, lang);
 
   const series = useMemo<RasedChartSeries[]>(() => {
     const map = new Map<number, number | null>();
@@ -295,8 +295,8 @@ function GroupRow({
       unitAr: unit,
       rawHour: h,
     }));
-    return [{ key: "actual", labelAr: "الحركة الحالية", color: CHART_PALETTE.actual, points }];
-  }, [hourly, unit]);
+    return [{ key: "actual", labelAr: isAr ? "الحركة الحالية" : "Current movement", color: CHART_PALETTE.actual, points }];
+  }, [hourly, isAr, unit]);
 
   const hasAny = series[0].points.some((p) => p.value != null);
 
@@ -329,8 +329,8 @@ function GroupRow({
             flowType={flow}
             movementType={movement}
             titleAr=""
-            xAxisTitleAr={AR.xTime}
-            yAxisTitleAr={flow === "trucks" ? AR.yTrucks : AR.yPassengers}
+            xAxisTitleAr={xAxisTitle("day", lang)}
+            yAxisTitleAr={yAxisTitle(flow, lang)}
             series={series}
             showLastYear={false}
             height={190}

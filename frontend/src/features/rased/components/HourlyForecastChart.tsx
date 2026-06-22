@@ -7,8 +7,11 @@ import { RasedLightningChart } from "./charts/RasedLightningChart";
 import { CHART_PALETTE } from "./charts/chartTheme";
 import {
   AR,
-  flowUnitAr,
-  movementLabelAr,
+  flowUnit,
+  movementLabel,
+  periodTitle,
+  xAxisTitle,
+  yAxisTitle,
   type FlowType,
   type MovementType,
   type RasedChartSeries,
@@ -54,7 +57,7 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }
   }, [portCd, group, date]);
 
   const flow = flowForGroup(group);
-  const unit = flowUnitAr(flow);
+  const unit = flowUnit(flow, lang);
 
   // Fill 0..23 so the x-axis is always a full day, even with sparse data.
   const series = useMemo<RasedChartSeries[]>(() => {
@@ -67,7 +70,7 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }
       unitAr: unit,
       rawHour: h,
     }));
-    return [{ key: "actual", labelAr: "الحركة الحالية", color: CHART_PALETTE.actual, points }];
+    return [{ key: "actual", labelAr: isAr ? "الحركة الحالية" : "Current movement", color: CHART_PALETTE.actual, points }];
   }, [rows, unit]);
 
   const total = useMemo(
@@ -86,17 +89,18 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }
     return <div className="rased-dual-empty">{isAr ? "لا توجد بيانات ساعية لهذا اليوم" : "No hourly data for this date"}</div>;
   }
 
-  const movementAr = movementLabelAr(movementForGroup(group));
+  const movement = movementForGroup(group);
+  const movementName = movementLabel(movement, lang);
 
   return (
     <RasedLightningChart
       period="day"
       flowType={flow}
-      movementType={movementForGroup(group)}
-      titleAr={AR.titleDay}
-      takeawayAr={`${movementAr} · ${isAr ? "الإجمالي اليومي" : "Daily total"}: ${formatNum(Math.round(total), lang)}`}
-      xAxisTitleAr={AR.xTime}
-      yAxisTitleAr={flow === "trucks" ? AR.yTrucks : AR.yPassengers}
+      movementType={movement}
+      titleAr={periodTitle("day", lang)}
+      takeawayAr={`${movementName} · ${isAr ? "الإجمالي اليومي" : "Daily total"}: ${formatNum(Math.round(total), lang)}`}
+      xAxisTitleAr={xAxisTitle("day", lang)}
+      yAxisTitleAr={yAxisTitle(flow, lang)}
       series={series}
       showLastYear={false}
       height={300}

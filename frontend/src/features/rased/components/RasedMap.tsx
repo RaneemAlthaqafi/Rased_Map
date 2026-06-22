@@ -244,13 +244,6 @@ function lerp(from: number, to: number, progress: number): number {
   return from + (to - from) * progress;
 }
 
-/** "#RRGGBB" → "r, g, b" for building rgba() gradients in inline styles. */
-function hexToRgb(hex: string): string {
-  const h = hex.replace("#", "");
-  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
-  const n = parseInt(full, 16);
-  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
-}
 
 function zoomVisualProgress(zoom: number): number {
   return clamp01((zoom - 5.6) / 2.8);
@@ -1089,13 +1082,15 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       if (!congestionFilterMatches(congestionFilter, snap)) return;
       if (!snap || snap.isReal !== true) return; // no glow for no-data ports
       const level = snap.congestionLevel;
-      const rgb = hexToRgb(congestionColor(level).bg);
+      // Hotter congestion → bigger thermal blob. The thermal ramp itself
+      // (red→…→teal) is in CSS per level, so the core temperature reads the
+      // congestion and the blob fades through cooler bands like a real heatmap.
       const base =
-        level === "severe" ? 205 : level === "high" ? 160 : level === "moderate" ? 124 : 94;
+        level === "severe" ? 230 : level === "high" ? 178 : level === "moderate" ? 138 : 102;
       const size = Math.round(base * sizeMul);
       const icon = L.divIcon({
         className: "rased-heat-glow-wrap",
-        html: `<div class="rased-heat-glow" style="--rgb:${rgb};width:${size}px;height:${size}px"></div>`,
+        html: `<div class="rased-heat-glow lvl-${level}" style="width:${size}px;height:${size}px"></div>`,
         iconSize: [size, size],
         iconAnchor: [size / 2, size / 2],
       });

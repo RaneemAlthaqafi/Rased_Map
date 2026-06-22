@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { RasedLightningChartProps, RasedChartSeries } from "./chartTypes";
-import { AR } from "./chartTypes";
+import { AR, chartText } from "./chartTypes";
 import { resolveColors, CHART_PALETTE, CHART_LINE } from "./chartTheme";
 import { chartNum } from "./chartFormat";
 
@@ -71,6 +71,14 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
 
   const colors = resolveColors(mode);
   const peak = geom?.peak ?? null;
+  const title = chartText(titleAr, lang);
+  const takeaway = chartText(takeawayAr, lang);
+  const xTitle = chartText(xAxisTitleAr, lang);
+  const yTitle = chartText(yAxisTitleAr, lang);
+  const lastYearLabel = chartText(AR.lastYear, lang);
+  const peakLabel = chartText(peakPoint?.labelAr ?? AR.peak, lang);
+  const eventsLabel = chartText(AR.events, lang);
+  const noDataLabel = chartText(AR.noData, lang);
 
   // Fractions within the AREA box (0..1). Used for both SVG and HTML so they
   // map to the same pixel. `pct` for HTML inside the area; the SVG uses fx*VB.
@@ -157,11 +165,11 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
         ["--rased-lc-grid" as string]: colors.grid,
       }}
     >
-      {titleAr || takeawayAr || onToggleLastYear ? (
+      {title || takeaway || onToggleLastYear ? (
         <div className="rased-lc-head">
           <div className="rased-lc-head-text">
-            {titleAr ? <h3 className="rased-lc-title">{titleAr}</h3> : null}
-            {takeawayAr ? <p className="rased-lc-takeaway">{takeawayAr}</p> : null}
+            {title ? <h3 className="rased-lc-title">{title}</h3> : null}
+            {takeaway ? <p className="rased-lc-takeaway">{takeaway}</p> : null}
           </div>
 
           {onToggleLastYear ? (
@@ -174,7 +182,7 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
               aria-pressed={showLastYear ? "true" : "false"}
             >
               <span className="rased-lc-year-swatch" style={{ background: CHART_PALETTE.lastYear }} aria-hidden />
-              {AR.lastYear}
+              {lastYearLabel}
             </button>
           ) : null}
         </div>
@@ -186,20 +194,20 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
           {legend.map((s) => (
             <span key={s.key} className="rased-lc-legend-item">
               <i className={`rased-lc-legend-mark ${s.key === "actual" ? "" : "is-dash"}`} style={{ background: s.color }} />
-              {s.labelAr}
+              {chartText(s.labelAr, lang)}
             </span>
           ))}
           {eventAnchors.length ? (
             <span className="rased-lc-legend-item">
               <i className="rased-lc-legend-event" aria-hidden />
-              {AR.events}
+              {eventsLabel}
             </span>
           ) : null}
         </div>
         {peak ? (
           <div className="rased-lc-peak-chip">
             <span className="rased-lc-peak-dot" aria-hidden />
-            <span className="rased-lc-peak-label">{peakPoint?.labelAr ?? AR.peak}</span>
+            <span className="rased-lc-peak-label">{peakLabel}</span>
             <span className="rased-lc-peak-x">{peak.xLabelAr}</span>
             <strong className="rased-lc-peak-val">{chartNum(Math.round(peak.value), lang)}</strong>
           </div>
@@ -207,7 +215,7 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
       </div>
 
       {!geom ? (
-        <div className="rased-lc-empty" style={{ height }}>{AR.noData}</div>
+        <div className="rased-lc-empty" style={{ height }}>{noDataLabel}</div>
       ) : (
         <div className="rased-lc-plot" style={{ height }} dir="ltr">
           {/* Y labels (left gutter) */}
@@ -283,16 +291,16 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
           {/* X-axis projection of the hovered point */}
           {hovered ? (
             <div className="rased-lc-axis-val rased-lc-xval" style={{ left: leftAt(hovered.x), bottom: PAD_B - 26 }}>
-              {hovered.labelAr}
+              {chartText(hovered.labelAr, lang)}
             </div>
           ) : null}
 
           {/* Axis titles */}
           <div className="rased-lc-axis-title-y" style={{ bottom: PAD_B }}>
-            <span>{yAxisTitleAr}</span>
+            <span>{yTitle}</span>
           </div>
           <div className="rased-lc-axis-title-x" style={{ left: PAD_L, right: PAD_R }}>
-            {xAxisTitleAr}
+            {xTitle}
           </div>
 
           {/* Tooltip — every visible series at the hovered X */}
@@ -302,13 +310,13 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
               style={{ left: leftAt(hovered.x), top: PAD_T + 4 }}
               dir={lang === "ar" ? "rtl" : "ltr"}
             >
-              <div className="rased-lc-tip-head">{hovered.labelAr}</div>
+              <div className="rased-lc-tip-head">{chartText(hovered.labelAr, lang)}</div>
               {hovered.rows.map((r) => (
                 <div key={`t${r.key}`} className="rased-lc-tip-row">
                   <span className="rased-lc-tip-swatch" style={{ background: r.color }} />
-                  <span className="rased-lc-tip-name">{r.labelAr}</span>
+                  <span className="rased-lc-tip-name">{chartText(r.labelAr, lang)}</span>
                   <span className="rased-lc-tip-val">
-                    {chartNum(Math.round(r.value), lang)} {r.unitAr}
+                    {chartNum(Math.round(r.value), lang)} {chartText(r.unitAr, lang)}
                   </span>
                 </div>
               ))}

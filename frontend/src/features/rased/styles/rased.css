@@ -448,18 +448,39 @@
   border-radius: 50%;
   pointer-events: none;
   mix-blend-mode: screen;
-  background: radial-gradient(circle closest-side,
-    rgba(var(--rgb), 0.82) 0%,
-    rgba(var(--rgb), 0.42) 40%,
-    rgba(var(--rgb), 0) 72%);
 }
-.rased-theme-light .rased-heat-glow {
-  mix-blend-mode: multiply;
+.rased-heat-glow.lvl-severe {
   background: radial-gradient(circle closest-side,
-    rgba(var(--rgb), 0.5) 0%,
-    rgba(var(--rgb), 0.28) 42%,
-    rgba(var(--rgb), 0) 72%);
+    rgba(255, 58, 58, 0.95) 0%,
+    rgba(255, 120, 40, 0.82) 20%,
+    rgba(248, 196, 52, 0.64) 40%,
+    rgba(120, 214, 96, 0.46) 58%,
+    rgba(64, 196, 200, 0.28) 76%,
+    transparent 92%);
 }
+.rased-heat-glow.lvl-high {
+  background: radial-gradient(circle closest-side,
+    rgba(248, 150, 46, 0.9) 0%,
+    rgba(248, 196, 52, 0.68) 26%,
+    rgba(120, 214, 96, 0.48) 50%,
+    rgba(64, 196, 200, 0.28) 73%,
+    transparent 90%);
+}
+.rased-heat-glow.lvl-moderate {
+  background: radial-gradient(circle closest-side,
+    rgba(244, 210, 70, 0.82) 0%,
+    rgba(150, 214, 96, 0.52) 36%,
+    rgba(64, 196, 200, 0.28) 66%,
+    transparent 88%);
+}
+.rased-heat-glow.lvl-low {
+  background: radial-gradient(circle closest-side,
+    rgba(79, 200, 196, 0.6) 0%,
+    rgba(64, 170, 200, 0.3) 46%,
+    transparent 82%);
+}
+/* Light basemap: multiply so the thermal colours tint instead of blowing out. */
+.rased-theme-light .rased-heat-glow { mix-blend-mode: multiply; }
 
 /* Port markers — calm, no orbit pulse */
 .rased-port-wrap { background: transparent !important; border: none !important; }
@@ -5959,8 +5980,11 @@
 
 .rased-redesign-v02 .rased-kpi-bar-filters,
 .rased-redesign-v02 .rased-kpi-bar:has(.rased-flow-movement-filter) .rased-kpi-bar-filters {
-  grid-template-columns: max-content max-content max-content;
-  justify-content: end;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  /* Align to the reading start: physical right in Arabic, physical left in English. */
+  justify-content: start;
   align-items: end;
   gap: 14px;
 }
@@ -6000,6 +6024,13 @@
 @media (max-width: 1500px) {
   .rased-redesign-v02 {
     --rased-v02-rail-w: clamp(360px, 32vw, 460px);
+  }
+
+  .rased-redesign-v02 .rased-kpi-bar-filters,
+  .rased-redesign-v02 .rased-kpi-bar:has(.rased-flow-movement-filter) .rased-kpi-bar-filters {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
   }
 }
 

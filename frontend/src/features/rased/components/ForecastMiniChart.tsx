@@ -8,6 +8,11 @@ import { CHART_PALETTE } from "./charts/chartTheme";
 import { weekdayLabel, dayMonthLabel } from "./charts/chartFormat";
 import {
   AR,
+  chartText,
+  flowUnit,
+  periodTitle,
+  xAxisTitle,
+  yAxisTitle,
   type FlowType,
   type RasedChartSeries,
 } from "./charts/chartTypes";
@@ -95,7 +100,7 @@ function MergedChart({
 }) {
   const [showLastYear, setShowLastYear] = useState(false);
   const flow: FlowType = metric === "trucks" ? "trucks" : "passengers";
-  const unit = flow === "trucks" ? AR.unitTruck : AR.unitPassenger;
+  const unit = flowUnit(flow, lang);
   const isAr = lang === "ar";
 
   const labelFor = (s: ForecastSeriesPoint): string =>
@@ -118,9 +123,9 @@ function MergedChart({
       rawDate: s.date,
     }));
     const out: RasedChartSeries[] = [
-      { key: "actual", labelAr: AR.actual, color: CHART_PALETTE.actual, points: actual },
-      { key: "expected", labelAr: AR.expected, color: CHART_PALETTE.expected, dash: true, points: expected },
-      { key: "lastYear", labelAr: AR.lastYear, color: CHART_PALETTE.lastYear, dash: true, points: lastYear },
+      { key: "actual", labelAr: chartText(AR.actual, lang), color: CHART_PALETTE.actual, points: actual },
+      { key: "expected", labelAr: chartText(AR.expected, lang), color: CHART_PALETTE.expected, dash: true, points: expected },
+      { key: "lastYear", labelAr: chartText(AR.lastYear, lang), color: CHART_PALETTE.lastYear, dash: true, points: lastYear },
     ];
     // Top-3 peak events to annotate on the curve (one per top peak window).
     const predValues = series.map((s) => {
@@ -140,9 +145,9 @@ function MergedChart({
     <RasedLightningChart
       period={period}
       flowType={flow}
-      titleAr={period === "month" ? AR.titleMonth : AR.titleWeek}
-      xAxisTitleAr={period === "month" ? AR.xPeriod : AR.xDays}
-      yAxisTitleAr={flow === "trucks" ? AR.yTrucks : AR.yPassengers}
+      titleAr={periodTitle(period, lang)}
+      xAxisTitleAr={xAxisTitle(period, lang)}
+      yAxisTitleAr={yAxisTitle(flow, lang)}
       series={chartSeries}
       eventMarkers={eventMarkers}
       showLastYear={showLastYear && hasPrevYear}

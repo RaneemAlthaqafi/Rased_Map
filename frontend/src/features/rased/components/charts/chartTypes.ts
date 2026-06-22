@@ -97,20 +97,103 @@ export const AR = {
   fallbackNote: "عرض مبسّط — تعذّر تحميل الرسم التفاعلي",
 } as const;
 
+export const EN = {
+  day: "Today",
+  week: "Week",
+  month: "Month",
+  titleDay: "Hourly movement today",
+  titleWeek: "Movement during the week",
+  titleMonth: "Movement during the month",
+  xTime: "Time",
+  xDays: "Days",
+  xPeriod: "Period",
+  yPassengers: "Passenger count",
+  yTrucks: "Truck count",
+  actual: "Actual",
+  expected: "Expected",
+  lastYear: "Last year",
+  peak: "Peak",
+  events: "Events",
+  unitPassenger: "passenger",
+  unitTruck: "truck",
+  arrival: "Arrival",
+  departure: "Departure",
+  import: "Import",
+  export: "Export",
+  currentMovement: "Current movement",
+  hoverHint: "Hover over the curve to inspect values",
+  noData: "Not enough data to draw the chart",
+  fallbackNote: "Simplified view — interactive chart could not load",
+} as const;
+
+const EN_BY_AR = new Map<string, string>([
+  [AR.day, EN.day],
+  [AR.week, EN.week],
+  [AR.month, EN.month],
+  [AR.titleDay, EN.titleDay],
+  [AR.titleWeek, EN.titleWeek],
+  [AR.titleMonth, EN.titleMonth],
+  [AR.xTime, EN.xTime],
+  [AR.xDays, EN.xDays],
+  [AR.xPeriod, EN.xPeriod],
+  [AR.yPassengers, EN.yPassengers],
+  [AR.yTrucks, EN.yTrucks],
+  [AR.actual, EN.actual],
+  [AR.expected, EN.expected],
+  [AR.lastYear, EN.lastYear],
+  [AR.peak, EN.peak],
+  [AR.events, EN.events],
+  [AR.unitPassenger, EN.unitPassenger],
+  [AR.unitTruck, EN.unitTruck],
+  [AR.arrival, EN.arrival],
+  [AR.departure, EN.departure],
+  [AR.import, EN.import],
+  [AR.export, EN.export],
+  ["الحركة الحالية", EN.currentMovement],
+  [AR.hoverHint, EN.hoverHint],
+  [AR.noData, EN.noData],
+  [AR.fallbackNote, EN.fallbackNote],
+]);
+
+export function chartText(text: string | undefined, lang: "ar" | "en" = "ar"): string {
+  if (!text) return "";
+  return lang === "ar" ? text : (EN_BY_AR.get(text) ?? text);
+}
+
 export function periodTitleAr(period: ChartPeriod): string {
   return period === "day" ? AR.titleDay : period === "week" ? AR.titleWeek : AR.titleMonth;
+}
+
+export function periodTitle(period: ChartPeriod, lang: "ar" | "en" = "ar"): string {
+  if (lang === "ar") return periodTitleAr(period);
+  return period === "day" ? EN.titleDay : period === "week" ? EN.titleWeek : EN.titleMonth;
 }
 
 export function xAxisTitleAr(period: ChartPeriod): string {
   return period === "day" ? AR.xTime : period === "week" ? AR.xDays : AR.xPeriod;
 }
 
+export function xAxisTitle(period: ChartPeriod, lang: "ar" | "en" = "ar"): string {
+  if (lang === "ar") return xAxisTitleAr(period);
+  return period === "day" ? EN.xTime : period === "week" ? EN.xDays : EN.xPeriod;
+}
+
 export function yAxisTitleAr(flow: FlowType): string {
   return flow === "trucks" ? AR.yTrucks : AR.yPassengers;
 }
 
+export function yAxisTitle(flow: FlowType, lang: "ar" | "en" = "ar"): string {
+  if (lang === "ar") return yAxisTitleAr(flow);
+  return flow === "trucks" ? EN.yTrucks : EN.yPassengers;
+}
+
 export function flowUnitAr(flow: FlowType): string {
   return flow === "trucks" ? AR.unitTruck : AR.unitPassenger;
+}
+
+export function flowUnit(flow: FlowType, lang: "ar" | "en" = "ar"): string {
+  if (lang === "ar") return flowUnitAr(flow);
+  return flow === "trucks" ? EN.unitTruck : EN.unitPassenger;
 }
 
 export function movementLabelAr(movement?: MovementType): string {
@@ -119,6 +202,17 @@ export function movementLabelAr(movement?: MovementType): string {
     case "departure": return AR.departure;
     case "import": return AR.import;
     case "export": return AR.export;
+    default: return "";
+  }
+}
+
+export function movementLabel(movement?: MovementType, lang: "ar" | "en" = "ar"): string {
+  if (lang === "ar") return movementLabelAr(movement);
+  switch (movement) {
+    case "arrival": return EN.arrival;
+    case "departure": return EN.departure;
+    case "import": return EN.import;
+    case "export": return EN.export;
     default: return "";
   }
 }
