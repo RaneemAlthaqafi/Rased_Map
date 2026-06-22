@@ -131,21 +131,23 @@ const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribut
 // Classic congestion ramp, wide-gap for at-a-glance reading: faint teal (low,
 // lets the basemap through) → amber (moderate) → orange → red (high+severe,
 // close) → white-hot core. Distinct low/moderate, warm high+severe.
+// More opaque/vivid than before so the colour itself reads clearly (esp. red),
+// while the transparent tail keeps the basemap visible around the edges.
 const HEAT_GRADIENT_DARK = {
   0.0: "rgba(79, 187, 189, 0.0)",
-  0.28: "rgba(79, 187, 189, 0.40)", // low — faint teal (recedes)
-  0.5: "rgba(244, 182, 60, 0.66)",  // moderate — amber
-  0.72: "rgba(244, 113, 58, 0.86)", // high — orange
-  0.88: "rgba(234, 58, 78, 0.96)",  // severe — red
+  0.32: "rgba(79, 187, 189, 0.55)", // low — teal (clearly visible)
+  0.52: "rgba(244, 182, 60, 0.84)", // moderate — amber
+  0.72: "rgba(244, 113, 58, 0.95)", // high — orange
+  0.88: "rgba(234, 58, 78, 1.0)",   // severe — solid red
   1.0: "rgba(255, 255, 255, 1.0)",  // hottest — white core
 };
 const HEAT_GRADIENT_LIGHT = {
   0.0: "rgba(79, 187, 189, 0.0)",
-  0.28: "rgba(79, 187, 189, 0.34)",
-  0.5: "rgba(244, 182, 60, 0.58)",
-  0.72: "rgba(244, 113, 58, 0.80)",
-  0.88: "rgba(234, 58, 78, 0.90)",
-  1.0: "rgba(255, 255, 255, 0.95)",
+  0.32: "rgba(79, 187, 189, 0.5)",
+  0.52: "rgba(244, 182, 60, 0.78)",
+  0.72: "rgba(244, 113, 58, 0.9)",
+  0.88: "rgba(234, 58, 78, 0.98)",
+  1.0: "rgba(255, 255, 255, 1.0)",
 };
 
 const CUSTOM_LABELS: Array<{ lat: number; lng: number; ar: string; en: string; size?: number; faint?: boolean }> = [
@@ -204,28 +206,33 @@ function buildHeatPoints(
   intensity: number,
 ): [number, number, number][] {
   const level = snap?.congestionLevel ?? "low";
-  const spreadKm = heatSpreadKm(port.baselinePriority, level);
   const kmLat = 1 / 111;
   const kmLng = 1 / (111 * Math.max(0.35, Math.cos((port.latitude * Math.PI) / 180)));
-  const spreadLat = spreadKm * kmLat;
-  const spreadLng = spreadKm * kmLng;
 
-  // Two rings: a hot, tight inner ring keeps the core solid and reaches the
-  // red/white end for congested ports; a wider, softer outer ring gives the
-  // blob its size + falloff.
-  const halo: Array<[number, number, number]> = [
-    [0, 0, 1.0],
-    [0.5, 0, 0.9], [-0.5, 0, 0.88], [0, 0.5, 0.86], [0, -0.5, 0.86],
-    [0.36, 0.36, 0.82], [-0.36, 0.36, 0.8], [0.36, -0.36, 0.8], [-0.36, -0.36, 0.78],
-    [0.95, 0, 0.6], [-0.95, 0, 0.58], [0, 0.95, 0.54], [0, -0.95, 0.54],
-    [0.7, 0.7, 0.5], [-0.7, 0.7, 0.48], [0.7, -0.7, 0.48], [-0.7, -0.7, 0.46],
-  ];
+  // ONE strong centre point per port → the colour maps cleanly to the port's
+  // intensity (low = teal … severe = red/white) with no halo over-accumulation
+  // washing it out.
+  const pts: Array<[number, number, number]> = [[port.latitude, port.longitude, intensity]];
 
-  return halo.map(([latMul, lngMul, weight]) => [
-    port.latitude + spreadLat * latMul,
-    port.longitude + spreadLng * lngMul,
-    Math.min(1, intensity * weight),
-  ]);
+  // Busier ports get a ring at the SAME intensity, which saturates to the same
+  // colour over a wider area → a bigger blob of that colour (not a faint halo).
+  // Calm ports stay a single small dot. This is what makes congested ports read
+  // as bigger AND redder at a glance.
+  const ringN = level === "severe" ? 8 : level === "high" ? 6 : level === "moderate" ? 4 : 0;
+  if (ringN > 0) {
+    const spread = heatSpreadKm(port.baselinePriority, level);
+    const ringKm = spread * (level === "severe" ? 0.62 : level === "high" ? 0.52 : 0.4);
+    const offset = ringN === 4 ? Math.PI / 4 : 0;
+    for (let i = 0; i < ringN; i++) {
+      const a = (i / ringN) * Math.PI * 2 + offset;
+      pts.push([
+        port.latitude + ringKm * kmLat * Math.sin(a),
+        port.longitude + ringKm * kmLng * Math.cos(a),
+        intensity,
+      ]);
+    }
+  }
+  return pts;
 }
 
 function clamp01(value: number): number {
