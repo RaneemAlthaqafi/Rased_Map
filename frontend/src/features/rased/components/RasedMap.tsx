@@ -125,21 +125,24 @@ const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribut
   },
 };
 
+// Calm, theme-matched ramp (no loud orange): teal (low) → cyan (medium) →
+// purple (elevated) → red (high) → small white-hot core (severe). Severe shows
+// only as a tight bright core, not a giant red blob.
 const HEAT_GRADIENT_DARK = {
   0.0: "rgba(79, 187, 189, 0.0)",
-  0.25: "rgba(79, 187, 189, 0.55)",
-  0.5: "rgba(9, 150, 212, 0.75)",
-  0.7: "rgba(250, 187, 51, 0.85)",
-  0.9: "rgba(232, 74, 65, 0.95)",
-  1.0: "rgba(232, 74, 65, 1)",
+  0.22: "rgba(79, 187, 189, 0.52)", // low — teal
+  0.45: "rgba(96, 217, 221, 0.70)", // medium — cyan
+  0.66: "rgba(139, 92, 246, 0.80)", // elevated — violet
+  0.85: "rgba(244, 63, 94, 0.90)",  // high — red
+  1.0: "rgba(255, 255, 255, 0.95)", // severe — hot white core
 };
 const HEAT_GRADIENT_LIGHT = {
   0.0: "rgba(79, 187, 189, 0.0)",
-  0.25: "rgba(79, 187, 189, 0.45)",
-  0.5: "rgba(9, 150, 212, 0.65)",
-  0.7: "rgba(250, 187, 51, 0.80)",
-  0.9: "rgba(232, 74, 65, 0.90)",
-  1.0: "rgba(232, 74, 65, 1)",
+  0.22: "rgba(79, 187, 189, 0.42)",
+  0.45: "rgba(96, 217, 221, 0.60)",
+  0.66: "rgba(139, 92, 246, 0.70)",
+  0.85: "rgba(244, 63, 94, 0.82)",
+  1.0: "rgba(255, 255, 255, 0.92)",
 };
 
 const CUSTOM_LABELS: Array<{ lat: number; lng: number; ar: string; en: string; size?: number; faint?: boolean }> = [
@@ -175,11 +178,26 @@ function heatSpreadKm(
   return base * factor;
 }
 
+/**
+ * Heat intensity = operational pressure, NOT raw size. The old value
+ * (`heatIntensity` = totalDaily / maxVolume) made big-but-flowing ports look
+ * hot. Lead with the congestion score so a congested crossing runs hot and a
+ * large free-flowing one stays cool; volume only nudges it.
+ */
+function computeHeatIntensity(snap: PortTrafficSnapshot | undefined): number {
+  if (!snap) return 0.2;
+  const congestion = clamp01(snap.congestionScore / 100);
+  const volume = clamp01(snap.heatIntensity);
+  const score = congestion * 0.62 + volume * 0.3;
+  // Floor so any active port is still faintly visible; scale the rest.
+  return clamp01(0.18 + score * 0.82);
+}
+
 function buildHeatPoints(
   port: PortSeed,
-  snap: PortTrafficSnapshot | undefined
+  snap: PortTrafficSnapshot | undefined,
+  intensity: number,
 ): [number, number, number][] {
-  const intensity = snap ? snap.heatIntensity : 0.26;
   const level = snap?.congestionLevel ?? "low";
   const spreadKm = heatSpreadKm(port.baselinePriority, level);
   const kmLat = 1 / 111;
@@ -220,10 +238,13 @@ function zoomVisualProgress(zoom: number): number {
 
 function heatVisualsForZoom(zoom: number): { radius: number; blur: number; minOpacity: number } {
   const progress = zoomVisualProgress(zoom);
+  // Tighter radius + less blur than before → defined concentrations with a
+  // readable hot core, rather than a soft wash that hides the basemap. Lower
+  // minOpacity keeps the map visible under low/medium heat.
   return {
-    radius: Math.round(lerp(82, 40, progress)),
-    blur: Math.round(lerp(62, 24, progress)),
-    minOpacity: lerp(0.34, 0.66, progress),
+    radius: Math.round(lerp(78, 38, progress)),
+    blur: Math.round(lerp(48, 22, progress)),
+    minOpacity: lerp(0.26, 0.5, progress),
   };
 }
 
@@ -244,6 +265,7 @@ function buildPortMarkerHtml(
   const c = noData
     ? { bg: "#7a8597", fg: "#fff", ring: "rgba(122,133,151,0.35)" }
     : congestionColor((snap as PortTrafficSnapshot).congestionLevel);
+  const level = noData ? "nodata" : (snap as PortTrafficSnapshot).congestionLevel;
   const t = tierSize(port.baselinePriority);
   const coreSize = isSelected ? t.core + 2 : t.core;
   const ringSize = isSelected ? t.ring + 4 : t.ring;
@@ -254,7 +276,8 @@ function buildPortMarkerHtml(
   const name = lang === "ar" ? port.nameAr : port.nameEn;
 
   return `
-    <div class="rased-port ${isSelected ? "is-selected" : ""}" data-theme="${theme}">
+    <div class="rased-port lvl-${level} ${isSelected ? "is-selected" : ""}" data-theme="${theme}">
+      <span class="rased-port-pulse" style="--c:${c.bg}"></span>
       <div class="rased-port-ring" style="--ring:${c.bg};--size:${ringSize}px"></div>
       <div class="rased-port-core" style="--core:${c.bg};--size:${coreSize}px;--shadow:${c.ring}"></div>
       <div class="rased-port-label" style="background:${labelBg};border-color:${labelBorder};color:${labelColor};text-shadow:${labelShadow}" dir="${lang === "ar" ? "rtl" : "ltr"}">${name}</div>
@@ -1026,7 +1049,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       const s = snapByPort.get(p.portCd);
       // Filter by the numeric score so the map matches the KPI number exactly.
       if (!congestionFilterMatches(congestionFilter, s)) return [];
-      return buildHeatPoints(p, s);
+      return buildHeatPoints(p, s, computeHeatIntensity(s));
     });
     const gradient = theme === "dark" ? HEAT_GRADIENT_DARK : HEAT_GRADIENT_LIGHT;
     const heatOpts = {
