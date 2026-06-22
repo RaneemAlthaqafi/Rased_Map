@@ -6359,6 +6359,7 @@
 
 .rased-lc-canvas-layer {
   position: absolute;
+  inset: 0;
   overflow: hidden;
   border-radius: 8px;
 }
@@ -6380,7 +6381,7 @@
 .rased-lc-ylabel {
   position: absolute;
   left: 0;
-  padding-inline-start: 18px;
+  padding-inline-start: 24px;
   padding-inline-end: 8px;
   text-align: end;
   transform: translateY(-50%);
@@ -6401,16 +6402,17 @@
   position: absolute;
   left: 0;
   top: 0;
-  width: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: visible;
+  width: 20px;
+  pointer-events: none;
 }
 
+/* Absolute-center + rotate keeps the rotated title pinned to the far-left
+   strip (flex centering mis-places an over-wide rotated child). */
 .rased-lc-axis-title-y > span {
-  flex: 0 0 auto;
-  transform: rotate(-90deg);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-90deg);
   white-space: nowrap;
   font-size: 12.5px;
   font-weight: 600;

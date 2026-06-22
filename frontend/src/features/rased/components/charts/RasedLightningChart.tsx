@@ -28,7 +28,7 @@ import { ChartFallback } from "./ChartFallback";
 
 // Plot gutters (px). Shared by the lcjs canvas inset AND the HTML overlay so the
 // drawn lines line up exactly with the axis labels / crosshair / tooltip.
-const PAD_L = 54;
+const PAD_L = 58;
 const PAD_R = 16;
 const PAD_T = 12;
 const PAD_B = 46;
@@ -186,11 +186,12 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
         // dir=ltr: the canvas is drawn left→right (time rightward); positioning
         // overlay elements physically avoids RTL mirroring them off the data.
         <div className="rased-lc-plot" style={{ height }} dir="ltr">
-          {/* lcjs lines — inset by the gutters so the plot area == this box. */}
+          {/* lcjs canvas fills the plot; lcjs padding (= the gutters) keeps the
+              drawn series inside the same box the overlay maps to. Filling the
+              plot (not absolute offsets) guarantees a non-zero size at init. */}
           <div
             ref={containerRef}
             className="rased-lc-canvas-layer"
-            style={{ top: PAD_T, left: PAD_L, right: PAD_R, bottom: PAD_B }}
             role="img"
             aria-label={titleAr}
           />
@@ -215,7 +216,7 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
             ))}
 
             {/* Axis titles */}
-            <div className="rased-lc-axis-title-y" style={{ bottom: PAD_B, width: PAD_L }}>
+            <div className="rased-lc-axis-title-y" style={{ bottom: PAD_B }}>
               <span>{yAxisTitleAr}</span>
             </div>
             <div className="rased-lc-axis-title-x" style={{ left: PAD_L, right: PAD_R }}>
@@ -441,13 +442,14 @@ function buildChart(
   });
 
   // Strip all chrome — the HTML overlay owns axes/labels/tooltip. Transparent
-  // so the app theme shows through; 0 padding + 0-thickness axes make the plot
-  // area exactly fill the (gutter-inset) canvas, matching the overlay math.
+  // so the app theme shows through. The canvas fills the plot; lcjs padding ==
+  // the overlay gutters, so the series area lands exactly on the gutter box the
+  // overlay maps data into (axes have 0 thickness, so plot = canvas - padding).
   chart.setTitle("");
   chart.setTitleFillStyle(emptyFill);
   chart.setBackgroundFillStyle(emptyFill);
   chart.setSeriesBackgroundFillStyle(emptyFill);
-  chart.setPadding(0);
+  chart.setPadding({ left: PAD_L, right: PAD_R, top: PAD_T, bottom: PAD_B });
   chart.setCursorMode(undefined);
 
   const axisX = chart.getDefaultAxisX();
