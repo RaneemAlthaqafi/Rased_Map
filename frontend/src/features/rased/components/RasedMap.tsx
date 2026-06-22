@@ -1075,19 +1075,18 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     glowLayer.clearLayers();
 
     const zp = clamp01((currentZoom - 5.2) / 3.0);
-    const sizeMul = 1 + zp * 0.85; // overview = base size; grows as you zoom in
+    const sizeMul = 0.85 + zp * 1.15; // grows as you zoom in
 
     ports.forEach((port) => {
       const snap = snapByPort.get(port.portCd);
       if (!congestionFilterMatches(congestionFilter, snap)) return;
       if (!snap || snap.isReal !== true) return; // no glow for no-data ports
       const level = snap.congestionLevel;
-      // Proportional symbol per port (11 ports = not a density field). Both
-      // SIZE and COLOUR encode congestion so calm vs congested reads instantly:
-      // calm = small cool teal glow, congested = big hot red/white glow. The
-      // colour = the port's congestion level (matches the marker + filter dot).
+      // Hotter congestion → bigger thermal blob. The thermal ramp itself
+      // (red→…→teal) is in CSS per level, so the core temperature reads the
+      // congestion and the blob fades through cooler bands like a real heatmap.
       const base =
-        level === "severe" ? 210 : level === "high" ? 160 : level === "moderate" ? 125 : 90;
+        level === "severe" ? 230 : level === "high" ? 178 : level === "moderate" ? 138 : 102;
       const size = Math.round(base * sizeMul);
       const icon = L.divIcon({
         className: "rased-heat-glow-wrap",
