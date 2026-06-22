@@ -1075,18 +1075,20 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     glowLayer.clearLayers();
 
     const zp = clamp01((currentZoom - 5.2) / 3.0);
-    const sizeMul = 0.85 + zp * 1.15; // grows as you zoom in
+    const sizeMul = 1 + zp * 0.85; // overview = base size; grows as you zoom in
 
     ports.forEach((port) => {
       const snap = snapByPort.get(port.portCd);
       if (!congestionFilterMatches(congestionFilter, snap)) return;
       if (!snap || snap.isReal !== true) return; // no glow for no-data ports
       const level = snap.congestionLevel;
-      // Hotter congestion → bigger thermal blob. The thermal ramp itself
-      // (red→…→teal) is in CSS per level, so the core temperature reads the
-      // congestion and the blob fades through cooler bands like a real heatmap.
+      // Crisp, readable hot spots — research (Słomska-Przech et al. 2021 +
+      // Esri sparse-data guidance) says smaller kernels read better and 11
+      // ports are a proportional-symbol case, not a density field. Size encodes
+      // congestion (the strong channel) alongside the thermal colour: severe is
+      // the biggest + hottest, calm the smallest + dimmest.
       const base =
-        level === "severe" ? 230 : level === "high" ? 178 : level === "moderate" ? 138 : 102;
+        level === "severe" ? 120 : level === "high" ? 90 : level === "moderate" ? 64 : 44;
       const size = Math.round(base * sizeMul);
       const icon = L.divIcon({
         className: "rased-heat-glow-wrap",

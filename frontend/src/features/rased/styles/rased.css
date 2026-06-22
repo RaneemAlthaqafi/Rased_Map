@@ -440,9 +440,14 @@
 }
 @keyframes rased-spin { to { transform: rotate(360deg); } }
 
-/* Congestion glow "heatmap": one soft colour glow per port (DOM marker), colour
-   = congestion level, size = level. Screen-blends on the dark basemap so it
-   reads as a glow and overlapping ports merge. */
+/* Thermal congestion "heatmap": one crisp hot-spot per port (DOM marker, treated
+   as a proportional symbol — 11 ports is not a density field). ONE warm thermal
+   ramp (white-hot core → amber → orange → red → dark-red → transparent) with NO
+   green/teal at any level: that cool tail was what summed to a teal blanket when
+   the glows screen-blend. Lower levels start FURTHER DOWN the same ramp, so
+   severe is white-hot, calm is just a small dim ember. Size also encodes the
+   level (set in RasedMap.tsx). Crisp inner core + early transparent edge keep
+   each port a distinct, readable spot. */
 .rased-heat-glow-wrap { background: transparent !important; border: none !important; pointer-events: none; }
 .rased-heat-glow {
   border-radius: 50%;
@@ -451,33 +456,36 @@
 }
 .rased-heat-glow.lvl-severe {
   background: radial-gradient(circle closest-side,
-    rgba(255, 58, 58, 0.95) 0%,
-    rgba(255, 120, 40, 0.82) 20%,
-    rgba(248, 196, 52, 0.64) 40%,
-    rgba(120, 214, 96, 0.46) 58%,
-    rgba(64, 196, 200, 0.28) 76%,
-    transparent 92%);
+    rgba(255, 243, 196, 0.95) 0%,
+    rgba(255, 243, 196, 0.92) 12%,
+    rgba(255, 210, 74, 0.9) 24%,
+    rgba(255, 138, 46, 0.82) 42%,
+    rgba(255, 58, 58, 0.62) 62%,
+    rgba(196, 31, 46, 0.3) 82%,
+    rgba(196, 31, 46, 0) 100%);
 }
 .rased-heat-glow.lvl-high {
   background: radial-gradient(circle closest-side,
-    rgba(248, 150, 46, 0.9) 0%,
-    rgba(248, 196, 52, 0.68) 26%,
-    rgba(120, 214, 96, 0.48) 50%,
-    rgba(64, 196, 200, 0.28) 73%,
-    transparent 90%);
+    rgba(255, 210, 74, 0.92) 0%,
+    rgba(255, 210, 74, 0.88) 14%,
+    rgba(255, 138, 46, 0.82) 38%,
+    rgba(255, 58, 58, 0.58) 64%,
+    rgba(196, 31, 46, 0.26) 86%,
+    rgba(196, 31, 46, 0) 100%);
 }
 .rased-heat-glow.lvl-moderate {
   background: radial-gradient(circle closest-side,
-    rgba(244, 210, 70, 0.82) 0%,
-    rgba(150, 214, 96, 0.52) 36%,
-    rgba(64, 196, 200, 0.28) 66%,
-    transparent 88%);
+    rgba(255, 138, 46, 0.78) 0%,
+    rgba(255, 138, 46, 0.7) 18%,
+    rgba(255, 90, 46, 0.46) 48%,
+    rgba(196, 31, 46, 0.2) 80%,
+    rgba(196, 31, 46, 0) 100%);
 }
 .rased-heat-glow.lvl-low {
   background: radial-gradient(circle closest-side,
-    rgba(79, 200, 196, 0.6) 0%,
-    rgba(64, 170, 200, 0.3) 46%,
-    transparent 82%);
+    rgba(255, 138, 46, 0.5) 0%,
+    rgba(220, 70, 50, 0.3) 42%,
+    rgba(196, 31, 46, 0) 84%);
 }
 /* Light basemap: multiply so the thermal colours tint instead of blowing out. */
 .rased-theme-light .rased-heat-glow { mix-blend-mode: multiply; }
@@ -2270,6 +2278,13 @@
   border-inline-start: 3px solid var(--sev-accent);
   border-radius: 8px;
   background: var(--sev-bg);
+}
+.rased-peak-alert.is-clickable {
+  cursor: pointer;
+}
+.rased-peak-alert.is-clickable:focus-visible {
+  outline: 2px solid rgba(96, 217, 221, 0.8);
+  outline-offset: 3px;
 }
 .rased-peak-alert.is-critical {
   --sev-accent: #e84a41;
