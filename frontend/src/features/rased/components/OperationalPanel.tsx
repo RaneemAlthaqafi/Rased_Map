@@ -46,6 +46,7 @@ interface Props {
   cargoDirection: 3 | 4;
   onCargoDirectionChange: (group: 3 | 4) => void;
   dateRange: DateRange | null;
+  chartMode?: "dark" | "light";
   /** Open the day-details side panel for this date. */
   onDayClick?: (date: string, kind?: "passenger" | "cargo" | "all", group?: 1 | 2 | 3 | 4) => void;
   /** Open resource-status side panel. */
@@ -313,12 +314,14 @@ function UpcomingPeakAlerts({
   date,
   lang,
   activeGroup = null,
+  showDetailsAction = true,
   onInspectPeak,
 }: {
   portCd: number;
   date: string;
   lang: "ar" | "en";
   activeGroup?: TrafficGroup | null;
+  showDetailsAction?: boolean;
   onInspectPeak?: (date: string, group: TrafficGroup) => void;
 }) {
   const isAr = lang === "ar";
@@ -445,14 +448,16 @@ function UpcomingPeakAlerts({
                   {event ? <span className="rased-peak-alert-evt">{eventName}</span> : null}
                 </div>
 
-                <button
-                  type="button"
-                  className="rased-peak-alert-action"
-                  onClick={() => onInspectPeak?.(date, peak.group)}
-                >
-                  <span>{isAr ? "التفاصيل" : "Details"}</span>
-                  <IconArrowDownRight />
-                </button>
+                {showDetailsAction && onInspectPeak ? (
+                  <button
+                    type="button"
+                    className="rased-peak-alert-action"
+                    onClick={() => onInspectPeak(date, peak.group)}
+                  >
+                    <span>{isAr ? "التفاصيل" : "Details"}</span>
+                    <IconArrowDownRight />
+                  </button>
+                ) : null}
               </article>
             );
           })}
@@ -476,6 +481,7 @@ export function OperationalPanel({
   cargoDirection,
   onCargoDirectionChange,
   dateRange,
+  chartMode = "dark",
   onDayClick,
   onOpenResourceStatus,
   onOpenQmoAssistant,
@@ -931,6 +937,7 @@ export function OperationalPanel({
                       metric={grp <= 2 ? "passengers" : "trucks"}
                       period={timeframe === "month" ? "month" : "week"}
                       eventsByDate={chartEventsByDate}
+                      mode={chartMode}
                       onPointClick={(date) => onDayClick?.(
                         date,
                         groupDetailKind(grp),
@@ -966,6 +973,7 @@ export function OperationalPanel({
                     date={hourlyDate}
                     lang={lang}
                     accent={accent}
+                    mode={chartMode}
                   />
                 </section>
               )}
@@ -984,6 +992,7 @@ export function OperationalPanel({
                   date={selectedDate}
                   lang={lang}
                   activeGroup={grp as TrafficGroup}
+                  showDetailsAction={!isDay}
                   onInspectPeak={(day, group) => onDayClick?.(day, groupDetailKind(group), group)}
                 />
               </section>
@@ -1035,6 +1044,7 @@ export function OperationalPanel({
                 date={selectedDate}
                 lang={lang}
                 activeGroup={activeTrafficGroup}
+                showDetailsAction={timeframe !== "day"}
                 onInspectPeak={(day, group) => onDayClick?.(day, groupDetailKind(group), group)}
               />
             </section>

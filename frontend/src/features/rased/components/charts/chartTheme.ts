@@ -46,14 +46,14 @@ const DARK: ResolvedChartColors = {
 };
 
 const LIGHT: ResolvedChartColors = {
-  grid: "rgba(20, 60, 70, 0.12)",
-  axisText: "#143C46",
-  mutedText: "#4B6B73",
+  grid: "rgba(11, 82, 96, 0.18)",
+  axisText: "#0B5260",
+  mutedText: "#2B6472",
   tooltipBg: "rgba(255, 255, 255, 0.97)",
   tooltipText: "#0B2329",
   background: "transparent",
-  surface: "rgba(240, 250, 251, 0.85)",
-  border: "rgba(20, 60, 70, 0.16)",
+  surface: "rgba(255, 255, 255, 0.96)",
+  border: "rgba(11, 82, 96, 0.22)",
 };
 
 export function resolveColors(mode: ChartMode): ResolvedChartColors {

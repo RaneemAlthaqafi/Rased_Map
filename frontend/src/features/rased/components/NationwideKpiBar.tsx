@@ -32,10 +32,6 @@ interface Props {
 type KpiIconType = "traffic" | "passengers" | "cargo" | "congestion";
 type FlowType = "passengers" | "cargo";
 
-function todayKey(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function passengerSegment(direction: 1 | 2): PanelSegment {
   return direction === 2 ? "car_out" : "car_in";
 }
@@ -155,17 +151,16 @@ export function NationwideKpiBar({
     { k: "low", ar: "منخفض", en: "Low", color: "#4FBBBD" },
   ];
 
-  const today = todayKey();
   const rFrom = dateRange?.from ?? "";
   const rTo = dateRange?.to ?? "";
 
   const clearRange = () => onDateRange(null);
   const setFrom = (v: string) => {
-    const to = rTo || today;
+    const to = rTo || v;
     onDateRange(v ? { from: v, to } : null);
   };
   const setTo = (v: string) => {
-    const from = rFrom || today;
+    const from = rFrom || v;
     onDateRange(v ? { from, to: v } : null);
   };
 

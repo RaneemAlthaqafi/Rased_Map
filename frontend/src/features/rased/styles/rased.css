@@ -6565,7 +6565,7 @@
 }
 
 .rased-lc-light .rased-lc-marker {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.96), 0 0 0 3px rgba(11, 82, 96, 0.24);
 }
 
 /* Top peak-event annotation — a distinct ring on the curve (events color). */
@@ -6791,25 +6791,64 @@
 }
 
 /* Light mode */
+.rased-lc-light .rased-lc-grid-line {
+  border-top-color: rgba(11, 82, 96, 0.18);
+}
+
+.rased-lc-light .rased-lc-svg path {
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.7));
+}
+
+.rased-lc-light .rased-lc-ylabel,
+.rased-lc-light .rased-lc-xlabel,
+.rased-lc-light .rased-lc-axis-title-y > span,
+.rased-lc-light .rased-lc-axis-title-x {
+  color: #2b6472;
+  font-weight: 750;
+  opacity: 1;
+}
+
 .rased-lc-light .rased-lc-cross-v {
-  border-left-color: rgba(20, 60, 70, 0.4);
+  border-left-color: rgba(11, 82, 96, 0.48);
 }
 .rased-lc-light .rased-lc-cross-h {
-  border-top-color: rgba(20, 60, 70, 0.4);
+  border-top-color: rgba(11, 82, 96, 0.48);
 }
 .rased-lc-light .rased-lc-dot {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.98), 0 0 0 4px rgba(11, 82, 96, 0.18);
+}
+.rased-lc-light .rased-lc-peak-marker {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.96), 0 0 0 6px rgba(232, 74, 65, 0.18), 0 0 12px rgba(232, 74, 65, 0.42);
+}
+.rased-lc-light .rased-lc-peak-chip {
+  background: rgba(232, 74, 65, 0.10);
+  border-color: rgba(232, 74, 65, 0.44);
+  color: #7f1d1d;
+}
+.rased-lc-light .rased-lc-peak-label {
+  color: #b4232f;
+}
+.rased-lc-light .rased-lc-peak-x {
+  color: #315e6b;
+}
+.rased-lc-light .rased-lc-peak-val {
+  color: #7f1d1d;
 }
 .rased-lc-light .rased-lc-tip {
   background: rgba(255, 255, 255, 0.97);
-  border-color: rgba(20, 60, 70, 0.16);
+  border-color: rgba(11, 82, 96, 0.22);
+  box-shadow: 0 14px 30px rgba(11, 35, 41, 0.18);
 }
 .rased-lc-light .rased-lc-tip-head,
 .rased-lc-light .rased-lc-tip-val {
   color: #0b2329;
 }
 .rased-lc-light .rased-lc-tip-name {
-  color: #4b6b73;
+  color: #315e6b;
+}
+.rased-lc-light .rased-lc-tip-event {
+  border-top-color: rgba(11, 82, 96, 0.16);
+  color: #5f3dc4;
 }
 
 .rased-lc-empty {
@@ -6877,16 +6916,26 @@
 /* Light-mode overrides. */
 .rased-lc-light .rased-lc-title {
   color: #0b2329;
+  font-weight: 800;
 }
 .rased-lc-light .rased-lc-takeaway,
 .rased-lc-light .rased-lc-axis-titles {
-  color: #4b6b73;
+  color: #315e6b;
 }
 .rased-lc-light .rased-lc-year-btn {
-  color: #143c46;
+  color: #6d4d00;
+  background: rgba(250, 187, 51, 0.12);
+  border-color: rgba(170, 121, 0, 0.38);
+  font-weight: 800;
+}
+.rased-lc-light .rased-lc-year-btn.is-on {
+  background: rgba(250, 187, 51, 0.20);
+  border-color: rgba(170, 121, 0, 0.72);
+  box-shadow: 0 0 0 1px rgba(170, 121, 0, 0.18), 0 8px 18px rgba(170, 121, 0, 0.12);
 }
 .rased-lc-light .rased-lc-legend {
-  color: #143c46;
+  color: #0b5260;
+  font-weight: 750;
 }
 
 /* ── Chart QA harness (/rased/qa/charts) ──────────────────────────────────── */

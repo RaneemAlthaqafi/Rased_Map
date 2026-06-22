@@ -214,11 +214,31 @@ function RasedPageContent() {
     }
   }, [openLeftRailDefault, selectedDate, selectedPortCd]);
 
+  const handleDateRangeChange = useCallback((range: DateRange | null) => {
+    setDateRange(range);
+    const nextDate = range?.to || range?.from || todayKey();
+    setSelectedDate(nextDate);
+
+    if (!selectedPortCd) return;
+
+    if (timeframe === "day") {
+      setDayDetailDate(null);
+      setDayDetailGroup(null);
+      setQmoAssistantOpen(false);
+      setResourceDetailOpen(true);
+      return;
+    }
+
+    if (dayDetailDate) {
+      setDayDetailDate(nextDate);
+    }
+  }, [dayDetailDate, selectedPortCd, timeframe]);
+
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
     if (cd) {
-      const today = todayKey();
-      setSelectedDate(today);
+      const activeDate = dateRange?.to || dateRange?.from || todayKey();
+      setSelectedDate(activeDate);
       setPanelSegment(passengerSegment(passengerDirection));
       setDayDetailKind("passenger");
       setDayDetailGroup(passengerDirection);
@@ -228,7 +248,7 @@ function RasedPageContent() {
         setDayDetailGroup(null);
         setResourceDetailOpen(true);
       } else {
-        setDayDetailDate(today);
+        setDayDetailDate(activeDate);
         setResourceDetailOpen(false);
       }
     } else {
@@ -237,7 +257,7 @@ function RasedPageContent() {
       setResourceDetailOpen(false);
       setQmoAssistantOpen(false);
     }
-  }, [passengerDirection, timeframe]);
+  }, [dateRange?.from, dateRange?.to, passengerDirection, timeframe]);
 
   const handlePrepareResourceStatusTour = useCallback(() => {
     const samplePort =
@@ -319,7 +339,7 @@ function RasedPageContent() {
         congestionFilter={congestionFilter}
         onCongestion={setCongestionFilter}
         dateRange={dateRange}
-        onDateRange={setDateRange}
+        onDateRange={handleDateRangeChange}
         selectedPortCd={selectedPortCd}
         panelSegment={panelSegment}
         onPanelSegmentChange={setPanelSegment}
@@ -357,6 +377,7 @@ function RasedPageContent() {
               cargoDirection={cargoDirection}
               onCargoDirectionChange={handleCargoDirectionChange}
               dateRange={dateRange}
+              chartMode={shellTheme}
               onDayClick={(d, k, g) => {
                 if (timeframe === "day") {
                   setSelectedDate(d);
@@ -389,6 +410,7 @@ function RasedPageContent() {
                 setSelectedPortCd(null);
                 setCongestionFilter("all");
                 setDateRange(null);
+                setSelectedDate(todayKey());
                 setPanelSegment("general");
                 setResourceDetailOpen(false);
                 setQmoAssistantOpen(false);
@@ -408,6 +430,7 @@ function RasedPageContent() {
                 forecastRows={forecastRowsForPort}
                 kind={leftRailDayDetailKind}
                 activeGroup={leftRailDayDetailGroup}
+                chartMode={shellTheme}
                 lang={lang}
                 onOpenResourceDetails={(dateForResources) => {
                   setSelectedDate(dateForResources);

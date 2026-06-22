@@ -29,6 +29,7 @@ interface Props {
   kind?: "passenger" | "cargo" | "all";
   /** The exact chart filter active when the day was opened. */
   activeGroup?: 1 | 2 | 3 | 4 | null;
+  chartMode?: "dark" | "light";
   lang: "ar" | "en";
   onOpenResourceDetails?: (date: string) => void;
   onClose: () => void;
@@ -58,6 +59,7 @@ export function DayDetailsPanel({
   forecastRows,
   kind = "all",
   activeGroup = null,
+  chartMode = "dark",
   lang,
   onOpenResourceDetails,
   onClose,
@@ -180,6 +182,7 @@ export function DayDetailsPanel({
                   accent={meta.accent}
                   titleAr={meta.ar}
                   titleEn={meta.en}
+                  chartMode={chartMode}
                   lang={lang}
                 />
               );
@@ -250,7 +253,7 @@ function EventRow({ ev, lang }: { ev: EventInfo; lang: "ar" | "en" }) {
 
 /* ── Per-group row with inline 24-hour curve ─────────────────────────────── */
 function GroupRow({
-  portCd, date, group, row, accent, titleAr, titleEn, lang,
+  portCd, date, group, row, accent, titleAr, titleEn, chartMode, lang,
 }: {
   portCd: number;
   date: string;
@@ -259,6 +262,7 @@ function GroupRow({
   accent: string;
   titleAr: string;
   titleEn: string;
+  chartMode: "dark" | "light";
   lang: "ar" | "en";
 }) {
   const isAr = lang === "ar";
@@ -330,6 +334,7 @@ function GroupRow({
             series={series}
             showLastYear={false}
             height={190}
+            mode={chartMode}
             lang={lang}
           />
         ) : (
