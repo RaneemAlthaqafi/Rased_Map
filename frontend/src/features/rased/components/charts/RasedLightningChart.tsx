@@ -98,6 +98,15 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
     (async () => {
       try {
         const lc = await import("@lightningchart/lcjs");
+        // lcjs measures the container once at init and renders blank if it
+        // reads 0×0. Wait (up to a few frames) until the container actually
+        // has a size before creating the chart.
+        for (let i = 0; i < 10; i++) {
+          const c = containerRef.current;
+          if (disposed) return;
+          if (c && c.clientWidth > 0 && c.clientHeight > 0) break;
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        }
         if (disposed || !containerRef.current) return;
         chart = buildChart(lc, containerRef.current, mode, visibleSeries, geom);
       } catch {
@@ -186,12 +195,14 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
         // dir=ltr: the canvas is drawn left→right (time rightward); positioning
         // overlay elements physically avoids RTL mirroring them off the data.
         <div className="rased-lc-plot" style={{ height }} dir="ltr">
-          {/* lcjs canvas fills the plot; lcjs padding (= the gutters) keeps the
-              drawn series inside the same box the overlay maps to. Filling the
-              plot (not absolute offsets) guarantees a non-zero size at init. */}
+          {/* lcjs canvas — a normal-flow block with an explicit pixel height so
+              lcjs reads a non-zero size at init (an absolutely-positioned
+              container can measure as zero and never recover). lcjs padding (=
+              the gutters) keeps the drawn series inside the overlay's box. */}
           <div
             ref={containerRef}
             className="rased-lc-canvas-layer"
+            style={{ height }}
             role="img"
             aria-label={titleAr}
           />

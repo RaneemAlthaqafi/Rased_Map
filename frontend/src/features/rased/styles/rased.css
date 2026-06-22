@@ -6358,8 +6358,9 @@
 }
 
 .rased-lc-canvas-layer {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  width: 100%;
+  min-height: 180px;
   overflow: hidden;
   border-radius: 8px;
 }
