@@ -5024,13 +5024,40 @@
 }
 
 .rased-redesign-v02 .rased-kpi-bar-val {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.22em;
   color: #ffffff;
   font-size: clamp(24px, 1.8vw, 34px);
   font-weight: 800;
   letter-spacing: 0;
-  direction: ltr;
-  unicode-bidi: plaintext;
+  direction: rtl;
+  unicode-bidi: isolate;
   text-align: end;
+}
+
+.rased-redesign-v02 .rased-kpi-bar-val-num {
+  display: inline-block;
+  min-width: 0;
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.rased-redesign-v02 .rased-kpi-bar-val-unit {
+  display: inline-block;
+  direction: rtl;
+  unicode-bidi: isolate;
+  font-size: 0.82em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.rased-redesign-v02 .rased-kpi-bar-val[dir="ltr"] {
+  direction: ltr;
+  justify-content: flex-start;
 }
 
 .rased-redesign-v02 .rased-kpi-bar-lbl {
@@ -6327,6 +6354,9 @@
   font-weight: 800;
   direction: ltr;
   text-align: left;
+  cursor: pointer;
+  caret-color: transparent;
+  user-select: none;
 }
 
 .rased-redesign-v02 .rased-daterange-arrow {
@@ -6350,10 +6380,15 @@
   top: 50%;
   width: 18px;
   height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: #f4f7fd;
   transform: translateY(-50%);
-  pointer-events: none;
+  cursor: pointer;
+  pointer-events: auto;
   opacity: 0.96;
+  z-index: 3;
 }
 
 .rased-redesign-v02 .rased-date-icon svg {

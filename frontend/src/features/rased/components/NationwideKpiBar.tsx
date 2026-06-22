@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
 import type {
   CongestionFilter,
   DateRange,
@@ -9,7 +10,12 @@ import type {
   PortTrafficSnapshot,
   Timeframe,
 } from "../types";
-import { congestionFilterMatches, isCongestedSnapshot } from "../lib/congestion";
+import {
+  congestionFilterMatches,
+  congestionLevelFromScore,
+  congestionScoreFromDemand,
+  isCongestedSnapshot,
+} from "../lib/congestion";
 import { formatCompact, formatNum } from "../lib/format";
 
 interface Props {
@@ -31,6 +37,84 @@ interface Props {
 
 type KpiIconType = "traffic" | "passengers" | "cargo" | "congestion";
 type FlowType = "passengers" | "cargo";
+type KpiRoll = {
+  vehicles: number;
+  passengers: number;
+  trucks: number;
+  congestedPorts: number;
+  portsCount: number;
+};
+
+function todayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function parseDateKey(key: string): Date {
+  return new Date(`${key}T00:00:00Z`);
+}
+
+function dateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function addDays(key: string, days: number): string {
+  const d = parseDateKey(key);
+  d.setUTCDate(d.getUTCDate() + days);
+  return dateKey(d);
+}
+
+function normalizeRange(from: string, to: string): DateRange {
+  return from <= to ? { from, to } : { from: to, to: from };
+}
+
+function rangeForTimeframe(timeframe: Timeframe, dateRange: DateRange | null): DateRange {
+  if (dateRange?.from) return normalizeRange(dateRange.from, dateRange.to || dateRange.from);
+  const today = todayKey();
+  if (timeframe === "day") return { from: today, to: today };
+  if (timeframe === "week") return { from: today, to: addDays(today, 6) };
+  return { from: today, to: addDays(today, 29) };
+}
+
+function inclusiveDays(range: DateRange): number {
+  const start = parseDateKey(range.from).getTime();
+  const end = parseDateKey(range.to).getTime();
+  return Math.max(1, Math.round((end - start) / 86_400_000) + 1);
+}
+
+function openDateInput(input: HTMLInputElement | null): void {
+  if (!input) return;
+  input.focus({ preventScroll: true });
+  try {
+    if (typeof input.showPicker === "function") input.showPicker();
+  } catch {
+    // Some browsers only allow showPicker from specific gestures. Focus still
+    // keeps the native date control reachable.
+  }
+}
+
+function compactKpiParts(value: number, lang: "ar" | "en"): { number: string; unit?: string } {
+  if (!Number.isFinite(value)) return { number: "—" };
+  if (lang !== "ar") return { number: formatCompact(value, lang) };
+
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) {
+    const n = value / 1_000_000;
+    return {
+      number: new Intl.NumberFormat("en-US", { maximumFractionDigits: n >= 10 ? 0 : 1 }).format(n),
+      unit: "مليون",
+    };
+  }
+
+  if (abs >= 1_000) {
+    const n = value / 1_000;
+    return {
+      number: new Intl.NumberFormat("en-US", { maximumFractionDigits: n >= 10 ? 0 : 1 }).format(n),
+      unit: "ألف",
+    };
+  }
+
+  return { number: formatNum(value, lang) };
+}
 
 function passengerSegment(direction: 1 | 2): PanelSegment {
   return direction === 2 ? "car_out" : "car_in";
@@ -78,15 +162,33 @@ function KpiIcon({ type }: { type: KpiIconType }) {
   );
 }
 
-function DateIcon() {
+function KpiValue({ value, lang }: { value: number; lang: "ar" | "en" }) {
+  const parts = compactKpiParts(value, lang);
   return (
-    <span className="rased-date-icon" aria-hidden="true">
+    <div className="rased-kpi-bar-val" dir={lang === "ar" ? "rtl" : "ltr"}>
+      <span className="rased-kpi-bar-val-num" dir="ltr">{parts.number}</span>
+      {parts.unit ? <span className="rased-kpi-bar-val-unit">{parts.unit}</span> : null}
+    </div>
+  );
+}
+
+function DateIcon({ label }: { label: string }) {
+  return (
+    <button
+      type="button"
+      className="rased-date-icon"
+      aria-label={label}
+      onClick={(event) => {
+        const input = event.currentTarget.parentElement?.querySelector("input") ?? null;
+        openDateInput(input);
+      }}
+    >
       <svg viewBox="0 0 24 24" fill="none">
         <rect x="3" y="4.5" width="18" height="16" rx="2.5" />
         <path d="M8 2.75v3.5M16 2.75v3.5M3 9h18" />
         <path d="M7.2 13h.1M12 13h.1M16.8 13h.1M7.2 16.8h.1M12 16.8h.1M16.8 16.8h.1" />
       </svg>
-    </span>
+    </button>
   );
 }
 
@@ -115,14 +217,91 @@ export function NationwideKpiBar({
     return hit.length ? hit : snapshots;
   }, [snapshots, selectedPortCd, congestionFilter]);
 
-  const roll = useMemo(() => {
+  const kpiRange = useMemo(
+    () => rangeForTimeframe(timeframe, dateRange),
+    [dateRange, timeframe],
+  );
+  const [kpiForecastRows, setKpiForecastRows] = useState<ForecastPoint[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const portCd = selectedPortCd ? Number.parseInt(selectedPortCd, 10) : undefined;
+
+    if (selectedPortCd && !Number.isFinite(portCd)) {
+      setKpiForecastRows([]);
+      return;
+    }
+
+    fetchForecast({
+      port_cd: portCd,
+      date_from: kpiRange.from,
+      date_to: kpiRange.to,
+    })
+      .then((rows) => {
+        if (!cancelled) setKpiForecastRows(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setKpiForecastRows(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [kpiRange.from, kpiRange.to, selectedPortCd]);
+
+  const roll = useMemo<KpiRoll>(() => {
     const passengers = scope.reduce((s, x) => s + x.passengers, 0);
     const trucks = scope.reduce((s, x) => s + x.trucks, 0);
     const dailyVehicles = passengers + trucks;
     const vehiclesPerHr = Math.round(dailyVehicles / 24);
     const congestedPorts = scope.filter(isCongestedSnapshot).length;
-    return { vehicles: vehiclesPerHr, passengers, trucks, congestedPorts, portsCount: scope.length };
-  }, [scope]);
+    const fallback = { vehicles: vehiclesPerHr, passengers, trucks, congestedPorts, portsCount: scope.length };
+
+    if (kpiForecastRows === null) return fallback;
+
+    const allowedPorts = new Set(scope.map((snapshot) => Number.parseInt(snapshot.portCd, 10)));
+    const snapshotByPort = new Map(scope.map((snapshot) => [Number.parseInt(snapshot.portCd, 10), snapshot]));
+    let forecastPassengers = 0;
+    let forecastTrucks = 0;
+    const totalsByPort = new Map<number, { total: number; dates: Set<string> }>();
+
+    kpiForecastRows.forEach((row) => {
+      if (!allowedPorts.has(row.port_cd)) return;
+      const value = row.predicted ?? row.actual ?? 0;
+      if (!Number.isFinite(value)) return;
+
+      if (row.group === 1 || row.group === 2) forecastPassengers += value;
+      if (row.group === 3 || row.group === 4) forecastTrucks += value;
+
+      const bucket = totalsByPort.get(row.port_cd) ?? { total: 0, dates: new Set<string>() };
+      bucket.total += value;
+      bucket.dates.add(row.date);
+      totalsByPort.set(row.port_cd, bucket);
+    });
+
+    const days = inclusiveDays(kpiRange);
+    const totalMovement = forecastPassengers + forecastTrucks;
+    const forecastVehiclesPerHr = Math.round(totalMovement / Math.max(1, days * 24));
+    let forecastCongestedPorts = 0;
+
+    totalsByPort.forEach((bucket, portCd) => {
+      const snapshot = snapshotByPort.get(portCd);
+      const observedDays = Math.max(1, bucket.dates.size || days);
+      const avgDailyDemand = bucket.total / observedDays;
+      const normalDailyDemand = Math.max(1, (snapshot?.passengers ?? 0) + (snapshot?.trucks ?? 0), avgDailyDemand);
+      const score = congestionScoreFromDemand(avgDailyDemand, normalDailyDemand);
+      const level = congestionLevelFromScore(score);
+      if (level === "high" || level === "severe") forecastCongestedPorts += 1;
+    });
+
+    return {
+      vehicles: forecastVehiclesPerHr,
+      passengers: Math.round(forecastPassengers),
+      trucks: Math.round(forecastTrucks),
+      congestedPorts: forecastCongestedPorts,
+      portsCount: scope.length,
+    };
+  }, [kpiForecastRows, kpiRange, scope]);
 
   const portScoped = !!selectedPortCd;
   const activeFlow: FlowType =
@@ -134,6 +313,17 @@ export function NationwideKpiBar({
     !!onPanelSegmentChange &&
     !!onPassengerDirectionChange &&
     !!onCargoDirectionChange;
+  const periodLabelAr = dateRange ? "للنطاق" : timeframe === "day" ? "اليوم" : timeframe === "week" ? "هذا الأسبوع" : "هذا الشهر";
+  const periodLabelEn = dateRange ? "selected range" : timeframe === "day" ? "today" : timeframe === "week" ? "this week" : "this month";
+  const trafficTitle = isAr
+    ? `متوسط الحركة في الساعة ${periodLabelAr}`
+    : `Average hourly traffic for ${periodLabelEn}`;
+  const passengerTitle = isAr
+    ? `إجمالي المسافرين المتوقع ${periodLabelAr} (قدوم + مغادرة)`
+    : `Expected passengers for ${periodLabelEn} (Arrival + Departure)`;
+  const cargoTitle = isAr
+    ? `إجمالي الشحن المتوقع ${periodLabelAr} (استيراد + تصدير)`
+    : `Expected cargo for ${periodLabelEn} (Import + Export)`;
 
   const timeframes: Array<{ k: Timeframe; ar: string; en: string }> = [
     { k: "day", ar: "اليوم", en: "Day" },
@@ -191,14 +381,10 @@ export function NationwideKpiBar({
       <div className={`rased-kpi-bar-metrics ${portScoped ? "is-port-scoped" : ""}`}>
         <div
           className="rased-kpi-bar-item"
-          title={
-            isAr
-              ? "حركة الساعة الواحدة بالمتوسط (إجمالي اليوم المتوقع ÷ 24)"
-              : "Average traffic in one hour (today's predicted total ÷ 24)"
-          }
+          title={trafficTitle}
         >
           <div className="rased-kpi-bar-copy">
-            <div className="rased-kpi-bar-val">{formatCompact(roll.vehicles, lang)}</div>
+            <KpiValue value={roll.vehicles} lang={lang} />
             <div className="rased-kpi-bar-lbl">
               {portScoped
                 ? (isAr ? "الحركة المتوقعة - لهذا المنفذ" : "Predicted traffic - this port")
@@ -212,14 +398,14 @@ export function NationwideKpiBar({
 
         <div
           className="rased-kpi-bar-item"
-          title={isAr ? "إجمالي المسافرين المتوقع لليوم (قدوم + مغادرة)" : "Today's predicted passengers (Arrival + Departure)"}
+          title={passengerTitle}
         >
           <div className="rased-kpi-bar-copy">
-            <div className="rased-kpi-bar-val">{formatCompact(roll.passengers, lang)}</div>
+            <KpiValue value={roll.passengers} lang={lang} />
             <div className="rased-kpi-bar-lbl">
               {portScoped
-                ? (isAr ? "الركاب اليوم - لهذا المنفذ" : "Passengers today - this port")
-                : (isAr ? "الركاب اليوم" : "Passengers today")}
+                ? (isAr ? `الركاب ${periodLabelAr} - لهذا المنفذ` : `Passengers ${periodLabelEn} - this port`)
+                : (isAr ? `الركاب ${periodLabelAr}` : `Passengers ${periodLabelEn}`)}
             </div>
           </div>
           <KpiIcon type="passengers" />
@@ -229,14 +415,14 @@ export function NationwideKpiBar({
 
         <div
           className="rased-kpi-bar-item"
-          title={isAr ? "إجمالي الشحن المتوقع لليوم (استيراد + تصدير)" : "Today's predicted cargo (Import + Export)"}
+          title={cargoTitle}
         >
           <div className="rased-kpi-bar-copy">
-            <div className="rased-kpi-bar-val">{formatCompact(roll.trucks, lang)}</div>
+            <KpiValue value={roll.trucks} lang={lang} />
             <div className="rased-kpi-bar-lbl">
               {portScoped
-                ? (isAr ? "الشحن اليوم - لهذا المنفذ" : "Cargo today - this port")
-                : (isAr ? "الشحن اليوم" : "Cargo today")}
+                ? (isAr ? `الشحن ${periodLabelAr} - لهذا المنفذ` : `Cargo ${periodLabelEn} - this port`)
+                : (isAr ? `الشحن ${periodLabelAr}` : `Cargo ${periodLabelEn}`)}
             </div>
           </div>
           <KpiIcon type="cargo" />
@@ -290,9 +476,10 @@ export function NationwideKpiBar({
                   type="date"
                   className="rased-date-input"
                   value={rFrom}
+                  onClick={(event) => openDateInput(event.currentTarget)}
                   onChange={(e) => setFrom(e.target.value)}
                 />
-                <DateIcon />
+                <DateIcon label={isAr ? "فتح تقويم تاريخ البداية" : "Open start date calendar"} />
               </span>
             </label>
             <span className="rased-daterange-arrow">-</span>
@@ -303,9 +490,10 @@ export function NationwideKpiBar({
                   type="date"
                   className="rased-date-input"
                   value={rTo}
+                  onClick={(event) => openDateInput(event.currentTarget)}
                   onChange={(e) => setTo(e.target.value)}
                 />
-                <DateIcon />
+                <DateIcon label={isAr ? "فتح تقويم تاريخ النهاية" : "Open end date calendar"} />
               </span>
             </label>
             {dateRange && (
