@@ -82,6 +82,18 @@ function KpiIcon({ type }: { type: KpiIconType }) {
   );
 }
 
+function DateIcon() {
+  return (
+    <span className="rased-date-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none">
+        <rect x="3" y="4.5" width="18" height="16" rx="2.5" />
+        <path d="M8 2.75v3.5M16 2.75v3.5M3 9h18" />
+        <path d="M7.2 13h.1M12 13h.1M16.8 13h.1M7.2 16.8h.1M12 16.8h.1M16.8 16.8h.1" />
+      </svg>
+    </span>
+  );
+}
+
 export function NationwideKpiBar({
   snapshots,
   timeframe,
@@ -137,9 +149,9 @@ export function NationwideKpiBar({
   // markers and the heat all read as one system.
   const congLevels: Array<{ k: CongestionFilter; ar: string; en: string; color: string }> = [
     { k: "all", ar: "الكل", en: "All", color: "#d0dae8" },
-    { k: "severe", ar: "شديد", en: "Severe", color: "#F43F5E" },
-    { k: "high", ar: "عالٍ", en: "High", color: "#8B5CF6" },
-    { k: "moderate", ar: "متوسط", en: "Moderate", color: "#60D9DD" },
+    { k: "severe", ar: "شديد", en: "Severe", color: "#EA3A4E" },
+    { k: "high", ar: "عالٍ", en: "High", color: "#F4713A" },
+    { k: "moderate", ar: "متوسط", en: "Moderate", color: "#F4B63C" },
     { k: "low", ar: "منخفض", en: "Low", color: "#4FBBBD" },
   ];
 
@@ -278,22 +290,28 @@ export function NationwideKpiBar({
           <div className="rased-daterange">
             <label className="rased-daterange-field">
               <span className="rased-daterange-field-lbl">{isAr ? "من" : "From"}</span>
-              <input
-                type="date"
-                className="rased-date-input"
-                value={rFrom}
-                onChange={(e) => setFrom(e.target.value)}
-              />
+              <span className="rased-date-input-box">
+                <input
+                  type="date"
+                  className="rased-date-input"
+                  value={rFrom}
+                  onChange={(e) => setFrom(e.target.value)}
+                />
+                <DateIcon />
+              </span>
             </label>
             <span className="rased-daterange-arrow">-</span>
             <label className="rased-daterange-field">
               <span className="rased-daterange-field-lbl">{isAr ? "إلى" : "To"}</span>
-              <input
-                type="date"
-                className="rased-date-input"
-                value={rTo}
-                onChange={(e) => setTo(e.target.value)}
-              />
+              <span className="rased-date-input-box">
+                <input
+                  type="date"
+                  className="rased-date-input"
+                  value={rTo}
+                  onChange={(e) => setTo(e.target.value)}
+                />
+                <DateIcon />
+              </span>
             </label>
             {dateRange && (
               <button

@@ -57,14 +57,14 @@ export function congestionText(
     : "Smooth";
 }
 
-// Level colors sampled from the heatmap ramp so markers/tooltips/filter read as
-// one system: teal (low) → cyan (moderate) → violet (high) → red (severe).
-// Cool = fine, warm = congested — readable at a glance.
+// Classic congestion gradient so markers/tooltips/filter/heat read as one
+// system: teal (low) → amber (moderate) → orange (high) → red (severe). Each
+// step is clearly distinct, and high + severe sit close in the warm/danger zone.
 export function congestionColor(level: CongestionLevel): { bg: string; fg: string; ring: string } {
   switch (level) {
-    case "severe": return { bg: "#F43F5E", fg: "#fff", ring: "rgba(244,63,94,0.55)" };
-    case "high":   return { bg: "#8B5CF6", fg: "#fff", ring: "rgba(139,92,246,0.5)" };
-    case "moderate": return { bg: "#60D9DD", fg: "#06232a", ring: "rgba(96,217,221,0.45)" };
+    case "severe": return { bg: "#EA3A4E", fg: "#fff", ring: "rgba(234,58,78,0.55)" };
+    case "high":   return { bg: "#F4713A", fg: "#fff", ring: "rgba(244,113,58,0.5)" };
+    case "moderate": return { bg: "#F4B63C", fg: "#3a2705", ring: "rgba(244,182,60,0.45)" };
     case "low":
     default: return { bg: "#4FBBBD", fg: "#06232a", ring: "rgba(79,187,189,0.45)" };
   }

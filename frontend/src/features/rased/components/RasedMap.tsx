@@ -128,24 +128,24 @@ const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribut
 // Calm, theme-matched ramp (no loud orange): teal (low) → cyan (medium) →
 // purple (elevated) → red (high) → small white-hot core (severe). Severe shows
 // only as a tight bright core, not a giant red blob.
-// Wide-gap ramp for at-a-glance reading: calm ports sit in a faint teal that
-// lets the basemap through; congested ports climb to a strong red and a bright
-// white-hot core. Cool+faint = fine, warm+bright = congested.
+// Classic congestion ramp, wide-gap for at-a-glance reading: faint teal (low,
+// lets the basemap through) → amber (moderate) → orange → red (high+severe,
+// close) → white-hot core. Distinct low/moderate, warm high+severe.
 const HEAT_GRADIENT_DARK = {
   0.0: "rgba(79, 187, 189, 0.0)",
   0.28: "rgba(79, 187, 189, 0.40)", // low — faint teal (recedes)
-  0.48: "rgba(96, 217, 221, 0.62)", // moderate — cyan
-  0.66: "rgba(139, 92, 246, 0.80)", // high — violet
-  0.82: "rgba(244, 63, 94, 0.95)",  // severe — strong red
+  0.5: "rgba(244, 182, 60, 0.66)",  // moderate — amber
+  0.72: "rgba(244, 113, 58, 0.86)", // high — orange
+  0.88: "rgba(234, 58, 78, 0.96)",  // severe — red
   1.0: "rgba(255, 255, 255, 1.0)",  // hottest — white core
 };
 const HEAT_GRADIENT_LIGHT = {
   0.0: "rgba(79, 187, 189, 0.0)",
   0.28: "rgba(79, 187, 189, 0.34)",
-  0.48: "rgba(96, 217, 221, 0.55)",
-  0.66: "rgba(139, 92, 246, 0.72)",
-  0.82: "rgba(244, 63, 94, 0.90)",
-  1.0: "rgba(255, 255, 255, 0.96)",
+  0.5: "rgba(244, 182, 60, 0.58)",
+  0.72: "rgba(244, 113, 58, 0.80)",
+  0.88: "rgba(234, 58, 78, 0.90)",
+  1.0: "rgba(255, 255, 255, 0.95)",
 };
 
 const CUSTOM_LABELS: Array<{ lat: number; lng: number; ar: string; en: string; size?: number; faint?: boolean }> = [
