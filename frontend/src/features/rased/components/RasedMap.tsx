@@ -195,9 +195,10 @@ function computeHeatIntensity(snap: PortTrafficSnapshot | undefined): number {
   const congestion = clamp01(snap.congestionScore / 100);
   const volume = clamp01(snap.heatIntensity);
   // Span the FULL ramp by congestion so the colour itself reads the load:
-  // a calm port lands in faint teal (~0.3) and a severe one reaches red/white
-  // (~1.0). Volume only nudges. A modest floor keeps active ports visible.
-  return clamp01(0.24 + congestion * 0.86 + volume * 0.05);
+  // a calm port lands in clear teal (~0.4) and a severe one reaches red/white
+  // (~1.0). Volume only nudges. The floor keeps calm ports visible under the
+  // bigger, softer blob (more blur dilutes a single point more).
+  return clamp01(0.32 + congestion * 0.82 + volume * 0.05);
 }
 
 function buildHeatPoints(
@@ -252,9 +253,12 @@ function heatVisualsForZoom(zoom: number): { radius: number; blur: number; minOp
   // Tighter radius + less blur than before → defined concentrations with a
   // readable hot core, rather than a soft wash that hides the basemap. Lower
   // minOpacity keeps the map visible under low/medium heat.
+  // Big, soft blobs (the look that read better) — the clean single-point colour
+  // mapping below keeps each blob the colour of its port's congestion, so big
+  // no longer means a washed-out teal blanket.
   return {
-    radius: Math.round(lerp(46, 26, progress)),
-    blur: Math.round(lerp(20, 11, progress)),
+    radius: Math.round(lerp(74, 42, progress)),
+    blur: Math.round(lerp(36, 17, progress)),
     minOpacity: lerp(0.12, 0.3, progress),
   };
 }
