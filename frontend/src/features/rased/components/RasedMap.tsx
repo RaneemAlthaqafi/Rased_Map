@@ -1082,13 +1082,12 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       if (!congestionFilterMatches(congestionFilter, snap)) return;
       if (!snap || snap.isReal !== true) return; // no glow for no-data ports
       const level = snap.congestionLevel;
-      // Crisp, readable hot spots — research (Słomska-Przech et al. 2021 +
-      // Esri sparse-data guidance) says smaller kernels read better and 11
-      // ports are a proportional-symbol case, not a density field. Size encodes
-      // congestion (the strong channel) alongside the thermal colour: severe is
-      // the biggest + hottest, calm the smallest + dimmest.
+      // Proportional symbol per port (11 ports = not a density field). Both
+      // SIZE and COLOUR encode congestion so calm vs congested reads instantly:
+      // calm = small cool teal glow, congested = big hot red/white glow. The
+      // colour = the port's congestion level (matches the marker + filter dot).
       const base =
-        level === "severe" ? 120 : level === "high" ? 90 : level === "moderate" ? 64 : 44;
+        level === "severe" ? 210 : level === "high" ? 160 : level === "moderate" ? 125 : 90;
       const size = Math.round(base * sizeMul);
       const icon = L.divIcon({
         className: "rased-heat-glow-wrap",
