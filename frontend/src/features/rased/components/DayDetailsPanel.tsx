@@ -16,6 +16,7 @@ import {
   translateEventCountry,
   translateEventType,
 } from "../lib/eventLabels";
+import { PortNameWithFlag } from "../lib/portFlags";
 
 interface Props {
   port: PortSeed;
@@ -119,7 +120,9 @@ export function DayDetailsPanel({
 
       <header className="rased-day-panel-head">
         <div className="rased-day-panel-eyebrow">
-          {isAr ? "تفاصيل اليوم" : "Day details"} · {isAr ? port.nameAr : port.nameEn}
+          <span>{isAr ? "تفاصيل اليوم" : "Day details"}</span>
+          <span aria-hidden>·</span>
+          <PortNameWithFlag port={port} lang={lang} className="is-inline" />
         </div>
         <h2 className="rased-day-panel-title">
           <span className="rased-day-panel-day">{dayName}</span>

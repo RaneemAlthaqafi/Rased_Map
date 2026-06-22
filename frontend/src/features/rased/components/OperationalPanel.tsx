@@ -19,6 +19,7 @@ import { QmoResourceBoard } from "./QmoResourceBoard";
 import { colorForGroup } from "../lib/colors";
 import { eventDisplayName, eventSummary } from "../lib/eventLabels";
 import { detectPeakWindows } from "../lib/peaks";
+import { PortNameWithFlag } from "../lib/portFlags";
 import {
   fetchEvents,
   fetchForecast,
@@ -499,7 +500,9 @@ export function OperationalPanel({
                 {isAr ? `منفذ #${port.portCd}` : `Port #${port.portCd}`}
                 <span className="rased-panel-region">· {isAr ? port.regionHint : port.regionHintEn}</span>
               </div>
-              <h2 className="rased-panel-title">{isAr ? port.nameAr : port.nameEn}</h2>
+              <h2 className="rased-panel-title">
+                <PortNameWithFlag port={port} lang={lang} />
+              </h2>
             </div>
             <div className="rased-panel-head-actions">
               <button type="button" className="rased-panel-close" onClick={onClose} aria-label={isAr ? "إغلاق" : "Close"}>✕</button>
@@ -725,7 +728,6 @@ export function OperationalPanel({
     [forecastRows, prevYearMap],
   );
 
-  const portName = isAr ? port.nameAr : port.nameEn;
   const region = isAr ? port.regionHint : port.regionHintEn;
 
   // Person silhouette — used for passenger tabs.
@@ -831,7 +833,9 @@ export function OperationalPanel({
               {isAr ? `منفذ #${port.portCd}` : `Port #${port.portCd}`}
               <span className="rased-panel-region">· {region}</span>
             </div>
-            <h2 className="rased-panel-title">{portName}</h2>
+            <h2 className="rased-panel-title">
+              <PortNameWithFlag port={port} lang={lang} />
+            </h2>
           </div>
           <div className="rased-panel-head-actions">
             <button

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import type { PortSeed } from "../data/ports";
+import { PortNameWithFlag } from "../lib/portFlags";
 import { QmoResourceTable } from "./QmoResourceTable";
 
 interface Props {
@@ -39,7 +40,11 @@ export function QmoResourceDetailsPanel({
 
       <header className="rased-day-panel-head">
         <div className="rased-day-panel-eyebrow">
-          {isAr ? "\u062d\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f" : "Resource status"} · {isAr ? port.nameAr : port.nameEn} · {selectedDate}
+          <span>{isAr ? "\u062d\u0627\u0644\u0629 \u0627\u0644\u0645\u0648\u0627\u0631\u062f" : "Resource status"}</span>
+          <span aria-hidden>·</span>
+          <PortNameWithFlag port={port} lang={lang} className="is-inline" />
+          <span aria-hidden>·</span>
+          <span>{selectedDate}</span>
         </div>
         <h2 className="rased-day-panel-title">
           <span className="rased-day-panel-day">

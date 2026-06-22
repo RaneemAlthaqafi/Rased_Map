@@ -675,6 +675,42 @@
 .rased-panel-eyebrow { font-size: 10px; color: #4fbbbd; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; }
 .rased-panel-region { color: #d0dae8; margin-inline-start: 4px; font-weight: 500; }
 .rased-panel-title { font-size: 19px; font-weight: 700; margin-top: 0; color: #f4f7fd; line-height: 1.15; }
+.rased-port-name-with-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.rased-port-name-with-flag > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rased-port-name-with-flag.is-inline {
+  gap: 5px;
+}
+.rased-port-flag {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  font-size: 17px;
+  line-height: 1;
+  background: linear-gradient(145deg, rgba(244, 247, 253, 0.14), rgba(79, 187, 189, 0.08));
+  border: 1px solid rgba(244, 247, 253, 0.18);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.rased-port-name-with-flag.is-inline .rased-port-flag {
+  width: 19px;
+  height: 19px;
+  font-size: 13px;
+  box-shadow: none;
+}
 .rased-panel-close {
   width: 24px; height: 24px; border-radius: 50%;
   background: rgba(255, 255, 255, 0.05); color: #a9b6ce; border: 1px solid rgba(255, 255, 255, 0.08);
@@ -922,6 +958,7 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .rased-day-panel-eyebrow {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   font-size: 10.5px; font-weight: 700; letter-spacing: 0.5px;
   text-transform: uppercase; color: #9bb5cc;
 }
@@ -1378,6 +1415,11 @@
   box-shadow: 0 20px 50px rgba(10, 18, 36, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 .rased-shell-light .rased-day-panel-eyebrow { color: #5a7090; }
+.rased-shell-light .rased-port-flag {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.96), rgba(228, 247, 248, 0.88));
+  border-color: rgba(11, 95, 116, 0.16);
+  box-shadow: 0 8px 20px rgba(11, 95, 116, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
 .rased-shell-light .rased-day-panel-day { color: #04252a; }
 .rased-shell-light .rased-day-panel-date { color: #334868; }
 .rased-shell-light .rased-day-panel-head { border-bottom-color: rgba(10, 18, 36, 0.08); }
