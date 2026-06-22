@@ -173,11 +173,12 @@ function heatSpreadKm(
   priority: PortSeed["baselinePriority"],
   level: PortTrafficSnapshot["congestionLevel"]
 ): number {
-  const base = priority === "tier1" ? 28 : priority === "tier2" ? 22 : 16;
+  const base = priority === "tier1" ? 26 : priority === "tier2" ? 20 : 15;
+  // Size scales hard with congestion ("the more congested, the bigger").
   const factor =
-    level === "severe" ? 1.55 :
-    level === "high" ? 1.3 :
-    level === "moderate" ? 1.1 : 0.92;
+    level === "severe" ? 1.9 :
+    level === "high" ? 1.42 :
+    level === "moderate" ? 1.02 : 0.7;
   return base * factor;
 }
 
@@ -188,14 +189,13 @@ function heatSpreadKm(
  * large free-flowing one stays cool; volume only nudges it.
  */
 function computeHeatIntensity(snap: PortTrafficSnapshot | undefined): number {
-  if (!snap) return 0.16;
+  if (!snap) return 0.22;
   const congestion = clamp01(snap.congestionScore / 100);
   const volume = clamp01(snap.heatIntensity);
-  // Congestion dominates (volume only nudges) and the result spans a wide range,
-  // so a calm port lands in the faint teal zone and a congested one reaches the
-  // bright red/white end — clear at a glance.
-  const score = congestion * 0.82 + volume * 0.12;
-  return clamp01(0.12 + score * 0.88);
+  // Span the FULL ramp by congestion so the colour itself reads the load:
+  // a calm port lands in faint teal (~0.3) and a severe one reaches red/white
+  // (~1.0). Volume only nudges. A modest floor keeps active ports visible.
+  return clamp01(0.24 + congestion * 0.86 + volume * 0.05);
 }
 
 function buildHeatPoints(
@@ -210,16 +210,15 @@ function buildHeatPoints(
   const spreadLat = spreadKm * kmLat;
   const spreadLng = spreadKm * kmLng;
 
+  // Two rings: a hot, tight inner ring keeps the core solid and reaches the
+  // red/white end for congested ports; a wider, softer outer ring gives the
+  // blob its size + falloff.
   const halo: Array<[number, number, number]> = [
     [0, 0, 1.0],
-    [0.95, 0, 0.84],
-    [-0.95, 0, 0.8],
-    [0, 0.95, 0.74],
-    [0, -0.95, 0.74],
-    [0.7, 0.7, 0.6],
-    [-0.7, 0.7, 0.56],
-    [0.7, -0.7, 0.56],
-    [-0.7, -0.7, 0.52],
+    [0.5, 0, 0.9], [-0.5, 0, 0.88], [0, 0.5, 0.86], [0, -0.5, 0.86],
+    [0.36, 0.36, 0.82], [-0.36, 0.36, 0.8], [0.36, -0.36, 0.8], [-0.36, -0.36, 0.78],
+    [0.95, 0, 0.6], [-0.95, 0, 0.58], [0, 0.95, 0.54], [0, -0.95, 0.54],
+    [0.7, 0.7, 0.5], [-0.7, 0.7, 0.48], [0.7, -0.7, 0.48], [-0.7, -0.7, 0.46],
   ];
 
   return halo.map(([latMul, lngMul, weight]) => [
@@ -247,9 +246,9 @@ function heatVisualsForZoom(zoom: number): { radius: number; blur: number; minOp
   // readable hot core, rather than a soft wash that hides the basemap. Lower
   // minOpacity keeps the map visible under low/medium heat.
   return {
-    radius: Math.round(lerp(78, 38, progress)),
-    blur: Math.round(lerp(48, 22, progress)),
-    minOpacity: lerp(0.2, 0.42, progress),
+    radius: Math.round(lerp(46, 26, progress)),
+    blur: Math.round(lerp(20, 11, progress)),
+    minOpacity: lerp(0.12, 0.3, progress),
   };
 }
 
