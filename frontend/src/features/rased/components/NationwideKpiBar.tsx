@@ -12,8 +12,6 @@ import type {
 } from "../types";
 import {
   congestionFilterMatches,
-  congestionLevelFromScore,
-  congestionScoreFromDemand,
   isCongestedSnapshot,
 } from "../lib/congestion";
 import { formatCompact, formatNum } from "../lib/format";
@@ -260,45 +258,36 @@ export function NationwideKpiBar({
     if (kpiForecastRows === null) return fallback;
 
     const allowedPorts = new Set(scope.map((snapshot) => Number.parseInt(snapshot.portCd, 10)));
-    const snapshotByPort = new Map(scope.map((snapshot) => [Number.parseInt(snapshot.portCd, 10), snapshot]));
     let forecastPassengers = 0;
     let forecastTrucks = 0;
-    const totalsByPort = new Map<number, { total: number; dates: Set<string> }>();
+    let matchedRows = 0;
 
     kpiForecastRows.forEach((row) => {
       if (!allowedPorts.has(row.port_cd)) return;
       const value = row.predicted ?? row.actual ?? 0;
       if (!Number.isFinite(value)) return;
+      matchedRows += 1;
 
       if (row.group === 1 || row.group === 2) forecastPassengers += value;
       if (row.group === 3 || row.group === 4) forecastTrucks += value;
-
-      const bucket = totalsByPort.get(row.port_cd) ?? { total: 0, dates: new Set<string>() };
-      bucket.total += value;
-      bucket.dates.add(row.date);
-      totalsByPort.set(row.port_cd, bucket);
     });
+
+    if (matchedRows === 0) return fallback;
 
     const days = inclusiveDays(kpiRange);
     const totalMovement = forecastPassengers + forecastTrucks;
-    const forecastVehiclesPerHr = Math.round(totalMovement / Math.max(1, days * 24));
-    let forecastCongestedPorts = 0;
+    if (totalMovement <= 0) return fallback;
 
-    totalsByPort.forEach((bucket, portCd) => {
-      const snapshot = snapshotByPort.get(portCd);
-      const observedDays = Math.max(1, bucket.dates.size || days);
-      const avgDailyDemand = bucket.total / observedDays;
-      const normalDailyDemand = Math.max(1, (snapshot?.passengers ?? 0) + (snapshot?.trucks ?? 0), avgDailyDemand);
-      const score = congestionScoreFromDemand(avgDailyDemand, normalDailyDemand);
-      const level = congestionLevelFromScore(score);
-      if (level === "high" || level === "severe") forecastCongestedPorts += 1;
-    });
+    const forecastVehiclesPerHr = Math.round(totalMovement / Math.max(1, days * 24));
 
     return {
       vehicles: forecastVehiclesPerHr,
       passengers: Math.round(forecastPassengers),
       trucks: Math.round(forecastTrucks),
-      congestedPorts: forecastCongestedPorts,
+      // Forecast rows give volume, not operational congestion state. Keep this
+      // KPI tied to the same filtered port state that drives the map so it
+      // cannot show 0 while the map has high/severe ports.
+      congestedPorts: fallback.congestedPorts,
       portsCount: scope.length,
     };
   }, [kpiForecastRows, kpiRange, scope]);

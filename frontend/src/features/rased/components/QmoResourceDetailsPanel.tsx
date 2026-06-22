@@ -60,14 +60,6 @@ export function QmoResourceDetailsPanel({
             {isAr ? "\u0627\u0644\u062e\u0637\u0629 \u0627\u0644\u0645\u0642\u062a\u0631\u062d\u0629 \u0644\u0644\u0645\u0633\u0627\u0631\u0627\u062a \u0648\u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646" : "Recommended lanes and staff"}
           </span>
         </h2>
-        <button
-          type="button"
-          className="rased-day-panel-close"
-          aria-label={isAr ? "\u0625\u063a\u0644\u0627\u0642" : "Close"}
-          onClick={onClose}
-        >
-          ×
-        </button>
       </header>
 
       <div className="rased-day-panel-body rased-resource-details-body">

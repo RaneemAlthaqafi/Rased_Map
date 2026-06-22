@@ -130,14 +130,6 @@ export function DayDetailsPanel({
           <span className="rased-day-panel-day">{dayName}</span>
           <span className="rased-day-panel-date">{dateLabel}</span>
         </h2>
-        <button
-          type="button"
-          className="rased-day-panel-close"
-          aria-label={isAr ? "إغلاق" : "Close"}
-          onClick={onClose}
-        >
-          ✕
-        </button>
       </header>
 
       <div className="rased-day-panel-body">

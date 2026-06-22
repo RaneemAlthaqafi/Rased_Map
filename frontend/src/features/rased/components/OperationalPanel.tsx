@@ -421,8 +421,27 @@ function UpcomingPeakAlerts({
               : durationText(peak.durationMinutes, lang);
             // Only two visual states now: peak (critical) vs alert (everything else).
             const visual = sev === "critical" ? "critical" : "warning";
+            const canInspect = Boolean(onInspectPeak);
+            const keyboardCard = canInspect && !showDetailsAction;
+            const inspect = () => onInspectPeak?.(date, peak.group);
             return (
-              <article key={`${peak.group}-${peak.hour}`} className={`rased-peak-alert is-${visual}`}>
+              <article
+                key={`${peak.group}-${peak.hour}`}
+                className={`rased-peak-alert is-${visual} ${canInspect ? "is-clickable" : ""}`}
+                role={keyboardCard ? "button" : undefined}
+                tabIndex={keyboardCard ? 0 : undefined}
+                onClick={canInspect ? inspect : undefined}
+                onKeyDown={
+                  keyboardCard
+                    ? (event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          inspect();
+                        }
+                      }
+                    : undefined
+                }
+              >
                 <header className="rased-peak-alert-top">
                   <span className="rased-peak-alert-sev">
                     <SeverityIcon sev={sev} />
@@ -452,7 +471,10 @@ function UpcomingPeakAlerts({
                   <button
                     type="button"
                     className="rased-peak-alert-action"
-                    onClick={() => onInspectPeak(date, peak.group)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      inspect();
+                    }}
                   >
                     <span>{isAr ? "التفاصيل" : "Details"}</span>
                     <IconArrowDownRight />
