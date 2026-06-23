@@ -46,6 +46,7 @@ export function InfluencingEventsPanel({ portCd, lang, date, dateFrom, dateTo }:
   const isAr = lang === "ar";
   const [events, setEvents] = useState<EventInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [expandedDays, setExpandedDays] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -78,6 +79,29 @@ export function InfluencingEventsPanel({ portCd, lang, date, dateFrom, dateTo }:
     () => [...events].sort((a, b) => (a.date || "").localeCompare(b.date || "")),
     [events],
   );
+  const grouped = useMemo(() => {
+    const map = new Map<string, EventInfo[]>();
+    sorted.forEach((event) => {
+      const key = event.date || "unknown";
+      const list = map.get(key) ?? [];
+      list.push(event);
+      map.set(key, list);
+    });
+    return Array.from(map.entries()).map(([day, dayEvents]) => ({ day, events: dayEvents }));
+  }, [sorted]);
+
+  useEffect(() => {
+    setExpandedDays(new Set(grouped.map((group) => group.day)));
+  }, [grouped]);
+
+  function toggleDay(day: string) {
+    setExpandedDays((current) => {
+      const next = new Set(current);
+      if (next.has(day)) next.delete(day);
+      else next.add(day);
+      return next;
+    });
+  }
 
   const title = isAr ? "الأحداث المؤثرة" : "Influencing events";
   const subtitle = isAr ? "أحداث قد تفسّر الازدحام" : "Events that may explain congestion";
@@ -108,24 +132,50 @@ export function InfluencingEventsPanel({ portCd, lang, date, dateFrom, dateTo }:
         </div>
       ) : (
         <div className="rased-events-list">
-          {sorted.map((ev, i) => {
-            const cls = sevClass(ev.type);
-            const country = translateEventCountry(ev.country, lang, ev.country_ar);
-            const category = translateEventCategory(ev.category, lang, ev.category_ar);
-            const type = translateEventType(ev.type, lang, ev.type_ar);
+          {grouped.map(({ day, events: dayEvents }) => {
+            const isExpanded = expandedDays.has(day);
+            const displayDate = day === "unknown" ? "" : day;
             return (
-              <article key={`${ev.date}-${ev.country}-${i}`} className={`rased-event-card ${cls}`}>
-                <div className="rased-event-when">
-                  <span className="rased-event-day">{ev.date ? dayName(ev.date, isAr) : ""}</span>
-                  {ev.date ? <span className="rased-event-date">{formatDateFull(ev.date, lang)}</span> : null}
-                </div>
-                <div className="rased-event-title">{eventDisplayName(ev, lang)}</div>
-                <div className="rased-event-tags">
-                  {country ? <span className="rased-event-loc">{country}</span> : null}
-                  {category ? <span className="rased-event-cat">{category}</span> : null}
-                  {type ? <span className={`rased-event-impact ${cls}`}>{type}</span> : null}
-                </div>
-              </article>
+              <section key={day} className="rased-event-day-group">
+                <button
+                  type="button"
+                  className="rased-event-day-toggle"
+                  onClick={() => toggleDay(day)}
+                  aria-expanded={isExpanded}
+                >
+                  <span className="rased-event-day-toggle-copy">
+                    <strong>{displayDate ? dayName(displayDate, isAr) : (isAr ? "بدون تاريخ" : "No date")}</strong>
+                    {displayDate ? <small>{formatDateFull(displayDate, lang)}</small> : null}
+                  </span>
+                  <span className="rased-event-day-count">
+                    {dayEvents.length}
+                    <i>{isAr ? "حدث" : dayEvents.length === 1 ? "event" : "events"}</i>
+                  </span>
+                  <svg viewBox="0 0 24 24" aria-hidden className={isExpanded ? "is-open" : ""}>
+                    <path d="m8 10 4 4 4-4" />
+                  </svg>
+                </button>
+                {isExpanded ? (
+                  <div className="rased-event-day-items">
+                    {dayEvents.map((ev, i) => {
+                      const cls = sevClass(ev.type);
+                      const country = translateEventCountry(ev.country, lang, ev.country_ar);
+                      const category = translateEventCategory(ev.category, lang, ev.category_ar);
+                      const type = translateEventType(ev.type, lang, ev.type_ar);
+                      return (
+                        <article key={`${ev.date}-${ev.country}-${i}`} className={`rased-event-card ${cls}`}>
+                          <div className="rased-event-title">{eventDisplayName(ev, lang)}</div>
+                          <div className="rased-event-tags">
+                            {country ? <span className="rased-event-loc">{country}</span> : null}
+                            {category ? <span className="rased-event-cat">{category}</span> : null}
+                            {type ? <span className={`rased-event-impact ${cls}`}>{type}</span> : null}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </section>
             );
           })}
         </div>

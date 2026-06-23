@@ -645,7 +645,7 @@ export function RasedDashboard({
 
         {/* RIGHT — alerts (day) + influencing events (always) */}
         {!rightColumnCollapsed && (
-          <aside className="rased-dash-context" dir={isAr ? "rtl" : "ltr"}>
+          <aside className={`rased-dash-context ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
             {isDay && (
               <UpcomingPeakAlerts
                 portCd={portCdNum}

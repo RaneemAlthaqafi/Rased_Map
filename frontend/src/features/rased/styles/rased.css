@@ -2260,7 +2260,9 @@
   padding: 10px;
 }
 .rased-peak-alerts {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   gap: 10px;
   padding: 12px;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -2277,8 +2279,28 @@
 .rased-peak-alerts-head {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 10px;
+}
+.rased-peak-alerts-head-icon {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  color: #fabb33;
+  background: rgba(250, 187, 51, 0.11);
+  border: 1px solid rgba(250, 187, 51, 0.24);
+  box-shadow: 0 0 18px rgba(250, 187, 51, 0.12);
+}
+.rased-peak-alerts-head-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.rased-peak-alerts-head-copy {
+  flex: 1;
+  min-width: 0;
 }
 .rased-peak-alerts-head h3 {
   margin: 0;
@@ -2308,6 +2330,9 @@
 .rased-peak-alert-list {
   display: grid;
   gap: 8px;
+  min-height: 0;
+  overflow: auto;
+  padding-inline-end: 2px;
 }
 .rased-peak-alert {
   display: grid;
@@ -7911,11 +7936,41 @@
 }
 
 /* ── RIGHT: alerts (day) + influencing events ───────────────────────────── */
-.rased-dash-context { gap: 14px; }
+.rased-dash-context {
+  min-height: 0;
+  gap: 14px;
+}
+.rased-dash-context.is-day {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+.rased-dash-context.is-range {
+  display: flex;
+}
+.rased-dash-context.is-day > .rased-peak-alerts,
+.rased-dash-context.is-day > .rased-events-panel {
+  min-height: 0;
+}
+.rased-dash-context.is-range > .rased-events-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 
-.rased-events-panel { display: flex; flex-direction: column; gap: 10px; }
+.rased-events-panel { display: flex; flex-direction: column; min-height: 0; gap: 10px; }
 .rased-events-head { display: flex; align-items: flex-start; gap: 10px; }
-.rased-events-head-icon { color: #4fbbbd; flex-shrink: 0; margin-top: 2px; }
+.rased-events-head-icon {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  color: #4fbbbd;
+  background: rgba(79, 187, 189, 0.12);
+  border: 1px solid rgba(79, 187, 189, 0.24);
+  box-shadow: 0 0 18px rgba(79, 187, 189, 0.11);
+}
 .rased-events-head-copy { flex: 1; min-width: 0; }
 .rased-events-head-copy h3 { font-size: 14px; font-weight: 700; margin: 0; color: #f4f7fd; }
 .rased-shell-light .rased-events-head-copy h3 { color: #082226; }
@@ -7932,10 +7987,100 @@
 .rased-shell-light .rased-events-loading,
 .rased-shell-light .rased-events-empty { color: #5a7080; }
 
-.rased-events-list { display: flex; flex-direction: column; gap: 9px; }
+.rased-events-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  gap: 9px;
+  padding-inline-end: 2px;
+}
+.rased-event-day-group {
+  border: 1px solid rgba(79, 187, 189, 0.17);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(79, 187, 189, 0.08), rgba(4, 37, 42, 0.42));
+  overflow: hidden;
+}
+.rased-event-day-toggle {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 50px;
+  padding: 9px 10px;
+  border: 0;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.025);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.rased-event-day-toggle:hover {
+  background: rgba(79, 187, 189, 0.08);
+}
+.rased-event-day-toggle svg {
+  width: 17px;
+  height: 17px;
+  color: #4fbbbd;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 160ms ease;
+}
+.rased-event-day-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+.rased-event-day-toggle-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.rased-event-day-toggle-copy strong {
+  color: #f4f7fd;
+  font-size: 13px;
+  font-weight: 950;
+  line-height: 1.2;
+}
+.rased-event-day-toggle-copy small {
+  min-width: 0;
+  color: #9fb0c6;
+  font-size: 11px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rased-event-day-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 54px;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #4fbbbd;
+  background: rgba(79, 187, 189, 0.14);
+  border: 1px solid rgba(79, 187, 189, 0.18);
+  font-size: 12px;
+  font-weight: 1000;
+}
+.rased-event-day-count i {
+  font-style: normal;
+  font-size: 9.8px;
+  color: #9fb0c6;
+  font-weight: 850;
+}
+.rased-event-day-items {
+  display: grid;
+  gap: 7px;
+  padding: 0 9px 9px;
+}
 .rased-event-card {
-  padding: 10px 12px;
-  border-radius: 11px;
+  padding: 9px 10px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-inline-start: 3px solid rgba(255, 255, 255, 0.2);
@@ -7966,6 +8111,30 @@
 .rased-event-impact.is-event { background: rgba(244, 182, 60, 0.16); color: #f6c863; }
 .rased-shell-light .rased-event-impact.is-major { background: rgba(234, 58, 78, 0.12); color: #c0273a; }
 .rased-shell-light .rased-event-impact.is-event { background: rgba(244, 182, 60, 0.16); color: #9a6b00; }
+.rased-shell-light .rased-event-day-group {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(10, 31, 36, 0.1);
+}
+.rased-shell-light .rased-event-day-toggle {
+  background: rgba(10, 31, 36, 0.03);
+}
+.rased-shell-light .rased-event-day-toggle-copy strong {
+  color: #082226;
+}
+.rased-shell-light .rased-event-day-toggle-copy small,
+.rased-shell-light .rased-event-day-count i {
+  color: #5a7080;
+}
+.rased-shell-light .rased-peak-alerts-head-icon {
+  color: #8a5b00;
+  background: rgba(250, 187, 51, 0.14);
+  border-color: rgba(250, 187, 51, 0.24);
+}
+.rased-shell-light .rased-events-head-icon {
+  color: #0a7d86;
+  background: rgba(0, 124, 138, 0.09);
+  border-color: rgba(0, 124, 138, 0.16);
+}
 
 /* Narrower viewports: relax the fixed side columns so the center keeps room. */
 @media (max-width: 1500px) {

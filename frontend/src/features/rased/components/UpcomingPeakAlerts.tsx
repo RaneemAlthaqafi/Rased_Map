@@ -298,7 +298,14 @@ export function UpcomingPeakAlerts({
   return (
     <section className="rased-peak-alerts" aria-label={title}>
       <div className="rased-peak-alerts-head">
-        <div>
+        <div className="rased-peak-alerts-head-icon" aria-hidden>
+          <svg viewBox="0 0 24 24">
+            <path d="M3 19h18" />
+            <path d="m5 16 4-5 4 3 5-8" />
+            <path d="M17 6h4v4" />
+          </svg>
+        </div>
+        <div className="rased-peak-alerts-head-copy">
           <h3>{title}</h3>
           <p>{subtitle}</p>
         </div>
