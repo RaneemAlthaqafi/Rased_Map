@@ -1,9 +1,10 @@
 name: Build raased v0.2
 
-# Isolated pipeline for the raased v0.2 redesign. Builds ONLY the frontend as
-# raased-dashboard / rased-frontend:stagingv0.2 so the existing :staging and
-# :production deployments are never touched. Served at root (no basePath) for
-# independent testing on its own port.
+# Pipeline for the raased v0.2 redesign.
+# - rased-frontend:stagingv0.2 is served at root for isolated port 18090.
+# - rased-frontend:staging is also built from this branch with /staging basePath
+#   so the first staging deployment can reflect the new Raased UI behind edge.
+# Production is never touched by this workflow.
 on:
   push:
     branches:
@@ -63,7 +64,7 @@ jobs:
         run: npm run build
 
   build:
-    name: Build and push stagingv0.2 frontend
+    name: Build and push stagingv0.2 and staging frontend
     runs-on: ubuntu-latest
     needs:
       - validate
@@ -117,3 +118,21 @@ jobs:
             NEXT_PUBLIC_LCJS_LICENSE=${{ secrets.LCJS_LICENSE }}
           cache-from: type=gha,scope=rased-frontend-v02
           cache-to: type=gha,mode=max,scope=rased-frontend-v02
+
+      - name: Build and push first staging frontend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAMESPACE }}/rased-frontend:v02-${{ github.sha }}-staging
+            ${{ env.IMAGE_NAMESPACE }}/rased-frontend:staging
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILD_DATE=${{ steps.meta.outputs.build_date }}
+            IMAGE_TAG=staging
+            RASED_BASE_PATH=/staging
+            NEXT_PUBLIC_LCJS_LICENSE=${{ secrets.LCJS_LICENSE }}
+          cache-from: type=gha,scope=rased-frontend-staging
+          cache-to: type=gha,mode=max,scope=rased-frontend-staging
