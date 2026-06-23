@@ -6506,17 +6506,22 @@
 
 .rased-redesign-v02 .rased-daterange {
   position: relative;
-  padding-block-end: 22px !important;
+  padding-block-end: 0 !important;
+}
+
+.rased-redesign-v02 .rased-daterange-title {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
 }
 
 .rased-redesign-v02 .rased-daterange-clear {
-  position: absolute !important;
-  inset-inline-end: 2px;
-  bottom: -2px;
-  width: auto;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 8px;
+  position: static !important;
+  width: 20px;
+  min-width: 20px;
+  height: 18px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6527,7 +6532,7 @@
   font-size: 11px;
   font-weight: 900;
   line-height: 1;
-  z-index: 5;
+  z-index: 1;
 }
 
 .rased-redesign-v02 .rased-daterange-clear:hover {
@@ -6545,6 +6550,83 @@
   .rased-redesign-v02 .rased-daterange {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.rased-redesign-v02 .rased-kpi-port-context {
+  min-width: 190px;
+  max-width: 280px;
+  display: grid;
+  align-self: stretch;
+  align-content: center;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 1px solid rgba(79, 187, 189, 0.22);
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(79, 187, 189, 0.13), rgba(2, 26, 32, 0.34));
+}
+
+.rased-redesign-v02 .rased-kpi-port-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #76d8dc;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.rased-redesign-v02 .rased-kpi-port-eyebrow span {
+  min-width: 0;
+  overflow: hidden;
+  color: #9fb0c6;
+  font-weight: 800;
+  text-overflow: ellipsis;
+}
+
+.rased-redesign-v02 .rased-kpi-port-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: #f4f7fd;
+  font-size: 22px;
+  font-weight: 1000;
+  line-height: 1.22;
+  overflow: visible;
+}
+
+.rased-redesign-v02 .rased-kpi-port-name .rased-port-name-with-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-block: 2px 4px;
+  overflow: visible;
+}
+
+.rased-redesign-v02 .rased-kpi-port-name .rased-port-name-with-flag > span:first-child {
+  min-width: 0;
+  overflow: visible;
+  line-height: 1.2;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-kpi-port-context {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(11, 95, 116, 0.16);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-kpi-port-name {
+  color: #082226;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-kpi-port-eyebrow span {
+  color: #5a7080;
+}
+
+.rased-redesign-v02 .rased-kpi-bar:has(.rased-kpi-port-context) .rased-kpi-bar-filters,
+.rased-redesign-v02 .rased-kpi-bar:has(.rased-kpi-port-context):has(.rased-flow-movement-filter) .rased-kpi-bar-filters {
+  gap: 12px;
 }
 
 .rased-redesign-v02 .rased-day-panel-filter-chip,
@@ -7193,6 +7275,10 @@
    RTL/LTR. Overlays the landing map within .rased-main.
    ========================================================================= */
 .rased-redesign-v02 .rased-dashboard {
+  --dash-gmo: clamp(390px, 23vw, 520px);
+  --dash-context: clamp(380px, 22vw, 500px);
+  --dash-pad-right: 54px;
+  --dash-pad-left: 22px;
   position: absolute;
   inset: 0;
   bottom: var(--rased-strip-height);
@@ -7268,41 +7354,38 @@
 
 /* ── Grid (physical columns; dir="ltr" set on the element) ─────────────── */
 .rased-dashboard-grid {
-  --dash-gmo: clamp(360px, 21vw, 460px);
-  --dash-context: clamp(360px, 20vw, 440px);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--dash-gmo) minmax(0, 1fr) var(--dash-context);
+  grid-template-columns: var(--dash-gmo) minmax(520px, 1fr) var(--dash-context);
   gap: 14px;
-  padding: 14px 54px 16px 22px;
+  padding: 14px var(--dash-pad-right) 16px var(--dash-pad-left);
   overflow: hidden;
 }
 .rased-dashboard-grid.is-context-collapsed {
-  grid-template-columns: var(--dash-gmo) minmax(0, 1fr);
+  grid-template-columns: var(--dash-gmo) minmax(520px, 1fr);
 }
-.rased-density-wide .rased-dashboard-grid { --dash-gmo: 460px; --dash-context: 440px; }
-.rased-density-executive .rased-dashboard-grid { --dash-gmo: 500px; --dash-context: 480px; }
+.rased-density-wide .rased-dashboard { --dash-gmo: 500px; --dash-context: 480px; }
+.rased-density-executive .rased-dashboard { --dash-gmo: 540px; --dash-context: 520px; }
 
 .rased-dash-collapse-toggle {
   position: absolute;
-  right: 8px;
+  right: calc(var(--dash-pad-right) + var(--dash-context) - 18px);
   top: 50%;
-  width: 34px;
-  height: 58px;
+  width: 36px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 1px solid rgba(79, 187, 189, 0.34);
-  border-right: 0;
-  border-radius: 12px 0 0 12px;
+  border-radius: 999px;
   background: rgba(6, 31, 36, 0.82);
   color: #d8fbff;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
   transform: translateY(-50%);
   cursor: pointer;
   z-index: 760;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+  transition: right 0.18s ease, background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 .rased-dash-collapse-toggle:hover {
   background: rgba(20, 92, 98, 0.92);
@@ -7320,6 +7403,7 @@
   stroke-linejoin: round;
 }
 .rased-dash-collapse-toggle.is-collapsed {
+  right: 8px;
   background: rgba(34, 211, 197, 0.20);
   color: #f3feff;
 }
@@ -7360,8 +7444,8 @@
 
 /* ── LEFT: GMO readiness strip ───────────────────────────────────────────── */
 .rased-gmo-strip {
-  display: flex; flex-direction: column; gap: 12px;
-  padding: 12px;
+  display: flex; flex-direction: column; gap: 13px;
+  padding: 13px;
   background: rgba(0, 124, 138, 0.1);
   border: 1px solid rgba(79, 187, 189, 0.18);
   border-radius: 11px;
@@ -7376,29 +7460,33 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 .rased-gmo-chart-head strong {
   display: block;
   color: #f4f7fd;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 900;
+  line-height: 1.25;
 }
 .rased-gmo-chart-head span {
   display: block;
   margin-top: 2px;
   color: #9fb0c6;
-  font-size: 11.5px;
+  font-size: 11.8px;
   font-weight: 600;
+  line-height: 1.35;
 }
 .rased-shell-light .rased-gmo-chart-head strong { color: #082226; }
 .rased-shell-light .rased-gmo-chart-head span { color: #5a7080; }
 .rased-gmo-chart-chips {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex-wrap: wrap;
+  gap: 5px 6px;
   align-items: flex-end;
+  justify-content: flex-end;
   flex-shrink: 0;
+  max-width: 46%;
 }
 .rased-gmo-chart-chips span {
   margin: 0;
@@ -7417,15 +7505,16 @@
 .rased-gmo-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 7px 11px;
   align-items: center;
+  justify-content: flex-start;
 }
 .rased-gmo-legend span {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   color: #cdd9ea;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 800;
 }
 .rased-gmo-legend i {
@@ -7436,46 +7525,46 @@
 }
 .rased-shell-light .rased-gmo-legend span { color: #34505a; }
 .rased-gmo-stack-chart {
-  min-height: 160px;
+  min-height: 176px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
-  gap: 10px;
-  padding: 8px 4px 0;
+  gap: 14px;
+  padding: 10px 2px 0;
 }
 .rased-gmo-stack-column {
   min-width: 0;
   height: 100%;
   display: grid;
-  grid-template-rows: auto minmax(90px, 1fr) auto auto;
+  grid-template-rows: auto minmax(104px, 1fr) auto auto;
   justify-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 .rased-gmo-stack-total {
   color: #f4f7fd;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 900;
+  line-height: 1;
 }
 .rased-shell-light .rased-gmo-stack-total { color: #082226; }
 .rased-gmo-stack-bar {
-  width: min(58px, 100%);
-  min-height: 76px;
+  width: min(70px, 100%);
+  min-height: 86px;
   align-self: end;
   display: flex;
   flex-direction: column-reverse;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 9px 9px 5px 5px;
+  border-radius: 12px 12px 6px 6px;
   background: rgba(255, 255, 255, 0.045);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025), 0 12px 24px rgba(0, 0, 0, 0.18);
 }
 .rased-gmo-stack-seg {
-  min-height: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
   color: #06131f;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 900;
   line-height: 1;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.18);
@@ -7483,7 +7572,7 @@
 .rased-gmo-stack-label {
   max-width: 100%;
   color: #e7edf7;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 900;
   white-space: nowrap;
   overflow: hidden;
@@ -7493,7 +7582,7 @@
 .rased-gmo-stack-column small {
   max-width: 100%;
   color: #9fb0c6;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -7663,10 +7752,20 @@
 
 /* Narrower viewports: relax the fixed side columns so the center keeps room. */
 @media (max-width: 1500px) {
-  .rased-dashboard-grid {
+  .rased-redesign-v02 .rased-dashboard {
     --dash-gmo: 340px;
     --dash-context: 340px;
+    --dash-pad-right: 48px;
+    --dash-pad-left: 16px;
+  }
+
+  .rased-dashboard-grid {
+    grid-template-columns: var(--dash-gmo) minmax(460px, 1fr) var(--dash-context);
     gap: 12px;
-    padding: 12px 48px 14px 16px;
+    padding: 12px var(--dash-pad-right) 14px var(--dash-pad-left);
+  }
+
+  .rased-dashboard-grid.is-context-collapsed {
+    grid-template-columns: var(--dash-gmo) minmax(460px, 1fr);
   }
 }

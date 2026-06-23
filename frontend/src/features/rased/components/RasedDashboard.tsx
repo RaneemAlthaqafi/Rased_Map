@@ -17,7 +17,6 @@ import {
   trafficGroupLabel,
   type TrafficGroup,
 } from "../lib/trafficFilters";
-import { PortNameWithFlag } from "../lib/portFlags";
 import { congestionText, formatNum } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
@@ -187,15 +186,19 @@ function ResourceReadinessStrip({ portCd, date, lang, activeGroup }: { portCd: n
     RESOURCE_SEGMENTS.reduce((sum, seg) => sum + Math.max(0, Math.round(shift.values[seg.key] ?? 0)), 0),
   );
   const maxTotal = Math.max(1, ...totals);
+  const totalResources = totals.reduce((sum, total) => sum + total, 0);
 
   return (
     <div className="rased-gmo-strip">
       <div className="rased-gmo-chart-head">
         <div>
-          <strong>{isAr ? "توزيع الموارد حسب النوبة" : "Resource distribution by shift"}</strong>
+          <strong>{isAr ? "توزيع الموارد حسب المناوبة" : "Resource distribution by shift"}</strong>
           <span>{isAr ? "الأرقام المقترحة لهذا المنفذ" : "Recommended staffing for this port"}</span>
         </div>
         <div className="rased-gmo-chart-chips">
+          {totalResources > 0 ? (
+            <span>{isAr ? "الإجمالي" : "Total"} <b>{formatNum(totalResources, lang)}</b></span>
+          ) : null}
           {peakHour ? <span>{isAr ? "الذروة" : "Peak"} <b>{peakHour}</b></span> : null}
           {wait != null ? <span>{isAr ? "انتظار" : "Wait"} <b>{isAr ? `${wait} د` : `${wait}m`}</b></span> : null}
         </div>
@@ -216,20 +219,25 @@ function ResourceReadinessStrip({ portCd, date, lang, activeGroup }: { portCd: n
               const total = totals[index] ?? 0;
               const heightPct = Math.max(28, Math.round((total / maxTotal) * 100));
               return (
-                <div key={shift.shiftId || index} className="rased-gmo-stack-column">
+                <div
+                  key={shift.shiftId || index}
+                  className="rased-gmo-stack-column"
+                  aria-label={`${isAr ? shift.shiftName : shift.shiftNameEn}: ${formatNum(total, lang)}`}
+                >
                   <strong className="rased-gmo-stack-total">{formatNum(total, lang)}</strong>
                   <div className="rased-gmo-stack-bar" style={{ height: `${heightPct}%` }}>
                     {RESOURCE_SEGMENTS.map((seg) => {
                       const value = Math.max(0, Math.round(shift.values[seg.key] ?? 0));
                       if (!value) return null;
-                      const segmentPct = Math.max(10, (value / Math.max(total, 1)) * 100);
+                      const label = isAr ? seg.labelAr : seg.labelEn;
                       return (
                         <span
                           key={seg.key}
                           className="rased-gmo-stack-seg"
-                          style={{ height: `${segmentPct}%`, background: seg.color }}
+                          title={`${label}: ${formatNum(value, lang)}`}
+                          style={{ flexGrow: value, flexBasis: 0, minHeight: 18, background: seg.color }}
                         >
-                          {value >= 4 ? formatNum(value, lang) : ""}
+                          {formatNum(value, lang)}
                         </span>
                       );
                     })}
@@ -243,7 +251,7 @@ function ResourceReadinessStrip({ portCd, date, lang, activeGroup }: { portCd: n
         </>
       ) : (
         <div className="rased-gmo-strip is-missing">
-          {isAr ? "لا توجد نوبات موارد كافية للرسم" : "No shift resources available to chart"}
+          {isAr ? "لا توجد مناوبات موارد كافية للرسم" : "No shift resources available to chart"}
         </div>
       )}
     </div>
@@ -273,7 +281,6 @@ export function RasedDashboard({
   const isDay = timeframe === "day";
   const portCdNum = parseInt(port.portCd, 10);
   const activeGroup = trafficGroupFromSegment(segment, passengerDirection) as TrafficGroup;
-  const region = isAr ? port.regionHint : port.regionHintEn;
   const selectedSnapshot = snapshots.find((snapshot) => snapshot.portCd === port.portCd) ?? null;
 
   const { mergedSeries, windowSeries, chartEventsByDate, forecastLoading, hasPredictions } =
@@ -309,19 +316,6 @@ export function RasedDashboard({
 
   return (
     <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"}`} dir={isAr ? "rtl" : "ltr"}>
-      {/* Port context bar */}
-      <header className="rased-dash-topbar">
-        <div className="rased-dash-port">
-          <span className="rased-dash-port-eyebrow">
-            {isAr ? `منفذ #${port.portCd}` : `Port #${port.portCd}`}
-            <span className="rased-dash-port-region"> · {region}</span>
-          </span>
-          <h2 className="rased-dash-port-name">
-            <PortNameWithFlag port={port} lang={lang} />
-          </h2>
-        </div>
-      </header>
-
       {/* The grid itself is dir="ltr" so the columns stay PHYSICALLY fixed
           (Left=resources, Center=charts/map, Right=alerts/events) in both
           languages. Each column re-asserts its own text direction below so

@@ -222,6 +222,7 @@ function RasedPageContent() {
         dateRange={dateRange}
         onDateRange={handleDateRangeChange}
         selectedPortCd={selectedPortCd}
+        selectedPort={selectedPort}
         panelSegment={panelSegment}
         onPanelSegmentChange={setPanelSegment}
         passengerDirection={passengerDirection}

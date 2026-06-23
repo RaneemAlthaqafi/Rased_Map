@@ -10,11 +10,13 @@ import type {
   PortTrafficSnapshot,
   Timeframe,
 } from "../types";
+import type { PortSeed } from "../data/ports";
 import {
   congestionFilterMatches,
   isCongestedSnapshot,
 } from "../lib/congestion";
 import { formatCompact, formatNum } from "../lib/format";
+import { PortNameWithFlag } from "../lib/portFlags";
 
 interface Props {
   snapshots: PortTrafficSnapshot[];
@@ -25,6 +27,7 @@ interface Props {
   dateRange: DateRange | null;
   onDateRange: (r: DateRange | null) => void;
   selectedPortCd?: string | null;
+  selectedPort?: PortSeed | null;
   panelSegment?: PanelSegment;
   onPanelSegmentChange?: (s: PanelSegment) => void;
   passengerDirection?: 1 | 2;
@@ -199,6 +202,7 @@ export function NationwideKpiBar({
   dateRange,
   onDateRange,
   selectedPortCd,
+  selectedPort,
   panelSegment,
   onPanelSegmentChange,
   passengerDirection = 1,
@@ -435,6 +439,18 @@ export function NationwideKpiBar({
       </div>
 
       <div className="rased-kpi-bar-filters">
+        {selectedPort ? (
+          <div className="rased-kpi-port-context">
+            <span className="rased-kpi-port-eyebrow">
+              {isAr ? `منفذ #${selectedPort.portCd}` : `Port #${selectedPort.portCd}`}
+              <span>{isAr ? selectedPort.regionHint : selectedPort.regionHintEn}</span>
+            </span>
+            <strong className="rased-kpi-port-name">
+              <PortNameWithFlag port={selectedPort} lang={lang} />
+            </strong>
+          </div>
+        ) : null}
+
         <div className="rased-kpi-bar-filter">
           <span className="rased-kpi-bar-filter-lbl">
             {isAr ? "الفترة" : "Timeframe"}
@@ -454,8 +470,19 @@ export function NationwideKpiBar({
         </div>
 
         <div className="rased-kpi-bar-filter">
-          <span className="rased-kpi-bar-filter-lbl">
-            {isAr ? "نطاق التاريخ" : "Date range"}
+          <span className="rased-kpi-bar-filter-lbl rased-daterange-title">
+            <span>{isAr ? "نطاق التاريخ" : "Date range"}</span>
+            {dateRange && (
+              <button
+                type="button"
+                className="rased-daterange-clear"
+                onClick={clearRange}
+                title={isAr ? "مسح" : "Clear"}
+                aria-label={isAr ? "مسح" : "Clear"}
+              >
+                x
+              </button>
+            )}
           </span>
           <div className="rased-daterange">
             <label className="rased-daterange-field">
@@ -485,17 +512,6 @@ export function NationwideKpiBar({
                 <DateIcon label={isAr ? "فتح تقويم تاريخ النهاية" : "Open end date calendar"} />
               </span>
             </label>
-            {dateRange && (
-              <button
-                type="button"
-                className="rased-daterange-clear"
-                onClick={clearRange}
-                title={isAr ? "مسح" : "Clear"}
-                aria-label={isAr ? "مسح" : "Clear"}
-              >
-                x
-              </button>
-            )}
           </div>
         </div>
 
