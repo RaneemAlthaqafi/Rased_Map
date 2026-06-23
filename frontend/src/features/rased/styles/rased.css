@@ -7505,6 +7505,43 @@
 .rased-shell-light .rased-dash-col-head h3 { color: #082226; }
 .rased-dash-col-sub { font-size: 11.5px; color: #4fbbbd; font-weight: 600; }
 
+.rased-dash-gmo-top {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rased-dashboard.is-day .rased-dash-gmo,
+.rased-dashboard.is-day .rased-dash-center,
+.rased-dashboard.is-day .rased-dash-context.is-day {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  overflow: hidden;
+}
+
+.rased-dashboard.is-day .rased-dash-gmo-top,
+.rased-dashboard.is-day .rased-dash-gmo-table,
+.rased-dashboard.is-day .rased-dash-main,
+.rased-dashboard.is-day .rased-dash-secondary.is-map,
+.rased-dashboard.is-day .rased-dash-context.is-day > .rased-peak-alerts,
+.rased-dashboard.is-day .rased-dash-context.is-day > .rased-events-panel {
+  min-height: 0;
+}
+
+.rased-dashboard.is-day .rased-dash-main,
+.rased-dashboard.is-day .rased-dash-secondary.is-map {
+  height: 100%;
+  overflow: hidden;
+}
+
+.rased-dashboard.is-day .rased-dash-gmo-top .rased-gmo-strip {
+  flex: 1 1 auto;
+  min-height: 0;
+  justify-content: space-between;
+}
+
 /* ── LEFT: GMO readiness strip ───────────────────────────────────────────── */
 .rased-gmo-strip {
   display: flex; flex-direction: column; gap: 13px;

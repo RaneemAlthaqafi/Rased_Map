@@ -439,7 +439,7 @@ export function RasedDashboard({
   const noData = !forecastLoading && !hasPredictions;
 
   return (
-    <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"}`} dir={isAr ? "rtl" : "ltr"}>
+    <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"} ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
       {/* The grid itself is dir="ltr" so the columns stay PHYSICALLY fixed
           (Left=resources, Center=charts/map, Right=alerts/events) in both
           languages. Each column re-asserts its own text direction below so
@@ -447,11 +447,13 @@ export function RasedDashboard({
       <div className={`rased-dashboard-grid ${rightColumnCollapsed ? "is-context-collapsed" : ""}`} dir="ltr">
         {/* LEFT — GMO / resources */}
         <aside className="rased-dash-gmo" dir={isAr ? "rtl" : "ltr"}>
-          <div className="rased-dash-col-head">
-            <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
-            <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
+          <div className="rased-dash-gmo-top">
+            <div className="rased-dash-col-head">
+              <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
+              <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
+            </div>
+            <ResourceReadinessStrip portCd={portCdNum} dates={qmoDates} lang={lang} activeGroup={activeGroup} />
           </div>
-          <ResourceReadinessStrip portCd={portCdNum} dates={qmoDates} lang={lang} activeGroup={activeGroup} />
           <div className="rased-dash-gmo-table">
             <QmoResourceTable
               portCd={portCdNum}
