@@ -17,7 +17,7 @@ import {
   trafficGroupLabel,
   type TrafficGroup,
 } from "../lib/trafficFilters";
-import { congestionText, formatNum } from "../lib/format";
+import { formatNum } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceTable } from "./QmoResourceTable";
@@ -190,61 +190,20 @@ function uniqueDates(dates: string[]): string[] {
   return Array.from(new Set(dates.filter(Boolean))).sort((a, b) => a.localeCompare(b));
 }
 
-function DayMapFilterTrend({
-  activeGroup,
-  snapshot,
-  lang,
-}: {
-  activeGroup: TrafficGroup;
-  snapshot: PortTrafficSnapshot | null;
-  lang: "ar" | "en";
-}) {
-  const isAr = lang === "ar";
-  const label = trafficGroupLabel(activeGroup, lang);
-  const congestion = selectedSnapshotText(snapshot, lang);
-
-  return (
-    <div className="rased-dash-map-trend">
-      <div className="rased-map-trend-copy">
-        <span>{isAr ? "الخريطة حسب الفلتر الحالي" : "Map follows current filter"}</span>
-        <strong>{label}</strong>
-        <small>{congestion}</small>
-      </div>
-      <div className="rased-map-trend-stats">
-        <span>
-          <b>{isAr ? "التدفق" : "Flow"}</b>
-          <strong>{activeGroup <= 2 ? (isAr ? "مسافرين" : "Passengers") : (isAr ? "شاحنات" : "Trucks")}</strong>
-        </span>
-        <span>
-          <b>{isAr ? "نوع الحركة" : "Movement"}</b>
-          <strong>{label}</strong>
-        </span>
-        <span>
-          <b>{isAr ? "الازدحام" : "Congestion"}</b>
-          <strong>{snapshot ? congestionText(snapshot.congestionLevel, lang) : "—"}</strong>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function selectedSnapshotText(snapshot: PortTrafficSnapshot | null, lang: "ar" | "en"): string {
-  if (!snapshot) return lang === "ar" ? "لا توجد حالة ازدحام" : "No congestion state";
-  return lang === "ar"
-    ? `الازدحام: ${congestionText(snapshot.congestionLevel, lang)}`
-    : `Congestion: ${congestionText(snapshot.congestionLevel, lang)}`;
-}
-
 function ResourceReadinessStrip({
   portCd,
   dates,
   lang,
   activeGroup,
+  selectedShiftId,
+  onShiftSelect,
 }: {
   portCd: number;
   dates: string[];
   lang: "ar" | "en";
   activeGroup: TrafficGroup;
+  selectedShiftId: string | null;
+  onShiftSelect: (shiftId: string | null) => void;
 }) {
   const isAr = lang === "ar";
   const [board, setBoard] = useState<QmoResourceBoardResponse | null>(null);
@@ -336,11 +295,16 @@ function ResourceReadinessStrip({
             {shifts.map((shift, index) => {
               const total = totals[index] ?? 0;
               const heightPct = Math.max(28, Math.round((total / maxTotal) * 100));
+              const isSelected = selectedShiftId === shift.shiftId;
+              const isDimmed = Boolean(selectedShiftId && !isSelected);
               return (
-                <div
+                <button
+                  type="button"
                   key={shift.shiftId || index}
-                  className="rased-gmo-stack-column"
+                  className={`rased-gmo-stack-column ${isSelected ? "is-selected" : ""} ${isDimmed ? "is-dimmed" : ""}`}
                   aria-label={`${isAr ? shift.shiftName : shift.shiftNameEn}: ${formatNum(total, lang)}`}
+                  aria-pressed={isSelected}
+                  onClick={() => onShiftSelect(isSelected ? null : shift.shiftId)}
                 >
                   <strong className="rased-gmo-stack-total">{formatNum(total, lang)}</strong>
                   <div className="rased-gmo-stack-bar" style={{ height: `${heightPct}%` }}>
@@ -362,7 +326,7 @@ function ResourceReadinessStrip({
                   </div>
                   <span className="rased-gmo-stack-label">{isAr ? shift.shiftName : shift.shiftNameEn}</span>
                   <small>{shift.timeRange}</small>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -399,7 +363,7 @@ export function RasedDashboard({
   const isDay = timeframe === "day";
   const portCdNum = parseInt(port.portCd, 10);
   const activeGroup = trafficGroupFromSegment(segment, passengerDirection) as TrafficGroup;
-  const selectedSnapshot = snapshots.find((snapshot) => snapshot.portCd === port.portCd) ?? null;
+  const [selectedResourceShiftId, setSelectedResourceShiftId] = useState<string | null>(null);
 
   const { mergedSeries, windowSeries, chartEventsByDate, forecastLoading, hasPredictions } =
     usePortForecast({ port, timeframe, dateRange });
@@ -438,6 +402,10 @@ export function RasedDashboard({
   }, [dateRange?.from, dateRange?.to, isDay, selectedDate, selectedDrilldownDate, windowed]);
   const noData = !forecastLoading && !hasPredictions;
 
+  useEffect(() => {
+    setSelectedResourceShiftId(null);
+  }, [activeGroup, timeframe, qmoDate]);
+
   return (
     <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"} ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
       {/* The grid itself is dir="ltr" so the columns stay PHYSICALLY fixed
@@ -452,7 +420,14 @@ export function RasedDashboard({
               <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
               <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
             </div>
-            <ResourceReadinessStrip portCd={portCdNum} dates={qmoDates} lang={lang} activeGroup={activeGroup} />
+            <ResourceReadinessStrip
+              portCd={portCdNum}
+              dates={qmoDates}
+              lang={lang}
+              activeGroup={activeGroup}
+              selectedShiftId={selectedResourceShiftId}
+              onShiftSelect={setSelectedResourceShiftId}
+            />
           </div>
           <div className="rased-dash-gmo-table">
             <QmoResourceTable
@@ -460,6 +435,7 @@ export function RasedDashboard({
               selectedDate={qmoDate}
               activeGroup={activeGroup}
               autoShiftFilter={isDay}
+              selectedShiftId={selectedResourceShiftId}
               lang={lang}
             />
           </div>
@@ -517,11 +493,6 @@ export function RasedDashboard({
                     focusZoom={7.45}
                   />
                 </div>
-                <DayMapFilterTrend
-                  activeGroup={activeGroup}
-                  snapshot={selectedSnapshot}
-                  lang={lang}
-                />
               </>
             ) : (
               <>
@@ -564,6 +535,7 @@ export function RasedDashboard({
               date={eventWindow.date}
               dateFrom={eventWindow.dateFrom}
               dateTo={eventWindow.dateTo}
+              onDaySelect={isDay ? undefined : onDrilldownDateChange}
             />
           </aside>
         )}

@@ -18,6 +18,7 @@ interface Props {
   /** Week/month: events across the visible window. */
   dateFrom?: string;
   dateTo?: string;
+  onDaySelect?: (date: string) => void;
 }
 
 const AR_DAY = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
@@ -42,7 +43,7 @@ function sevClass(type: string | null | undefined): "is-major" | "is-event" | "i
  * name, location, and an impact tag (per spec). Reuses the existing
  * `rased-day-event*` severity styling so it matches the rest of the system.
  */
-export function InfluencingEventsPanel({ portCd, lang, date, dateFrom, dateTo }: Props) {
+export function InfluencingEventsPanel({ portCd, lang, date, dateFrom, dateTo, onDaySelect }: Props) {
   const isAr = lang === "ar";
   const [events, setEvents] = useState<EventInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,6 +100,7 @@ export function InfluencingEventsPanel({ portCd, lang, date, dateFrom, dateTo }:
   }, [grouped]);
 
   function toggleDay(day: string) {
+    if (day !== "unknown") onDaySelect?.(day);
     setExpandedDays((current) => {
       const next = new Set(current);
       if (next.has(day)) next.delete(day);

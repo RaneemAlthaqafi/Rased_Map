@@ -24,6 +24,7 @@ interface Props {
   selectedDate: string;
   activeGroup?: TrafficGroup | null;
   autoShiftFilter?: boolean;
+  selectedShiftId?: string | null;
   lang: Lang;
 }
 
@@ -220,6 +221,15 @@ function formatNumber(value: number | null | undefined, lang: Lang): string {
   }).format(value);
 }
 
+function isHiddenProcedure(row: QmoResourceTableRow): boolean {
+  const key = `${row.procedure ?? ""} ${row.procedureAr ?? ""}`.trim().toLowerCase();
+  return key.includes("passport") || key.includes("insurance") || key.includes("جواز") || key.includes("تأمين") || key.includes("تامين");
+}
+
+function normalizeShiftFilter(value: string | null | undefined): Exclude<ShiftFilter, "all"> | null {
+  return value === "1" || value === "2" || value === "3" ? value : null;
+}
+
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -305,7 +315,7 @@ function buildFlatRows(rows: QmoResourceTableRow[]): FlatRow[] {
   return out;
 }
 
-export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, autoShiftFilter = true, lang }: Props) {
+export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, autoShiftFilter = true, selectedShiftId = null, lang }: Props) {
   const labels = LABELS[lang];
   const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -317,6 +327,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
   const [laneTypeFilter, setLaneTypeFilter] = useState<string>("");
   const lockedDirectionFilter = activeGroup ? directionKindForGroup(activeGroup) : null;
   const lockedLaneKind = activeGroup ? flowKindForGroup(activeGroup) : null;
+  const lockedShiftFilter = normalizeShiftFilter(selectedShiftId);
 
   useEffect(() => {
     let active = true;
@@ -342,7 +353,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
 
   const procedureOptions = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const row of table?.rows ?? []) {
+    for (const row of (table?.rows ?? []).filter((item) => !isHiddenProcedure(item))) {
       if (seen.has(row.procedure)) continue;
       seen.set(row.procedure, procedureLabel(row, lang));
     }
@@ -351,7 +362,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
 
   const laneTypeOptions = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const row of table?.rows ?? []) {
+    for (const row of (table?.rows ?? []).filter((item) => !isHiddenProcedure(item))) {
       const raw = (row.laneType ?? "").trim();
       if (!raw || seen.has(raw)) continue;
       seen.set(raw, laneTypeLabel(raw, lang) ?? raw);
@@ -392,9 +403,13 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
 
   const effectiveDirectionFilter = lockedDirectionFilter ?? directionFilter;
   const effectiveLaneTypeFilter = lockedLaneTypeValue || laneTypeFilter;
+  const effectiveShiftFilter = lockedShiftFilter ?? shiftFilter;
   const selectedLaneKind = lockedLaneKind ?? laneTypeKind(effectiveLaneTypeFilter);
 
-  const flatRows = useMemo(() => buildFlatRows(table?.rows ?? []), [table?.rows]);
+  const flatRows = useMemo(
+    () => buildFlatRows((table?.rows ?? []).filter((item) => !isHiddenProcedure(item))),
+    [table?.rows],
+  );
 
   const filteredRows = useMemo(() => {
     const result = flatRows.filter((item) => {
@@ -404,7 +419,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
         return false;
       }
       if (effectiveDirectionFilter !== "all" && directionKind(item.row) !== effectiveDirectionFilter) return false;
-      if (shiftFilter !== "all" && item.shiftId !== shiftFilter) return false;
+      if (effectiveShiftFilter !== "all" && item.shiftId !== effectiveShiftFilter) return false;
       if (procedureFilter !== "all" && item.row.procedure !== procedureFilter) return false;
       return true;
     });
@@ -419,10 +434,10 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
       return Number(a.shiftId) - Number(b.shiftId);
     });
     return result;
-  }, [flatRows, effectiveDirectionFilter, shiftFilter, procedureFilter, laneTypeFilter, lockedLaneKind, lang]);
+  }, [flatRows, effectiveDirectionFilter, effectiveShiftFilter, procedureFilter, laneTypeFilter, lockedLaneKind, lang]);
 
   const hasActiveFilters =
-    (!lockedDirectionFilter && directionFilter !== "all") || shiftFilter !== "all" || procedureFilter !== "all";
+    (!lockedDirectionFilter && directionFilter !== "all") || (!lockedShiftFilter && shiftFilter !== "all") || procedureFilter !== "all";
 
   function resetFilters() {
     if (!lockedDirectionFilter) setDirectionFilter("all");
@@ -505,8 +520,9 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
 
           <select
             aria-label={labels.shift}
-            value={shiftFilter}
+            value={effectiveShiftFilter}
             onChange={(event) => setShiftFilter(event.target.value as ShiftFilter)}
+            disabled={!!lockedShiftFilter}
           >
             {SHIFT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
