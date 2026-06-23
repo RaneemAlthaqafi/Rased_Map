@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { RasedHeader } from "@/features/rased/components/RasedHeader";
 import { NationwideKpiBar } from "@/features/rased/components/NationwideKpiBar";
 import { RasedMap } from "@/features/rased/components/RasedMap";
@@ -98,6 +98,7 @@ function RasedPageContent() {
   // `timeframe` so clicking a point on the main chart never changes the period.
   const [selectedDrilldownDate, setSelectedDrilldownDate] = useState<string>(todayKey);
   const [rightColumnCollapsed, setRightColumnCollapsed] = useState(false);
+  const [, startFilterTransition] = useTransition();
 
   useEffect(() => {
     setMounted(true);
@@ -125,21 +126,25 @@ function RasedPageContent() {
   const handleTimeframeChange = useCallback((next: Timeframe) => {
     // Manual period selection starts from today's clean window; custom ranges
     // auto-select the period in handleDateRangeChange.
-    setDateRange(null);
-    const today = todayKey();
-    setSelectedDate(today);
-    setSelectedDrilldownDate(today);
-    setTimeframe(next);
-  }, []);
+    startFilterTransition(() => {
+      setDateRange(null);
+      const today = todayKey();
+      setSelectedDate(today);
+      setSelectedDrilldownDate(today);
+      setTimeframe(next);
+    });
+  }, [startFilterTransition]);
 
   const handleDateRangeChange = useCallback((range: DateRange | null) => {
-    setDateRange(range);
-    const nextDate = range?.to || range?.from || todayKey();
-    setSelectedDate(nextDate);
-    // Keep the secondary drilldown inside the new window.
-    setSelectedDrilldownDate(nextDate);
-    setTimeframe(timeframeForDateRange(range));
-  }, []);
+    startFilterTransition(() => {
+      setDateRange(range);
+      const nextDate = range?.to || range?.from || todayKey();
+      setSelectedDate(nextDate);
+      // Keep the secondary drilldown inside the new window.
+      setSelectedDrilldownDate(nextDate);
+      setTimeframe(timeframeForDateRange(range));
+    });
+  }, [startFilterTransition]);
 
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
@@ -166,14 +171,18 @@ function RasedPageContent() {
   }, [handleSelect, ports, selectedPortCd]);
 
   const handlePassengerDirectionChange = useCallback((direction: 1 | 2) => {
-    setPassengerDirection(direction);
-    setPanelSegment(passengerSegment(direction));
-  }, []);
+    startFilterTransition(() => {
+      setPassengerDirection(direction);
+      setPanelSegment(passengerSegment(direction));
+    });
+  }, [startFilterTransition]);
 
   const handleCargoDirectionChange = useCallback((direction: 3 | 4) => {
-    setCargoDirection(direction);
-    setPanelSegment(cargoSegment(direction));
-  }, []);
+    startFilterTransition(() => {
+      setCargoDirection(direction);
+      setPanelSegment(cargoSegment(direction));
+    });
+  }, [startFilterTransition]);
 
   const handleBackToMap = useCallback(() => {
     setSelectedPortCd(null);
@@ -218,13 +227,13 @@ function RasedPageContent() {
         timeframe={timeframe}
         onTimeframe={handleTimeframeChange}
         congestionFilter={congestionFilter}
-        onCongestion={setCongestionFilter}
+        onCongestion={(next) => startFilterTransition(() => setCongestionFilter(next))}
         dateRange={dateRange}
         onDateRange={handleDateRangeChange}
         selectedPortCd={selectedPortCd}
         selectedPort={selectedPort}
         panelSegment={panelSegment}
-        onPanelSegmentChange={setPanelSegment}
+        onPanelSegmentChange={(next) => startFilterTransition(() => setPanelSegment(next))}
         passengerDirection={passengerDirection}
         onPassengerDirectionChange={handlePassengerDirectionChange}
         cargoDirection={cargoDirection}

@@ -339,6 +339,37 @@ async function fetchJson<T>(url: string): Promise<T> {
   return res.json();
 }
 
+type CachedJsonEntry = {
+  expiresAt: number;
+  promise: Promise<unknown>;
+};
+
+const READ_CACHE_TTL_MS = 60_000;
+const READ_CACHE_MAX = 420;
+const _readCache = new Map<string, CachedJsonEntry>();
+
+function setCachedJson(url: string, entry: CachedJsonEntry): void {
+  if (_readCache.size >= READ_CACHE_MAX) {
+    const oldest = _readCache.keys().next().value;
+    if (oldest) _readCache.delete(oldest);
+  }
+  _readCache.set(url, entry);
+}
+
+async function fetchJsonCached<T>(url: string, ttlMs = READ_CACHE_TTL_MS): Promise<T> {
+  const now = Date.now();
+  const hit = _readCache.get(url);
+  if (hit && hit.expiresAt > now) return hit.promise as Promise<T>;
+
+  const promise = fetchJson<T>(url).catch((error) => {
+    const current = _readCache.get(url);
+    if (current?.promise === promise) _readCache.delete(url);
+    throw error;
+  });
+  setCachedJson(url, { expiresAt: now + ttlMs, promise });
+  return promise;
+}
+
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await rasedFetch(url, {
     method: "POST",
@@ -435,7 +466,7 @@ export async function fetchForecast(params?: {
   if (params?.date_from) sp.set("date_from", params.date_from);
   if (params?.date_to) sp.set("date_to", params.date_to);
   const qs = sp.toString();
-  return fetchJson<ForecastPoint[]>(`${API_BASE}/api/forecast${qs ? `?${qs}` : ""}`);
+  return fetchJsonCached<ForecastPoint[]>(`${API_BASE}/api/forecast${qs ? `?${qs}` : ""}`);
 }
 
 export async function fetchQmoResourceBoard(params: {
@@ -444,7 +475,7 @@ export async function fetchQmoResourceBoard(params: {
 }): Promise<QmoResourceBoardResponse> {
   const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
   if (params.date) sp.set("date", params.date);
-  return fetchJson<QmoResourceBoardResponse>(`${API_BASE}/api/qmo/resource-board?${sp.toString()}`);
+  return fetchJsonCached<QmoResourceBoardResponse>(`${API_BASE}/api/qmo/resource-board?${sp.toString()}`);
 }
 
 export async function fetchQmoResourceTable(params: {
@@ -453,7 +484,7 @@ export async function fetchQmoResourceTable(params: {
 }): Promise<QmoResourceTableResponse> {
   const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
   if (params.date) sp.set("date", params.date);
-  return fetchJson<QmoResourceTableResponse>(`${API_BASE}/api/qmo/resource-table?${sp.toString()}`);
+  return fetchJsonCached<QmoResourceTableResponse>(`${API_BASE}/api/qmo/resource-table?${sp.toString()}`);
 }
 
 export async function askQmoAssistant(params: {
@@ -557,7 +588,7 @@ export async function fetchEvents(params: {
   if (params.date) sp.set("date", params.date);
   if (params.date_from) sp.set("date_from", params.date_from);
   if (params.date_to) sp.set("date_to", params.date_to);
-  return fetchJson<EventInfo[]>(`${API_BASE}/api/events?${sp.toString()}`);
+  return fetchJsonCached<EventInfo[]>(`${API_BASE}/api/events?${sp.toString()}`);
 }
 
 // Diagnostic — returns the integration audit (sources, coverage, gaps).

@@ -46,7 +46,6 @@ export function usePortForecast({
   useEffect(() => {
     let cancelled = false;
     setForecastLoading(true);
-    setForecastRows([]);
     const portCdNum = parseInt(port.portCd, 10);
     if (!Number.isFinite(portCdNum)) { setForecastLoading(false); return; }
     // If the user picked an explicit From/To from the top bar, honour it.
@@ -85,7 +84,6 @@ export function usePortForecast({
   const [chartEvents, setChartEvents] = useState<EventInfo[]>([]);
   useEffect(() => {
     let cancelled = false;
-    setChartEvents([]);
     const portCdNum = parseInt(port.portCd, 10);
     if (!Number.isFinite(portCdNum) || !chartEventRange) return;
 

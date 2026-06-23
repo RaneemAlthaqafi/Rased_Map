@@ -130,14 +130,14 @@ export function InfluencingEventsPanel({ portCd, lang, date, dateFrom, dateTo, o
         ) : null}
       </div>
 
-      {loading ? (
+      {loading && sorted.length === 0 ? (
         <div className="rased-events-loading">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
       ) : sorted.length === 0 ? (
         <div className="rased-events-empty">
           {isAr ? "لا توجد أحداث مؤثرة في هذه الفترة" : "No influencing events in this period"}
         </div>
       ) : (
-        <div className="rased-events-list">
+        <div className={`rased-events-list ${loading ? "is-refreshing" : ""}`}>
           {grouped.map(({ day, events: dayEvents }) => {
             const isExpanded = expandedDays.has(day);
             const displayDate = day === "unknown" ? "" : day;

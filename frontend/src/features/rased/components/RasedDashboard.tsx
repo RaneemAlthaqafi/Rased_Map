@@ -190,6 +190,20 @@ function uniqueDates(dates: string[]): string[] {
   return Array.from(new Set(dates.filter(Boolean))).sort((a, b) => a.localeCompare(b));
 }
 
+async function fetchQmoTablesLimited(portCd: number, dates: string[], limit = 4): Promise<QmoResourceTableResponse[]> {
+  const results: QmoResourceTableResponse[] = new Array(dates.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, dates.length) }, async () => {
+    while (nextIndex < dates.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await fetchQmoResourceTable({ port_cd: portCd, date: dates[index] });
+    }
+  });
+  await Promise.all(workers);
+  return results.filter(Boolean);
+}
+
 function ResourceReadinessStrip({
   portCd,
   dates,
@@ -209,20 +223,20 @@ function ResourceReadinessStrip({
   const [board, setBoard] = useState<QmoResourceBoardResponse | null>(null);
   const [tables, setTables] = useState<QmoResourceTableResponse[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
+  const [refreshing, setRefreshing] = useState(false);
   const qmoDates = useMemo(() => uniqueDates(dates).slice(0, 31), [dates]);
   const qmoDatesKey = qmoDates.join("|");
 
   useEffect(() => {
     let cancelled = false;
-    setState("loading");
-    setBoard(null);
-    setTables([]);
-    if (!Number.isFinite(portCd)) { setState("missing"); return; }
-    if (qmoDates.length === 0) { setState("missing"); return; }
+    setRefreshing(true);
+    setState((current) => (current === "ready" ? "ready" : "loading"));
+    if (!Number.isFinite(portCd)) { setState("missing"); setRefreshing(false); return; }
+    if (qmoDates.length === 0) { setState("missing"); setRefreshing(false); return; }
     const primaryDate = qmoDates[qmoDates.length - 1];
     Promise.all([
       qmoDates.length === 1 ? fetchQmoResourceBoard({ port_cd: portCd, date: primaryDate }) : Promise.resolve(null),
-      Promise.all(qmoDates.map((date) => fetchQmoResourceTable({ port_cd: portCd, date }))),
+      fetchQmoTablesLimited(portCd, qmoDates),
     ])
       .then(([b, fetchedTables]) => {
         if (cancelled) return;
@@ -230,7 +244,8 @@ function ResourceReadinessStrip({
         setTables(fetchedTables);
         setState((b?.hasQmoData || fetchedTables.some((table) => table.hasQmoData)) ? "ready" : "missing");
       })
-      .catch(() => { if (!cancelled) setState("missing"); });
+      .catch(() => { if (!cancelled) setState((current) => (current === "ready" ? "ready" : "missing")); })
+      .finally(() => { if (!cancelled) setRefreshing(false); });
     return () => { cancelled = true; };
   }, [portCd, qmoDates.length, qmoDatesKey]);
 
@@ -259,7 +274,7 @@ function ResourceReadinessStrip({
   );
 
   return (
-    <div className="rased-gmo-strip">
+    <div className={`rased-gmo-strip ${refreshing ? "is-refreshing" : ""}`}>
       <div className="rased-gmo-chart-head">
         <div>
           <strong>{isAr ? "توزيع الموارد حسب المناوبة" : "Resource distribution by shift"}</strong>
@@ -456,7 +471,7 @@ export function RasedDashboard({
                 lang={lang}
                 mode={shellTheme}
               />
-            ) : forecastLoading ? (
+            ) : forecastLoading && windowed.length === 0 ? (
               <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
             ) : windowed.length === 0 ? (
               <div className="rased-dual-empty">{isAr ? "لا توجد بيانات مرفوعة لهذا القسم" : "No uploaded data for this segment"}</div>

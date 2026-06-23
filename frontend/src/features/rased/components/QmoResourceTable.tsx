@@ -445,11 +445,11 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
     setProcedureFilter("all");
   }
 
-  if (loading) {
+  if (loading && !table) {
     return <div className="rased-qmo-table-loading">{labels.loading}</div>;
   }
 
-  if (error) {
+  if (error && !table) {
     return (
       <div className="rased-resource-empty-state" role="status">
         <strong>{labels.failedTitle}</strong>
@@ -475,7 +475,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
   }
 
   return (
-    <div className="rased-qmo-table-wrap" dir={lang === "ar" ? "rtl" : "ltr"}>
+    <div className={`rased-qmo-table-wrap ${loading ? "is-refreshing" : ""}`} dir={lang === "ar" ? "rtl" : "ltr"}>
       <div className="rased-qmo-toolbar">
         <div className="rased-qmo-toolbar-filters">
           {laneTypeOptions.length > 0 ? (

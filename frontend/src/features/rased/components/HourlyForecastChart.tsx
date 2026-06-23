@@ -78,10 +78,10 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }
   );
   const hasAny = series[0].points.some((p) => p.value != null && p.value > 0);
 
-  if (loading) {
+  if (loading && !rows) {
     return <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>;
   }
-  if (error) {
+  if (error && !rows) {
     return <div className="rased-dual-empty">{isAr ? "تعذّر جلب البيانات الساعية" : "Could not load hourly data"}</div>;
   }
   if (!hasAny) {
