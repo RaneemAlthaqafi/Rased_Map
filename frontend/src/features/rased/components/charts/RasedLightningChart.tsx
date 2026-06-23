@@ -169,7 +169,6 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
         <div className="rased-lc-head">
           <div className="rased-lc-head-text">
             {title ? <h3 className="rased-lc-title">{title}</h3> : null}
-            {takeaway ? <p className="rased-lc-takeaway">{takeaway}</p> : null}
           </div>
 
           {onToggleLastYear ? (
@@ -204,14 +203,22 @@ export function RasedLightningChart(props: RasedLightningChartProps) {
             </span>
           ) : null}
         </div>
-        {peak ? (
-          <div className="rased-lc-peak-chip">
-            <span className="rased-lc-peak-dot" aria-hidden />
-            <span className="rased-lc-peak-label">{peakLabel}</span>
-            <span className="rased-lc-peak-x">{peak.xLabelAr}</span>
-            <strong className="rased-lc-peak-val">{chartNum(Math.round(peak.value), lang)}</strong>
-          </div>
-        ) : null}
+        <div className="rased-lc-callouts">
+          {takeaway ? (
+            <div className="rased-lc-total-chip">
+              <span className="rased-lc-total-dot" aria-hidden />
+              <strong>{takeaway}</strong>
+            </div>
+          ) : null}
+          {peak ? (
+            <div className="rased-lc-peak-chip">
+              <span className="rased-lc-peak-dot" aria-hidden />
+              <span className="rased-lc-peak-label">{peakLabel}</span>
+              <span className="rased-lc-peak-x">{peak.xLabelAr}</span>
+              <strong className="rased-lc-peak-val">{chartNum(Math.round(peak.value), lang)}</strong>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {!geom ? (

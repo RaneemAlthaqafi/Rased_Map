@@ -8,7 +8,6 @@ import { CHART_PALETTE } from "./charts/chartTheme";
 import {
   AR,
   flowUnit,
-  movementLabel,
   periodTitle,
   xAxisTitle,
   yAxisTitle,
@@ -90,7 +89,6 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }
   }
 
   const movement = movementForGroup(group);
-  const movementName = movementLabel(movement, lang);
 
   return (
     <RasedLightningChart
@@ -98,7 +96,7 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }
       flowType={flow}
       movementType={movement}
       titleAr={periodTitle("day", lang)}
-      takeawayAr={`${movementName} · ${isAr ? "الإجمالي اليومي" : "Daily total"}: ${formatNum(Math.round(total), lang)}`}
+      takeawayAr={`${isAr ? "الإجمالي اليومي" : "Daily total"} ${formatNum(Math.round(total), lang)}`}
       xAxisTitleAr={xAxisTitle("day", lang)}
       yAxisTitleAr={yAxisTitle(flow, lang)}
       series={series}

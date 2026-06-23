@@ -6801,6 +6801,38 @@
   font-weight: 700;
 }
 
+.rased-lc-callouts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rased-lc-total-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(34, 211, 197, 0.14);
+  border: 1px solid rgba(34, 211, 197, 0.38);
+  color: #d9fffb;
+  font-size: 13px;
+  font-weight: 950;
+  box-shadow: 0 0 18px rgba(34, 211, 197, 0.10);
+}
+
+.rased-lc-total-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22d3c5;
+  box-shadow: 0 0 9px rgba(34, 211, 197, 0.72);
+}
+
 /* Plot = lcjs lines (canvas) under an HTML chrome overlay. lcjs can't shape
    Arabic on its WebGL canvas, so all Arabic text is HTML; the canvas is inset
    by fixed gutters and the overlay maps data→pixels with the same gutters. */
@@ -7222,6 +7254,11 @@
 .rased-lc-light .rased-lc-legend {
   color: #0b5260;
   font-weight: 750;
+}
+.rased-lc-light .rased-lc-total-chip {
+  color: #064e55;
+  background: rgba(34, 211, 197, 0.16);
+  border-color: rgba(11, 95, 116, 0.22);
 }
 
 /* ── Chart QA harness (/rased/qa/charts) ──────────────────────────────────── */
@@ -7767,7 +7804,7 @@
 
 .rased-dash-map-trend {
   display: grid;
-  grid-template-columns: minmax(170px, 0.72fr) minmax(300px, 1.28fr) minmax(250px, 0.9fr);
+  grid-template-columns: minmax(220px, 0.8fr) minmax(360px, 1.2fr);
   align-items: stretch;
   gap: 10px;
   padding: 10px;
@@ -7789,7 +7826,6 @@
 }
 
 .rased-map-trend-copy,
-.rased-map-trend-chart,
 .rased-map-trend-stats span {
   border: 1px solid rgba(79, 187, 189, 0.20);
   border-radius: 11px;
@@ -7828,50 +7864,6 @@
   font-weight: 850;
 }
 
-.rased-map-trend-chart {
-  position: relative;
-  min-width: 0;
-  padding: 7px 10px 17px;
-}
-
-.rased-map-trend-chart svg {
-  display: block;
-  width: 100%;
-  height: 74px;
-  overflow: visible;
-}
-
-.rased-map-trend-area {
-  fill: rgba(34, 211, 197, 0.16);
-}
-
-.rased-map-trend-line {
-  fill: none;
-  stroke: #4fbbbd;
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 0 8px rgba(79, 187, 189, 0.45));
-}
-
-.rased-map-trend-peak {
-  fill: #f35f55;
-  stroke: #f4f7fd;
-  stroke-width: 2;
-  filter: drop-shadow(0 0 8px rgba(243, 95, 85, 0.85));
-}
-
-.rased-map-trend-axis {
-  position: absolute;
-  inset-inline: 11px;
-  bottom: 3px;
-  display: flex;
-  justify-content: space-between;
-  color: #86a8b3;
-  font-size: 10px;
-  font-weight: 850;
-}
-
 .rased-map-trend-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -7896,7 +7888,7 @@
 .rased-map-trend-stats strong {
   min-width: 0;
   color: #f4f7fd;
-  font-size: 13.2px;
+  font-size: 13.8px;
   font-weight: 1000;
   line-height: 1.12;
   overflow: hidden;
@@ -7910,7 +7902,6 @@
 }
 
 .rased-shell-light .rased-map-trend-copy,
-.rased-shell-light .rased-map-trend-chart,
 .rased-shell-light .rased-map-trend-stats span {
   background: rgba(255, 255, 255, 0.66);
   border-color: rgba(11, 95, 116, 0.12);
@@ -7928,10 +7919,10 @@
 
 @media (max-width: 1500px) {
   .rased-dash-map-trend {
-    grid-template-columns: minmax(160px, 0.8fr) minmax(240px, 1.2fr);
+    grid-template-columns: minmax(0, 1fr);
   }
   .rased-map-trend-stats {
-    grid-column: 1 / -1;
+    grid-column: auto;
   }
 }
 
@@ -7943,9 +7934,11 @@
 .rased-dash-context.is-day {
   display: grid;
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: hidden;
 }
 .rased-dash-context.is-range {
   display: flex;
+  overflow: hidden;
 }
 .rased-dash-context.is-day > .rased-peak-alerts,
 .rased-dash-context.is-day > .rased-events-panel {
@@ -7988,6 +7981,7 @@
 .rased-shell-light .rased-events-empty { color: #5a7080; }
 
 .rased-events-list {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -7999,7 +7993,8 @@
   border: 1px solid rgba(79, 187, 189, 0.17);
   border-radius: 12px;
   background: linear-gradient(135deg, rgba(79, 187, 189, 0.08), rgba(4, 37, 42, 0.42));
-  overflow: hidden;
+  overflow: clip;
+  flex: 0 0 auto;
 }
 .rased-event-day-toggle {
   width: 100%;
@@ -8084,6 +8079,7 @@
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-inline-start: 3px solid rgba(255, 255, 255, 0.2);
+  min-height: max-content;
 }
 .rased-shell-light .rased-event-card { background: rgba(255, 255, 255, 0.6); border-color: rgba(10, 31, 36, 0.1); }
 .rased-event-card.is-major { border-inline-start-color: #ea3a4e; }
@@ -8094,7 +8090,13 @@
 .rased-shell-light .rased-event-day { color: #082226; }
 .rased-event-date { color: #9fb0c6; }
 .rased-shell-light .rased-event-date { color: #5a7080; }
-.rased-event-title { font-size: 13.5px; font-weight: 600; color: #e7edf7; line-height: 1.3; }
+.rased-event-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #e7edf7;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .rased-shell-light .rased-event-title { color: #0a1f24; }
 .rased-event-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 .rased-event-loc,

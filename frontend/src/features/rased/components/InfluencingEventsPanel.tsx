@@ -91,7 +91,11 @@ export function InfluencingEventsPanel({ portCd, lang, date, dateFrom, dateTo }:
   }, [sorted]);
 
   useEffect(() => {
-    setExpandedDays(new Set(grouped.map((group) => group.day)));
+    if (grouped.length <= 1) {
+      setExpandedDays(new Set(grouped.map((group) => group.day)));
+      return;
+    }
+    setExpandedDays(new Set(grouped.slice(0, 1).map((group) => group.day)));
   }, [grouped]);
 
   function toggleDay(day: string) {
