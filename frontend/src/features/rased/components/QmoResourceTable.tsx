@@ -23,6 +23,7 @@ interface Props {
   portCd: number;
   selectedDate: string;
   activeGroup?: TrafficGroup | null;
+  autoShiftFilter?: boolean;
   lang: Lang;
 }
 
@@ -304,7 +305,7 @@ function buildFlatRows(rows: QmoResourceTableRow[]): FlatRow[] {
   return out;
 }
 
-export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, lang }: Props) {
+export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, autoShiftFilter = true, lang }: Props) {
   const labels = LABELS[lang];
   const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -312,7 +313,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, lan
 
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>("all");
   const [procedureFilter, setProcedureFilter] = useState<string>("all");
-  const [shiftFilter, setShiftFilter] = useState<ShiftFilter>(() => currentShiftFilterForDate(selectedDate));
+  const [shiftFilter, setShiftFilter] = useState<ShiftFilter>(() => (autoShiftFilter ? currentShiftFilterForDate(selectedDate) : "all"));
   const [laneTypeFilter, setLaneTypeFilter] = useState<string>("");
   const lockedDirectionFilter = activeGroup ? directionKindForGroup(activeGroup) : null;
   const lockedLaneKind = activeGroup ? flowKindForGroup(activeGroup) : null;
@@ -386,8 +387,8 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, lan
   }, [directionFilter, lockedDirectionFilter]);
 
   useEffect(() => {
-    setShiftFilter(currentShiftFilterForDate(selectedDate));
-  }, [selectedDate, activeGroup]);
+    setShiftFilter(autoShiftFilter ? currentShiftFilterForDate(selectedDate) : "all");
+  }, [selectedDate, activeGroup, autoShiftFilter]);
 
   const effectiveDirectionFilter = lockedDirectionFilter ?? directionFilter;
   const effectiveLaneTypeFilter = lockedLaneTypeValue || laneTypeFilter;
@@ -425,7 +426,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, lan
 
   function resetFilters() {
     if (!lockedDirectionFilter) setDirectionFilter("all");
-    setShiftFilter(currentShiftFilterForDate(selectedDate));
+    setShiftFilter(autoShiftFilter ? currentShiftFilterForDate(selectedDate) : "all");
     setProcedureFilter("all");
   }
 

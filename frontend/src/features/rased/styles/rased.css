@@ -6555,11 +6555,12 @@
 .rased-redesign-v02 .rased-kpi-port-context {
   min-width: 190px;
   max-width: 280px;
+  min-height: 64px;
   display: grid;
   align-self: stretch;
   align-content: center;
   gap: 3px;
-  padding: 8px 12px;
+  padding: 9px 13px 11px;
   border: 1px solid rgba(79, 187, 189, 0.22);
   border-radius: 10px;
   background: linear-gradient(135deg, rgba(79, 187, 189, 0.13), rgba(2, 26, 32, 0.34));
@@ -6592,7 +6593,7 @@
   color: #f4f7fd;
   font-size: 22px;
   font-weight: 1000;
-  line-height: 1.22;
+  line-height: 1.34;
   overflow: visible;
 }
 
@@ -6601,14 +6602,14 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding-block: 2px 4px;
+  padding-block: 2px 6px;
   overflow: visible;
 }
 
 .rased-redesign-v02 .rased-kpi-port-name .rased-port-name-with-flag > span:first-child {
   min-width: 0;
   overflow: visible;
-  line-height: 1.2;
+  line-height: 1.34;
 }
 
 .rased-redesign-v02.rased-shell-light .rased-kpi-port-context {
@@ -7738,6 +7739,176 @@
 .rased-shell-light .rased-dash-map-insights span { color: #082226; background: rgba(11, 95, 116, 0.06); }
 .rased-shell-light .rased-dash-map-insights b { color: #5a7080; }
 .rased-shell-light .rased-dash-map-insights strong { color: #082226; }
+
+.rased-dash-map-trend {
+  display: grid;
+  grid-template-columns: minmax(170px, 0.72fr) minmax(300px, 1.28fr) minmax(250px, 0.9fr);
+  align-items: stretch;
+  gap: 10px;
+  padding: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(34, 211, 197, 0.11), transparent 55%),
+    rgba(2, 18, 24, 0.48);
+}
+
+.rased-dash-map-trend.is-loading,
+.rased-dash-map-trend.is-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 76px;
+  color: #9fb0c6;
+  font-size: 12.5px;
+  font-weight: 850;
+}
+
+.rased-map-trend-copy,
+.rased-map-trend-chart,
+.rased-map-trend-stats span {
+  border: 1px solid rgba(79, 187, 189, 0.20);
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(79, 187, 189, 0.11), rgba(4, 37, 42, 0.54));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.rased-map-trend-copy {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+
+.rased-map-trend-copy span {
+  color: #76d8dc;
+  font-size: 10.8px;
+  font-weight: 950;
+}
+
+.rased-map-trend-copy strong {
+  min-width: 0;
+  color: #f4f7fd;
+  font-size: 16px;
+  font-weight: 1000;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rased-map-trend-copy small {
+  color: #9fb0c6;
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.rased-map-trend-chart {
+  position: relative;
+  min-width: 0;
+  padding: 7px 10px 17px;
+}
+
+.rased-map-trend-chart svg {
+  display: block;
+  width: 100%;
+  height: 74px;
+  overflow: visible;
+}
+
+.rased-map-trend-area {
+  fill: rgba(34, 211, 197, 0.16);
+}
+
+.rased-map-trend-line {
+  fill: none;
+  stroke: #4fbbbd;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 8px rgba(79, 187, 189, 0.45));
+}
+
+.rased-map-trend-peak {
+  fill: #f35f55;
+  stroke: #f4f7fd;
+  stroke-width: 2;
+  filter: drop-shadow(0 0 8px rgba(243, 95, 85, 0.85));
+}
+
+.rased-map-trend-axis {
+  position: absolute;
+  inset-inline: 11px;
+  bottom: 3px;
+  display: flex;
+  justify-content: space-between;
+  color: #86a8b3;
+  font-size: 10px;
+  font-weight: 850;
+}
+
+.rased-map-trend-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.rased-map-trend-stats span {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+}
+
+.rased-map-trend-stats b {
+  color: #9fb0c6;
+  font-size: 10.4px;
+  font-weight: 850;
+}
+
+.rased-map-trend-stats strong {
+  min-width: 0;
+  color: #f4f7fd;
+  font-size: 13.2px;
+  font-weight: 1000;
+  line-height: 1.12;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rased-shell-light .rased-dash-map-trend {
+  background: rgba(255, 255, 255, 0.55);
+  border-top-color: rgba(10, 31, 36, 0.08);
+}
+
+.rased-shell-light .rased-map-trend-copy,
+.rased-shell-light .rased-map-trend-chart,
+.rased-shell-light .rased-map-trend-stats span {
+  background: rgba(255, 255, 255, 0.66);
+  border-color: rgba(11, 95, 116, 0.12);
+}
+
+.rased-shell-light .rased-map-trend-copy strong,
+.rased-shell-light .rased-map-trend-stats strong {
+  color: #082226;
+}
+
+.rased-shell-light .rased-map-trend-copy small,
+.rased-shell-light .rased-map-trend-stats b {
+  color: #5a7080;
+}
+
+@media (max-width: 1500px) {
+  .rased-dash-map-trend {
+    grid-template-columns: minmax(160px, 0.8fr) minmax(240px, 1.2fr);
+  }
+  .rased-map-trend-stats {
+    grid-column: 1 / -1;
+  }
+}
 
 /* ── RIGHT: alerts (day) + influencing events ───────────────────────────── */
 .rased-dash-context { gap: 14px; }

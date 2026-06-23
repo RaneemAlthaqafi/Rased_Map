@@ -380,8 +380,8 @@ export function NationwideKpiBar({
             <KpiValue value={roll.vehicles} lang={lang} />
             <div className="rased-kpi-bar-lbl">
               {portScoped
-                ? (isAr ? "الحركة المتوقعة - لهذا المنفذ" : "Predicted traffic - this port")
-                : (isAr ? "الحركة المتوقعة" : "Predicted traffic")}
+                ? (isAr ? "الحركة المتوقعة في الساعة - لهذا المنفذ" : "Predicted hourly traffic - this port")
+                : (isAr ? "الحركة المتوقعة في الساعة" : "Predicted hourly traffic")}
             </div>
           </div>
           <KpiIcon type="traffic" />

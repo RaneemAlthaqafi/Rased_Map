@@ -1,12 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { eventDisplayName } from "../lib/eventLabels";
 import type { TrafficGroup } from "../lib/trafficFilters";
 import {
-  fetchEvents,
   fetchHourlyForecast,
-  type EventInfo,
   type HourlyForecastPoint,
 } from "@/lib/api/rased-api";
 
@@ -241,17 +238,6 @@ function IconCalm() {
   );
 }
 
-function eventPriority(event: EventInfo): number {
-  const type = String(event.type ?? "").toLowerCase();
-  if (type.includes("major")) return 3;
-  if (type.includes("event")) return 2;
-  return 1;
-}
-
-function pickPeakEvent(events: EventInfo[]): EventInfo | null {
-  return [...events].sort((a, b) => eventPriority(b) - eventPriority(a))[0] ?? null;
-}
-
 export function UpcomingPeakAlerts({
   portCd,
   date,
@@ -271,13 +257,11 @@ export function UpcomingPeakAlerts({
   const isToday = date === localDateKey();
   const [loading, setLoading] = useState(true);
   const [peaks, setPeaks] = useState<UpcomingPeak[]>([]);
-  const [events, setEvents] = useState<EventInfo[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setPeaks([]);
-    setEvents([]);
 
     if (!Number.isFinite(portCd)) {
       setLoading(false);
@@ -304,24 +288,6 @@ export function UpcomingPeakAlerts({
       cancelled = true;
     };
   }, [portCd, date, activeGroup]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!Number.isFinite(portCd)) {
-      setEvents([]);
-      return;
-    }
-    fetchEvents({ port_cd: portCd, date })
-      .then((items) => {
-        if (!cancelled) setEvents(items);
-      })
-      .catch(() => {
-        if (!cancelled) setEvents([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [portCd, date]);
 
   const title = isAr ? "الذروة القادمة والتنبيهات" : "Upcoming peaks & alerts";
   // Inline legend clarifies the two states without extra UI clutter.
@@ -351,8 +317,6 @@ export function UpcomingPeakAlerts({
         <div className="rased-peak-alert-list">
           {peaks.map((peak) => {
             const sev = peakSeverity(peak, isToday);
-            const event = pickPeakEvent(events);
-            const eventName = event ? eventDisplayName(event, lang) : "";
             const soonText =
               peak.minutesUntil <= 0
                 ? (isAr ? "الآن" : "Now")
@@ -407,7 +371,6 @@ export function UpcomingPeakAlerts({
                 <div className="rased-peak-alert-when">
                   {isToday ? <span>{soonText}</span> : null}
                   <span>{durationLabel}</span>
-                  {event ? <span className="rased-peak-alert-evt">{eventName}</span> : null}
                 </div>
 
                 {showDetailsAction && onInspectPeak ? (

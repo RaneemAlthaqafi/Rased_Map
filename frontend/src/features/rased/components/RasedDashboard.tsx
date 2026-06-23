@@ -25,8 +25,10 @@ import { UpcomingPeakAlerts } from "./UpcomingPeakAlerts";
 import { InfluencingEventsPanel } from "./InfluencingEventsPanel";
 import { RasedMap } from "./RasedMap";
 import {
+  fetchHourlyForecast,
   fetchQmoResourceBoard,
   fetchQmoResourceTable,
+  type HourlyForecastPoint,
   type QmoResourceBoardResponse,
   type QmoResourceShiftCell,
   type QmoResourceTableResponse,
@@ -188,6 +190,147 @@ function datesBetween(from: string, to: string, maxDays = 31): string[] {
 
 function uniqueDates(dates: string[]): string[] {
   return Array.from(new Set(dates.filter(Boolean))).sort((a, b) => a.localeCompare(b));
+}
+
+function hourLabel(hour: number, lang: "ar" | "en"): string {
+  const h = String(hour).padStart(2, "0");
+  return lang === "ar" ? `${h}:00` : `${h}:00`;
+}
+
+function DayMapFilterTrend({
+  portCd,
+  date,
+  activeGroup,
+  snapshot,
+  lang,
+}: {
+  portCd: number;
+  date: string;
+  activeGroup: TrafficGroup;
+  snapshot: PortTrafficSnapshot | null;
+  lang: "ar" | "en";
+}) {
+  const isAr = lang === "ar";
+  const [rows, setRows] = useState<HourlyForecastPoint[] | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetchHourlyForecast({ port_cd: portCd, group: activeGroup, date })
+      .then((items) => {
+        if (!cancelled) setRows(items);
+      })
+      .catch(() => {
+        if (!cancelled) setRows([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [portCd, activeGroup, date]);
+
+  const points = useMemo(() => {
+    const byHour = new Map<number, number | null>();
+    (rows ?? []).forEach((row) => byHour.set(row.hour, row.predicted));
+    return Array.from({ length: 24 }, (_, hour) => {
+      const value = byHour.has(hour) ? byHour.get(hour) : null;
+      return { hour, value: typeof value === "number" ? Math.max(0, value) : null };
+    });
+  }, [rows]);
+
+  const values = points.filter((point) => point.value != null) as Array<{ hour: number; value: number }>;
+  const total = Math.round(values.reduce((sum, point) => sum + point.value, 0));
+  const average = values.length > 0 ? Math.round(total / values.length) : 0;
+  const peak = values.reduce<{ hour: number; value: number } | null>(
+    (best, point) => (!best || point.value > best.value ? point : best),
+    null,
+  );
+  const max = Math.max(1, ...values.map((point) => point.value));
+  const min = Math.min(...values.map((point) => point.value), 0);
+  const width = 420;
+  const height = 74;
+  const padX = 10;
+  const padY = 9;
+  const xy = (hour: number, value: number) => {
+    const x = padX + (hour / 23) * (width - padX * 2);
+    const y =
+      height -
+      padY -
+      ((value - min) / Math.max(1, max - min)) * (height - padY * 2);
+    return { x, y };
+  };
+  const linePoints = values.map((point) => {
+    const { x, y } = xy(point.hour, point.value);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const areaPath = values.length > 0
+    ? `M ${linePoints.split(" ")[0]} L ${linePoints} L ${xy(values[values.length - 1].hour, 0).x.toFixed(1)},${(height - padY).toFixed(1)} L ${xy(values[0].hour, 0).x.toFixed(1)},${(height - padY).toFixed(1)} Z`
+    : "";
+  const peakXY = peak ? xy(peak.hour, peak.value) : null;
+  const unit = activeGroup <= 2
+    ? (isAr ? "مسافر" : "passengers")
+    : (isAr ? "شاحنة" : "trucks");
+  const label = trafficGroupLabel(activeGroup, lang);
+
+  if (loading) {
+    return <div className="rased-dash-map-trend is-loading">{isAr ? "جارٍ تحميل حركة الفلتر…" : "Loading filtered movement…"}</div>;
+  }
+
+  if (values.length === 0) {
+    return (
+      <div className="rased-dash-map-trend is-empty">
+        {isAr ? "لا توجد بيانات لحركة الفلتر الحالي" : "No data for the current movement filter"}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rased-dash-map-trend">
+      <div className="rased-map-trend-copy">
+        <span>{isAr ? "حركة الخريطة حسب الفلتر" : "Map movement by filter"}</span>
+        <strong>{label}</strong>
+        <small>{selectedSnapshotText(snapshot, lang)}</small>
+      </div>
+      <div className="rased-map-trend-chart" aria-label={`${label}: ${formatNum(total, lang)} ${unit}`}>
+        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-hidden>
+          <path className="rased-map-trend-area" d={areaPath} />
+          <polyline className="rased-map-trend-line" points={linePoints} />
+          {peakXY ? (
+            <circle className="rased-map-trend-peak" cx={peakXY.x} cy={peakXY.y} r="4.2" />
+          ) : null}
+        </svg>
+        <div className="rased-map-trend-axis">
+          <span>00:00</span>
+          <span>12:00</span>
+          <span>23:00</span>
+        </div>
+      </div>
+      <div className="rased-map-trend-stats">
+        <span>
+          <b>{isAr ? "الإجمالي" : "Total"}</b>
+          <strong>{formatNum(total, lang)}</strong>
+        </span>
+        <span>
+          <b>{isAr ? "الذروة" : "Peak"}</b>
+          <strong>{peak ? `${hourLabel(peak.hour, lang)} · ${formatNum(Math.round(peak.value), lang)}` : "—"}</strong>
+        </span>
+        <span>
+          <b>{isAr ? "متوسط الساعة" : "Hourly avg"}</b>
+          <strong>{formatNum(average, lang)}</strong>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function selectedSnapshotText(snapshot: PortTrafficSnapshot | null, lang: "ar" | "en"): string {
+  if (!snapshot) return lang === "ar" ? "لا توجد حالة ازدحام" : "No congestion state";
+  return lang === "ar"
+    ? `الازدحام: ${congestionText(snapshot.congestionLevel, lang)}`
+    : `Congestion: ${congestionText(snapshot.congestionLevel, lang)}`;
 }
 
 function ResourceReadinessStrip({
@@ -412,6 +555,7 @@ export function RasedDashboard({
               portCd={portCdNum}
               selectedDate={qmoDate}
               activeGroup={activeGroup}
+              autoShiftFilter={isDay}
               lang={lang}
             />
           </div>
@@ -469,23 +613,13 @@ export function RasedDashboard({
                     focusZoom={7.45}
                   />
                 </div>
-                <div className="rased-dash-map-insights">
-                  <span>
-                    <i className="is-congestion" aria-hidden />
-                    <b>{isAr ? "الازدحام" : "Congestion"}</b>
-                    <strong>{selectedSnapshot ? congestionText(selectedSnapshot.congestionLevel, lang) : "—"}</strong>
-                  </span>
-                  <span>
-                    <i className="is-passengers" aria-hidden />
-                    <b>{isAr ? "المسافرون" : "Passengers"}</b>
-                    <strong>{selectedSnapshot ? formatNum(selectedSnapshot.todayActualPassengers ?? selectedSnapshot.passengers, lang) : "—"}</strong>
-                  </span>
-                  <span>
-                    <i className="is-cargo" aria-hidden />
-                    <b>{isAr ? "الشحن" : "Cargo"}</b>
-                    <strong>{selectedSnapshot ? formatNum(selectedSnapshot.todayActualCargo ?? selectedSnapshot.trucks, lang) : "—"}</strong>
-                  </span>
-                </div>
+                <DayMapFilterTrend
+                  portCd={portCdNum}
+                  date={selectedDate}
+                  activeGroup={activeGroup}
+                  snapshot={selectedSnapshot}
+                  lang={lang}
+                />
               </>
             ) : (
               <>
