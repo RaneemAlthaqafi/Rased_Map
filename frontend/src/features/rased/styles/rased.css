@@ -7275,8 +7275,8 @@
    RTL/LTR. Overlays the landing map within .rased-main.
    ========================================================================= */
 .rased-redesign-v02 .rased-dashboard {
-  --dash-gmo: clamp(390px, 23vw, 520px);
-  --dash-context: clamp(380px, 22vw, 500px);
+  --dash-gmo: clamp(440px, 25vw, 580px);
+  --dash-context: clamp(420px, 24vw, 560px);
   --dash-pad-right: 54px;
   --dash-pad-left: 22px;
   position: absolute;
@@ -7357,16 +7357,16 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--dash-gmo) minmax(520px, 1fr) var(--dash-context);
+  grid-template-columns: var(--dash-gmo) minmax(440px, 1fr) var(--dash-context);
   gap: 14px;
   padding: 14px var(--dash-pad-right) 16px var(--dash-pad-left);
   overflow: hidden;
 }
 .rased-dashboard-grid.is-context-collapsed {
-  grid-template-columns: var(--dash-gmo) minmax(520px, 1fr);
+  grid-template-columns: var(--dash-gmo) minmax(500px, 1fr);
 }
-.rased-density-wide .rased-dashboard { --dash-gmo: 500px; --dash-context: 480px; }
-.rased-density-executive .rased-dashboard { --dash-gmo: 540px; --dash-context: 520px; }
+.rased-density-wide .rased-dashboard { --dash-gmo: 560px; --dash-context: 540px; }
+.rased-density-executive .rased-dashboard { --dash-gmo: 600px; --dash-context: 580px; }
 
 .rased-dash-collapse-toggle {
   position: absolute;
@@ -7646,7 +7646,7 @@
 }
 .rased-shell-light .rased-dash-secondary { background: rgba(255, 255, 255, 0.55); border-color: rgba(10, 31, 36, 0.08); }
 .rased-dash-secondary.is-chart { flex: 0 0 auto; padding: 10px 14px 12px; opacity: 0.94; }
-.rased-dash-secondary.is-map { flex: 1 1 auto; min-height: 280px; overflow: hidden; }
+.rased-dash-secondary.is-map { flex: 1 1 auto; min-height: 260px; overflow: hidden; }
 
 .rased-dash-secondary-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .rased-dash-secondary-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.3px; text-transform: uppercase; color: #4fbbbd; }
@@ -7654,44 +7654,90 @@
 .rased-shell-light .rased-dash-secondary-day { color: #34505a; }
 
 .rased-dash-map-context {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 14px;
-  font-size: 12.5px; font-weight: 600; color: #cdd9ea;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px;
+  font-size: 12px; font-weight: 800; color: #d8edf0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: linear-gradient(90deg, rgba(79, 187, 189, 0.10), rgba(79, 187, 189, 0.02));
 }
 .rased-shell-light .rased-dash-map-context { color: #34505a; border-bottom-color: rgba(10, 31, 36, 0.08); }
 .rased-dash-map-context-dot { width: 8px; height: 8px; border-radius: 50%; background: #4fbbbd; box-shadow: 0 0 8px #4fbbbd; flex-shrink: 0; }
-.rased-dash-map-host { position: relative; flex: 1 1 auto; min-height: 260px; overflow: hidden; }
+.rased-dash-map-context b {
+  margin-inline-start: auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(34, 211, 197, 0.12);
+  color: #7df2ef;
+  font-size: 10.8px;
+  font-weight: 900;
+}
+.rased-shell-light .rased-dash-map-context b { color: #0b5f74; background: rgba(11, 95, 116, 0.08); }
+.rased-dash-map-host { position: relative; flex: 1 1 auto; min-height: 230px; overflow: hidden; }
 .rased-dash-map-host .rased-map-wrap { position: absolute; inset: 0; }
 .rased-dash-map-host .rased-map-clock { display: none !important; }
 .rased-dash-map-insights {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   background: rgba(2, 18, 24, 0.42);
 }
 .rased-dash-map-insights span {
   min-width: 0;
   display: grid;
-  gap: 3px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(79, 187, 189, 0.16);
-  background: rgba(79, 187, 189, 0.08);
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  gap: 3px 8px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(79, 187, 189, 0.20);
+  background: linear-gradient(135deg, rgba(79, 187, 189, 0.12), rgba(4, 37, 42, 0.58));
   color: #e7edf7;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 900;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
+.rased-dash-map-insights i {
+  grid-row: 1 / span 2;
+  width: 28px;
+  height: 28px;
+  align-self: center;
+  border-radius: 9px;
+  background: rgba(79, 187, 189, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(79, 187, 189, 0.18);
+}
+.rased-dash-map-insights i::after {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin: 9px auto;
+  border-radius: 999px;
+  background: #4fbbbd;
+  box-shadow: 0 0 12px #4fbbbd;
+}
+.rased-dash-map-insights i.is-congestion::after { background: #f4b63c; box-shadow: 0 0 12px rgba(244, 182, 60, 0.82); }
+.rased-dash-map-insights i.is-passengers::after { background: #22d3c5; box-shadow: 0 0 12px rgba(34, 211, 197, 0.82); }
+.rased-dash-map-insights i.is-cargo::after { background: #2db7ff; box-shadow: 0 0 12px rgba(45, 183, 255, 0.82); }
 .rased-dash-map-insights b {
   color: #9fb0c6;
-  font-size: 10.5px;
+  font-size: 10.8px;
   font-weight: 800;
+}
+.rased-dash-map-insights strong {
+  min-width: 0;
+  color: #f4f7fd;
+  font-size: 14px;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rased-shell-light .rased-dash-map-insights { background: rgba(255, 255, 255, 0.48); }
 .rased-shell-light .rased-dash-map-insights span { color: #082226; background: rgba(11, 95, 116, 0.06); }
 .rased-shell-light .rased-dash-map-insights b { color: #5a7080; }
+.rased-shell-light .rased-dash-map-insights strong { color: #082226; }
 
 /* ── RIGHT: alerts (day) + influencing events ───────────────────────────── */
 .rased-dash-context { gap: 14px; }
@@ -7753,14 +7799,14 @@
 /* Narrower viewports: relax the fixed side columns so the center keeps room. */
 @media (max-width: 1500px) {
   .rased-redesign-v02 .rased-dashboard {
-    --dash-gmo: 340px;
-    --dash-context: 340px;
+    --dash-gmo: 370px;
+    --dash-context: 360px;
     --dash-pad-right: 48px;
     --dash-pad-left: 16px;
   }
 
   .rased-dashboard-grid {
-    grid-template-columns: var(--dash-gmo) minmax(460px, 1fr) var(--dash-context);
+    grid-template-columns: var(--dash-gmo) minmax(400px, 1fr) var(--dash-context);
     gap: 12px;
     padding: 12px var(--dash-pad-right) 14px var(--dash-pad-left);
   }

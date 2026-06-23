@@ -83,9 +83,9 @@ function emptyResourceValues(): Record<ResourceSegmentKey, number> {
 }
 
 function tableLaneKind(row: QmoResourceTableRow): "passenger" | "cargo" | null {
-  const key = `${row.laneType ?? ""} ${row.procedure} ${row.procedureAr}`.toLowerCase();
+  const key = (row.laneType ?? "").trim().toLowerCase();
   if (key.includes("cargo") || key.includes("truck") || key.includes("freight") || key.includes("شحن")) return "cargo";
-  if (key.includes("passenger") || key.includes("car") || key.includes("ركاب") || key.includes("جواز")) return "passenger";
+  if (key.includes("passenger") || key.includes("car") || key.includes("ركاب")) return "passenger";
   return null;
 }
 
@@ -96,12 +96,16 @@ function tableDirectionKind(row: QmoResourceTableRow): "arrival" | "departure" |
   return null;
 }
 
-function resourceBucket(row: QmoResourceTableRow): ResourceSegmentKey {
+function resourceBucket(row: QmoResourceTableRow, flow: "passenger" | "cargo"): ResourceSegmentKey | null {
   const key = `${row.procedure} ${row.procedureAr} ${row.laneType ?? ""}`.toLowerCase();
   if (key.includes("passport") || key.includes("جواز")) return "passports";
   if (key.includes("registration") || key.includes("vehicle") || key.includes("مركب")) return "vehicles";
   if (key.includes("inspection") || key.includes("x-ray") || key.includes("xray") || key.includes("تفتيش") || key.includes("أشعة")) return "inspection";
-  return "cargo";
+  if (key.includes("clearance") || key.includes("sorting") || key.includes("tracking") || key.includes("sealing") || key.includes("فسح") || key.includes("فرز") || key.includes("تتبع")) {
+    return flow === "cargo" ? "cargo" : "inspection";
+  }
+  if (key.includes("cargo") || key.includes("freight") || key.includes("شحن")) return "cargo";
+  return null;
 }
 
 function cellResourceValue(cell: QmoResourceShiftCell, bucket: ResourceSegmentKey): number {
@@ -111,7 +115,7 @@ function cellResourceValue(cell: QmoResourceShiftCell, bucket: ResourceSegmentKe
   return Math.max(0, Math.round(primary || employees || lanes || 0));
 }
 
-function buildResourceStacks(table: QmoResourceTableResponse | null, activeGroup: TrafficGroup): ResourceShiftStack[] {
+function buildDailyResourceStacks(table: QmoResourceTableResponse | null, activeGroup: TrafficGroup): ResourceShiftStack[] {
   if (!table?.hasQmoData) return [];
   const flow = flowKindForGroup(activeGroup);
   const direction = directionKindForGroup(activeGroup);
@@ -119,10 +123,11 @@ function buildResourceStacks(table: QmoResourceTableResponse | null, activeGroup
 
   table.rows.forEach((row) => {
     const laneKind = tableLaneKind(row);
-    if (laneKind && laneKind !== flow) return;
+    if (laneKind !== flow) return;
     const rowDirection = tableDirectionKind(row);
-    if (rowDirection && rowDirection !== direction) return;
-    const bucket = resourceBucket(row);
+    if (rowDirection !== direction) return;
+    const bucket = resourceBucket(row, flow);
+    if (!bucket) return;
 
     row.shifts.forEach((cell) => {
       const value = cellResourceValue(cell, bucket);
@@ -142,36 +147,93 @@ function buildResourceStacks(table: QmoResourceTableResponse | null, activeGroup
   return Array.from(byShift.values()).sort((a, b) => Number(a.shiftId) - Number(b.shiftId));
 }
 
-function ResourceReadinessStrip({ portCd, date, lang, activeGroup }: { portCd: number; date: string; lang: "ar" | "en"; activeGroup: TrafficGroup }) {
+function buildResourceStacks(tables: QmoResourceTableResponse[], activeGroup: TrafficGroup): ResourceShiftStack[] {
+  const byShift = new Map<string, ResourceShiftStack>();
+
+  tables.forEach((table) => {
+    buildDailyResourceStacks(table, activeGroup).forEach((dailyShift) => {
+      const current = byShift.get(dailyShift.shiftId) ?? {
+        shiftId: dailyShift.shiftId,
+        shiftName: dailyShift.shiftName,
+        shiftNameEn: dailyShift.shiftNameEn,
+        timeRange: dailyShift.timeRange,
+        values: emptyResourceValues(),
+      };
+      RESOURCE_SEGMENTS.forEach((seg) => {
+        current.values[seg.key] = Math.max(current.values[seg.key], dailyShift.values[seg.key] ?? 0);
+      });
+      byShift.set(dailyShift.shiftId, current);
+    });
+  });
+
+  return Array.from(byShift.values()).sort((a, b) => Number(a.shiftId) - Number(b.shiftId));
+}
+
+function addUtcDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function datesBetween(from: string, to: string, maxDays = 31): string[] {
+  if (!from) return [];
+  const start = from <= to ? from : to;
+  const end = from <= to ? to : from;
+  const out: string[] = [];
+  for (let cur = start; cur <= end && out.length < maxDays; cur = addUtcDays(cur, 1)) {
+    out.push(cur);
+  }
+  return out;
+}
+
+function uniqueDates(dates: string[]): string[] {
+  return Array.from(new Set(dates.filter(Boolean))).sort((a, b) => a.localeCompare(b));
+}
+
+function ResourceReadinessStrip({
+  portCd,
+  dates,
+  lang,
+  activeGroup,
+}: {
+  portCd: number;
+  dates: string[];
+  lang: "ar" | "en";
+  activeGroup: TrafficGroup;
+}) {
   const isAr = lang === "ar";
   const [board, setBoard] = useState<QmoResourceBoardResponse | null>(null);
-  const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
+  const [tables, setTables] = useState<QmoResourceTableResponse[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
+  const qmoDates = useMemo(() => uniqueDates(dates).slice(0, 31), [dates]);
+  const qmoDatesKey = qmoDates.join("|");
 
   useEffect(() => {
     let cancelled = false;
     setState("loading");
     setBoard(null);
-    setTable(null);
+    setTables([]);
     if (!Number.isFinite(portCd)) { setState("missing"); return; }
+    if (qmoDates.length === 0) { setState("missing"); return; }
+    const primaryDate = qmoDates[qmoDates.length - 1];
     Promise.all([
-      fetchQmoResourceBoard({ port_cd: portCd, date }),
-      fetchQmoResourceTable({ port_cd: portCd, date }),
+      qmoDates.length === 1 ? fetchQmoResourceBoard({ port_cd: portCd, date: primaryDate }) : Promise.resolve(null),
+      Promise.all(qmoDates.map((date) => fetchQmoResourceTable({ port_cd: portCd, date }))),
     ])
-      .then(([b, t]) => {
+      .then(([b, fetchedTables]) => {
         if (cancelled) return;
         setBoard(b);
-        setTable(t);
-        setState(b.hasQmoData || t.hasQmoData ? "ready" : "missing");
+        setTables(fetchedTables);
+        setState((b?.hasQmoData || fetchedTables.some((table) => table.hasQmoData)) ? "ready" : "missing");
       })
       .catch(() => { if (!cancelled) setState("missing"); });
     return () => { cancelled = true; };
-  }, [portCd, date]);
+  }, [portCd, qmoDates.length, qmoDatesKey]);
 
   if (state === "loading") {
     return <div className="rased-gmo-strip is-loading">{isAr ? "جارٍ تحميل الموارد…" : "Loading resources…"}</div>;
   }
-  if (state === "missing" || !board) {
+  if (state === "missing") {
     return (
       <div className="rased-gmo-strip is-missing">
         {isAr ? "لا تتوفر بيانات موارد لهذا اليوم" : "No resource data for this day"}
@@ -179,25 +241,36 @@ function ResourceReadinessStrip({ portCd, date, lang, activeGroup }: { portCd: n
     );
   }
 
-  const wait = typeof board.waitP90Min === "number" ? Math.round(board.waitP90Min) : null;
-  const peakHour = typeof board.peakHour === "number" ? `${String(board.peakHour).padStart(2, "0")}:00` : null;
-  const shifts = buildResourceStacks(table, activeGroup);
+  const isRange = qmoDates.length > 1;
+  const wait = !isRange && typeof board?.waitP90Min === "number" ? Math.round(board.waitP90Min) : null;
+  const peakHour = !isRange && typeof board?.peakHour === "number" ? `${String(board.peakHour).padStart(2, "0")}:00` : null;
+  const shifts = buildResourceStacks(tables, activeGroup);
   const totals = shifts.map((shift) =>
     RESOURCE_SEGMENTS.reduce((sum, seg) => sum + Math.max(0, Math.round(shift.values[seg.key] ?? 0)), 0),
   );
   const maxTotal = Math.max(1, ...totals);
   const totalResources = totals.reduce((sum, total) => sum + total, 0);
+  const visibleSegments = RESOURCE_SEGMENTS.filter((seg) =>
+    shifts.some((shift) => (shift.values[seg.key] ?? 0) > 0),
+  );
 
   return (
     <div className="rased-gmo-strip">
       <div className="rased-gmo-chart-head">
         <div>
           <strong>{isAr ? "توزيع الموارد حسب المناوبة" : "Resource distribution by shift"}</strong>
-          <span>{isAr ? "الأرقام المقترحة لهذا المنفذ" : "Recommended staffing for this port"}</span>
+          <span>
+            {isRange
+              ? (isAr ? "أعلى احتياج مقترح داخل النطاق" : "Peak recommended staffing in the range")
+              : (isAr ? "الأرقام المقترحة لهذا المنفذ" : "Recommended staffing for this port")}
+          </span>
         </div>
         <div className="rased-gmo-chart-chips">
           {totalResources > 0 ? (
             <span>{isAr ? "الإجمالي" : "Total"} <b>{formatNum(totalResources, lang)}</b></span>
+          ) : null}
+          {isRange ? (
+            <span>{isAr ? "النطاق" : "Range"} <b>{isAr ? `${qmoDates.length} يوم` : `${qmoDates.length}d`}</b></span>
           ) : null}
           {peakHour ? <span>{isAr ? "الذروة" : "Peak"} <b>{peakHour}</b></span> : null}
           {wait != null ? <span>{isAr ? "انتظار" : "Wait"} <b>{isAr ? `${wait} د` : `${wait}m`}</b></span> : null}
@@ -207,7 +280,7 @@ function ResourceReadinessStrip({ portCd, date, lang, activeGroup }: { portCd: n
       {shifts.length > 0 ? (
         <>
           <div className="rased-gmo-legend">
-            {RESOURCE_SEGMENTS.map((seg) => (
+            {visibleSegments.map((seg) => (
               <span key={seg.key}>
                 <i style={{ background: seg.color }} />
                 {isAr ? seg.labelAr : seg.labelEn}
@@ -226,7 +299,7 @@ function ResourceReadinessStrip({ portCd, date, lang, activeGroup }: { portCd: n
                 >
                   <strong className="rased-gmo-stack-total">{formatNum(total, lang)}</strong>
                   <div className="rased-gmo-stack-bar" style={{ height: `${heightPct}%` }}>
-                    {RESOURCE_SEGMENTS.map((seg) => {
+                    {visibleSegments.map((seg) => {
                       const value = Math.max(0, Math.round(shift.values[seg.key] ?? 0));
                       if (!value) return null;
                       const label = isAr ? seg.labelAr : seg.labelEn;
@@ -312,6 +385,12 @@ export function RasedDashboard({
     : (isAr ? "إخفاء التنبيهات والأحداث" : "Hide alerts and events");
 
   const qmoDate = isDay ? selectedDate : selectedDrilldownDate;
+  const qmoDates = useMemo(() => {
+    if (isDay) return [selectedDate];
+    if (dateRange?.from) return datesBetween(dateRange.from, dateRange.to || dateRange.from);
+    if (windowed.length > 0) return windowed.map((point) => point.date);
+    return [selectedDrilldownDate];
+  }, [dateRange?.from, dateRange?.to, isDay, selectedDate, selectedDrilldownDate, windowed]);
   const noData = !forecastLoading && !hasPredictions;
 
   return (
@@ -327,7 +406,7 @@ export function RasedDashboard({
             <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
             <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
           </div>
-          <ResourceReadinessStrip portCd={portCdNum} date={qmoDate} lang={lang} activeGroup={activeGroup} />
+          <ResourceReadinessStrip portCd={portCdNum} dates={qmoDates} lang={lang} activeGroup={activeGroup} />
           <div className="rased-dash-gmo-table">
             <QmoResourceTable
               portCd={portCdNum}
@@ -376,6 +455,7 @@ export function RasedDashboard({
                 <div className="rased-dash-map-context">
                   <span className="rased-dash-map-context-dot" aria-hidden />
                   <span>{dayContextLabel}</span>
+                  <b>{isAr ? "الخريطة حسب الفلتر الحالي" : "Map follows current filter"}</b>
                 </div>
                 <div className="rased-dash-map-host">
                   <RasedMap
@@ -391,16 +471,19 @@ export function RasedDashboard({
                 </div>
                 <div className="rased-dash-map-insights">
                   <span>
+                    <i className="is-congestion" aria-hidden />
                     <b>{isAr ? "الازدحام" : "Congestion"}</b>
-                    {selectedSnapshot ? congestionText(selectedSnapshot.congestionLevel, lang) : "—"}
+                    <strong>{selectedSnapshot ? congestionText(selectedSnapshot.congestionLevel, lang) : "—"}</strong>
                   </span>
                   <span>
+                    <i className="is-passengers" aria-hidden />
                     <b>{isAr ? "المسافرون" : "Passengers"}</b>
-                    {selectedSnapshot ? formatNum(selectedSnapshot.todayActualPassengers ?? selectedSnapshot.passengers, lang) : "—"}
+                    <strong>{selectedSnapshot ? formatNum(selectedSnapshot.todayActualPassengers ?? selectedSnapshot.passengers, lang) : "—"}</strong>
                   </span>
                   <span>
+                    <i className="is-cargo" aria-hidden />
                     <b>{isAr ? "الشحن" : "Cargo"}</b>
-                    {selectedSnapshot ? formatNum(selectedSnapshot.todayActualCargo ?? selectedSnapshot.trucks, lang) : "—"}
+                    <strong>{selectedSnapshot ? formatNum(selectedSnapshot.todayActualCargo ?? selectedSnapshot.trucks, lang) : "—"}</strong>
                   </span>
                 </div>
               </>
