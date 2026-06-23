@@ -336,11 +336,11 @@ export function NationwideKpiBar({
   const clearRange = () => onDateRange(null);
   const setFrom = (v: string) => {
     const to = rTo || v;
-    onDateRange(v ? { from: v, to } : null);
+    onDateRange(v ? normalizeRange(v, to) : null);
   };
   const setTo = (v: string) => {
     const from = rFrom || v;
-    onDateRange(v ? { from, to: v } : null);
+    onDateRange(v ? normalizeRange(from, v) : null);
   };
 
   const selectPassengerFlow = () => {

@@ -74,7 +74,6 @@ export function DashboardHarness() {
             onDrilldownDateChange={setDrilldown}
             rightColumnCollapsed={collapsed}
             onToggleRightColumn={() => setCollapsed((v) => !v)}
-            onBackToMap={() => { /* harness: stay on dashboard */ }}
           />
         ) : (
           <div className="rased-dual-empty rased-dash-harness-empty">

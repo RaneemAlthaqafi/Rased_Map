@@ -9,10 +9,15 @@ const ZATCA_LOGO_HEADER = `${RASED_BASE_PATH}/logos/zatca-logo-no-text-header.pn
 const RASED_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/rased-logo.png`;
 const RASED_LOGO_DARK = `${RASED_BASE_PATH}/logos/rased-logo-dark.png`;
 
-export function RasedHeader() {
+interface RasedHeaderProps {
+  onBackToMap?: () => void;
+}
+
+export function RasedHeader({ onBackToMap }: RasedHeaderProps = {}) {
   const { lang, setLang } = useI18n();
   const [zatcaErr, setZatcaErr] = useState(false);
   const logoutLabel = lang === "ar" ? "تسجيل الخروج" : "Sign out";
+  const backLabel = lang === "ar" ? "العودة للخريطة" : "Back to map";
 
   const handleLogout = () => {
     clearRasedAuth();
@@ -53,6 +58,20 @@ export function RasedHeader() {
         </div>
 
         <nav className="rased-header-nav">
+          {onBackToMap ? (
+            <button
+              type="button"
+              className="rased-header-back-map"
+              onClick={onBackToMap}
+              aria-label={backLabel}
+              title={backLabel}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d={lang === "ar" ? "M5 12h14M13 6l6 6-6 6" : "M19 12H5M11 18l-6-6 6-6"} />
+              </svg>
+              <span>{backLabel}</span>
+            </button>
+          ) : null}
           <div className="rased-lang-toggle">
             <button
               type="button"

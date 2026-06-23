@@ -70,7 +70,7 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }
       unitAr: unit,
       rawHour: h,
     }));
-    return [{ key: "actual", labelAr: isAr ? "الحركة الحالية" : "Current movement", color: CHART_PALETTE.actual, points }];
+    return [{ key: "actual", labelAr: isAr ? "الحركة المتوقعة" : "Expected movement", color: CHART_PALETTE.actual, points }];
   }, [rows, unit]);
 
   const total = useMemo(

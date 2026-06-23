@@ -21,6 +21,20 @@ function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function inclusiveDays(range: DateRange): number {
+  const start = new Date(`${range.from}T00:00:00Z`).getTime();
+  const end = new Date(`${range.to || range.from}T00:00:00Z`).getTime();
+  return Math.max(1, Math.round((end - start) / 86_400_000) + 1);
+}
+
+function timeframeForDateRange(range: DateRange | null): Timeframe {
+  if (!range?.from) return "day";
+  const days = inclusiveDays(range);
+  if (days <= 1) return "day";
+  if (days <= 7) return "week";
+  return "month";
+}
+
 function passengerSegment(direction: 1 | 2): PanelSegment {
   return direction === 2 ? "car_out" : "car_in";
 }
@@ -69,7 +83,7 @@ function RasedPageContent() {
 
   const [mounted, setMounted] = useState(false);
   const [selectedPortCd, setSelectedPortCd] = useState<string | null>(null);
-  const [timeframe, setTimeframe] = useState<Timeframe>("month");
+  const [timeframe, setTimeframe] = useState<Timeframe>("day");
   const [dateRange, setDateRange] = useState<DateRange | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [congestionFilter, setCongestionFilter] = useState<CongestionFilter>("all");
@@ -109,7 +123,12 @@ function RasedPageContent() {
   );
 
   const handleTimeframeChange = useCallback((next: Timeframe) => {
-    // Global period only — the secondary chart's drilldown date is untouched.
+    // Manual period selection starts from today's clean window; custom ranges
+    // auto-select the period in handleDateRangeChange.
+    setDateRange(null);
+    const today = todayKey();
+    setSelectedDate(today);
+    setSelectedDrilldownDate(today);
     setTimeframe(next);
   }, []);
 
@@ -119,6 +138,7 @@ function RasedPageContent() {
     setSelectedDate(nextDate);
     // Keep the secondary drilldown inside the new window.
     setSelectedDrilldownDate(nextDate);
+    setTimeframe(timeframeForDateRange(range));
   }, []);
 
   const handleSelect = useCallback((cd: string | null) => {
@@ -192,7 +212,7 @@ function RasedPageContent() {
 
   return (
     <div className={`rased-shell rased-redesign-v02 rased-shell-${shellTheme} rased-density-${uiDensity}`}>
-      <RasedHeader />
+      <RasedHeader onBackToMap={selectedPort ? handleBackToMap : undefined} />
       <NationwideKpiBar
         snapshots={snapshots}
         timeframe={timeframe}
@@ -240,7 +260,6 @@ function RasedPageContent() {
             onDrilldownDateChange={setSelectedDrilldownDate}
             rightColumnCollapsed={rightColumnCollapsed}
             onToggleRightColumn={() => setRightColumnCollapsed((v) => !v)}
-            onBackToMap={handleBackToMap}
           />
         )}
 

@@ -42,7 +42,7 @@ function buildDay(flow: FlowType): RasedChartSeries[] {
     rawHour: h,
   }));
   return [
-    { key: "actual", labelAr: "الحركة الحالية", color: CHART_PALETTE.actual, points },
+    { key: "actual", labelAr: "الحركة المتوقعة", color: CHART_PALETTE.actual, points },
   ];
 }
 

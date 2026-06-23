@@ -27,6 +27,8 @@ interface RasedMapProps {
   /** "focus" disables the background-click deselect so an embedded map can't
       tear down the dashboard that hosts it. Defaults to "full". */
   interactionMode?: "full" | "focus";
+  /** Optional selected-port zoom floor for embedded focus maps. */
+  focusZoom?: number;
 }
 
 type BasemapTheme = "dark" | "light";
@@ -379,7 +381,7 @@ function buildHoverHtml(
   `;
 }
 
-function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congestionFilter, resetToken, onThemeChange, themeOverride, interactionMode = "full" }: RasedMapProps) {
+function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congestionFilter, resetToken, onThemeChange, themeOverride, interactionMode = "full", focusZoom }: RasedMapProps) {
   const { lang } = useI18n();
   const wrapRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1330,8 +1332,10 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     // otherwise make the selected-port experience look like a tiny overview.
     const currentZoom = map.getZoom();
     const mapRect = containerRef.current?.getBoundingClientRect();
-    const minZoom = mapRect ? selectedPortMinZoomForSize(mapRect.width, mapRect.height) : 6.05;
-    const maxZoom = mapRect ? selectedPortMaxZoomForSize(mapRect.width, mapRect.height) : 7;
+    const baseMinZoom = mapRect ? selectedPortMinZoomForSize(mapRect.width, mapRect.height) : 6.05;
+    const baseMaxZoom = mapRect ? selectedPortMaxZoomForSize(mapRect.width, mapRect.height) : 7;
+    const minZoom = interactionMode === "focus" ? Math.max(baseMinZoom, focusZoom ?? 7.25) : baseMinZoom;
+    const maxZoom = interactionMode === "focus" ? Math.max(baseMaxZoom, minZoom + 0.25) : baseMaxZoom;
     const targetZoom = Math.min(Math.max(currentZoom, minZoom), maxZoom);
     const selectedLatLng: [number, number] = [p.latitude, p.longitude];
     map.flyTo(selectedLatLng, targetZoom, {
@@ -1353,7 +1357,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
         selectedFocusTimerRef.current = null;
       }
     };
-  }, [selectedPortCd, ports, detachHeatLayer, keepLatLngVisible, scheduleInvalidate]);
+  }, [selectedPortCd, ports, detachHeatLayer, keepLatLngVisible, scheduleInvalidate, interactionMode, focusZoom]);
 
   const reset = useCallback(() => {
     const map = mapRef.current;
@@ -1393,28 +1397,30 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     <div ref={wrapRef} className={`rased-map-wrap rased-theme-${theme}`}>
       <div ref={containerRef} className="rased-map" />
       <div ref={hoverTooltipRef} className="rased-cursor-tooltip" aria-hidden="true" />
-      <div className="rased-map-controls">
-        {themeOverride == null && (
-        <button type="button" className="rased-map-btn" onClick={toggleTheme} title={lang === "ar" ? "تبديل السمة" : "Toggle theme"}>
-          {theme === "dark" ? (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-            </svg>
-          ) : (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
+      {interactionMode !== "focus" && (
+        <div className="rased-map-controls">
+          {themeOverride == null && (
+            <button type="button" className="rased-map-btn" onClick={toggleTheme} title={lang === "ar" ? "تبديل السمة" : "Toggle theme"}>
+              {theme === "dark" ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
           )}
-        </button>
-        )}
-        <button type="button" className="rased-map-btn" onClick={reset} title={lang === "ar" ? "إعادة العرض" : "Reset view"}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
-        </button>
-      </div>
-      <MapClockWidget lang={lang === "ar" ? "ar" : "en"} />
+          <button type="button" className="rased-map-btn" onClick={reset} title={lang === "ar" ? "إعادة العرض" : "Reset view"}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </button>
+        </div>
+      )}
+      {interactionMode !== "focus" && <MapClockWidget lang={lang === "ar" ? "ar" : "en"} />}
 
       {/* Zoom controls: bottom-left in RTL (Arabic), bottom-right in LTR.
           Sits above the bottom strip so it never overlaps content. */}

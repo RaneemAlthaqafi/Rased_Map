@@ -10,16 +10,29 @@ import type {
   Timeframe,
 } from "../types";
 import { usePortForecast } from "../hooks/usePortForecast";
-import { trafficGroupFromSegment, trafficGroupLabel, type TrafficGroup } from "../lib/trafficFilters";
+import {
+  directionKindForGroup,
+  flowKindForGroup,
+  trafficGroupFromSegment,
+  trafficGroupLabel,
+  type TrafficGroup,
+} from "../lib/trafficFilters";
 import { PortNameWithFlag } from "../lib/portFlags";
-import { formatNum } from "../lib/format";
+import { congestionText, formatNum } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceTable } from "./QmoResourceTable";
 import { UpcomingPeakAlerts } from "./UpcomingPeakAlerts";
 import { InfluencingEventsPanel } from "./InfluencingEventsPanel";
 import { RasedMap } from "./RasedMap";
-import { fetchQmoResourceBoard, type QmoResourceBoardResponse } from "@/lib/api/rased-api";
+import {
+  fetchQmoResourceBoard,
+  fetchQmoResourceTable,
+  type QmoResourceBoardResponse,
+  type QmoResourceShiftCell,
+  type QmoResourceTableResponse,
+  type QmoResourceTableRow,
+} from "@/lib/api/rased-api";
 
 interface Props {
   port: PortSeed;
@@ -40,7 +53,6 @@ interface Props {
   onDrilldownDateChange: (date: string) => void;
   rightColumnCollapsed: boolean;
   onToggleRightColumn: () => void;
-  onBackToMap: () => void;
 }
 
 function dayDateLabel(date: string, lang: "ar" | "en"): string {
@@ -51,44 +63,107 @@ function dayDateLabel(date: string, lang: "ar" | "en"): string {
 }
 
 /* ── Compact QMO readiness strip (left column header) ─────────────────────── */
-function StatBar({ label, current, needed, lang }: {
-  label: string; current?: number | null; needed?: number | null; lang: "ar" | "en";
-}) {
-  const cur = typeof current === "number" ? current : null;
-  const need = typeof needed === "number" ? needed : null;
-  const pct = cur != null && need != null && need > 0 ? Math.min(100, Math.round((cur / need) * 100)) : null;
-  const short = pct != null && pct < 100;
-  return (
-    <div className="rased-gmo-stat">
-      <div className="rased-gmo-stat-top">
-        <span className="rased-gmo-stat-lbl">{label}</span>
-        <span className="rased-gmo-stat-val">
-          {cur != null ? formatNum(cur, lang) : "—"}
-          {need != null ? <span className="rased-gmo-stat-need"> / {formatNum(need, lang)}</span> : null}
-        </span>
-      </div>
-      <div className="rased-gmo-stat-track">
-        <span className={`rased-gmo-stat-fill ${short ? "is-short" : "is-ok"}`} style={{ width: `${pct ?? 0}%` }} />
-      </div>
-    </div>
-  );
+const RESOURCE_SEGMENTS = [
+  { key: "passports", labelAr: "جوازات", labelEn: "Passports", color: "#22d3c5" },
+  { key: "vehicles", labelAr: "مركبات", labelEn: "Vehicles", color: "#2db7ff" },
+  { key: "inspection", labelAr: "تفتيش", labelEn: "Inspection", color: "#f6c945" },
+  { key: "cargo", labelAr: "شحن", labelEn: "Cargo", color: "#8b5cf6" },
+] as const;
+
+type ResourceSegmentKey = (typeof RESOURCE_SEGMENTS)[number]["key"];
+type ResourceShiftStack = {
+  shiftId: string;
+  shiftName: string;
+  shiftNameEn: string;
+  timeRange: string;
+  values: Record<ResourceSegmentKey, number>;
+};
+
+function emptyResourceValues(): Record<ResourceSegmentKey, number> {
+  return { passports: 0, vehicles: 0, inspection: 0, cargo: 0 };
 }
 
-function ResourceReadinessStrip({ portCd, date, lang }: { portCd: number; date: string; lang: "ar" | "en" }) {
+function tableLaneKind(row: QmoResourceTableRow): "passenger" | "cargo" | null {
+  const key = `${row.laneType ?? ""} ${row.procedure} ${row.procedureAr}`.toLowerCase();
+  if (key.includes("cargo") || key.includes("truck") || key.includes("freight") || key.includes("شحن")) return "cargo";
+  if (key.includes("passenger") || key.includes("car") || key.includes("ركاب") || key.includes("جواز")) return "passenger";
+  return null;
+}
+
+function tableDirectionKind(row: QmoResourceTableRow): "arrival" | "departure" | null {
+  const key = `${row.direction} ${row.directionAr}`.toLowerCase();
+  if (key.includes("depart") || key.includes("out") || key.includes("export") || key.includes("مغادرة") || key.includes("تصدير")) return "departure";
+  if (key.includes("arrival") || key.includes("in") || key.includes("import") || key.includes("قدوم") || key.includes("استيراد")) return "arrival";
+  return null;
+}
+
+function resourceBucket(row: QmoResourceTableRow): ResourceSegmentKey {
+  const key = `${row.procedure} ${row.procedureAr} ${row.laneType ?? ""}`.toLowerCase();
+  if (key.includes("passport") || key.includes("جواز")) return "passports";
+  if (key.includes("registration") || key.includes("vehicle") || key.includes("مركب")) return "vehicles";
+  if (key.includes("inspection") || key.includes("x-ray") || key.includes("xray") || key.includes("تفتيش") || key.includes("أشعة")) return "inspection";
+  return "cargo";
+}
+
+function cellResourceValue(cell: QmoResourceShiftCell, bucket: ResourceSegmentKey): number {
+  const employees = cell.recommendedEmployees ?? cell.currentEmployees ?? 0;
+  const lanes = cell.recommendedLanes ?? cell.currentLanes ?? 0;
+  const primary = bucket === "vehicles" || bucket === "cargo" ? lanes : employees;
+  return Math.max(0, Math.round(primary || employees || lanes || 0));
+}
+
+function buildResourceStacks(table: QmoResourceTableResponse | null, activeGroup: TrafficGroup): ResourceShiftStack[] {
+  if (!table?.hasQmoData) return [];
+  const flow = flowKindForGroup(activeGroup);
+  const direction = directionKindForGroup(activeGroup);
+  const byShift = new Map<string, ResourceShiftStack>();
+
+  table.rows.forEach((row) => {
+    const laneKind = tableLaneKind(row);
+    if (laneKind && laneKind !== flow) return;
+    const rowDirection = tableDirectionKind(row);
+    if (rowDirection && rowDirection !== direction) return;
+    const bucket = resourceBucket(row);
+
+    row.shifts.forEach((cell) => {
+      const value = cellResourceValue(cell, bucket);
+      if (!value) return;
+      const current = byShift.get(cell.shiftId) ?? {
+        shiftId: cell.shiftId,
+        shiftName: cell.shiftName,
+        shiftNameEn: cell.shiftNameEn,
+        timeRange: cell.timeRange,
+        values: emptyResourceValues(),
+      };
+      current.values[bucket] += value;
+      byShift.set(cell.shiftId, current);
+    });
+  });
+
+  return Array.from(byShift.values()).sort((a, b) => Number(a.shiftId) - Number(b.shiftId));
+}
+
+function ResourceReadinessStrip({ portCd, date, lang, activeGroup }: { portCd: number; date: string; lang: "ar" | "en"; activeGroup: TrafficGroup }) {
   const isAr = lang === "ar";
   const [board, setBoard] = useState<QmoResourceBoardResponse | null>(null);
+  const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
 
   useEffect(() => {
     let cancelled = false;
     setState("loading");
     setBoard(null);
+    setTable(null);
     if (!Number.isFinite(portCd)) { setState("missing"); return; }
-    fetchQmoResourceBoard({ port_cd: portCd, date })
-      .then((b) => {
+    Promise.all([
+      fetchQmoResourceBoard({ port_cd: portCd, date }),
+      fetchQmoResourceTable({ port_cd: portCd, date }),
+    ])
+      .then(([b, t]) => {
         if (cancelled) return;
         setBoard(b);
-        setState(b.hasQmoData ? "ready" : "missing");
+        setTable(t);
+        setState(b.hasQmoData || t.hasQmoData ? "ready" : "missing");
       })
       .catch(() => { if (!cancelled) setState("missing"); });
     return () => { cancelled = true; };
@@ -105,37 +180,72 @@ function ResourceReadinessStrip({ portCd, date, lang }: { portCd: number; date: 
     );
   }
 
-  const util = typeof board.utilizationPct === "number" ? Math.max(0, Math.min(100, Math.round(board.utilizationPct))) : null;
   const wait = typeof board.waitP90Min === "number" ? Math.round(board.waitP90Min) : null;
+  const peakHour = typeof board.peakHour === "number" ? `${String(board.peakHour).padStart(2, "0")}:00` : null;
+  const shifts = buildResourceStacks(table, activeGroup);
+  const totals = shifts.map((shift) =>
+    RESOURCE_SEGMENTS.reduce((sum, seg) => sum + Math.max(0, Math.round(shift.values[seg.key] ?? 0)), 0),
+  );
+  const maxTotal = Math.max(1, ...totals);
 
   return (
     <div className="rased-gmo-strip">
-      {util != null ? (
-        <div className="rased-gmo-util">
-          <div className="rased-gmo-util-top">
-            <span>{isAr ? "نسبة استخدام المسارات" : "Lane utilization"}</span>
-            <strong>{util}%</strong>
-          </div>
-          <div className="rased-gmo-util-track">
-            <span
-              className={`rased-gmo-util-fill ${util >= 90 ? "is-high" : util >= 70 ? "is-mid" : "is-low"}`}
-              style={{ width: `${util}%` }}
-            />
-          </div>
+      <div className="rased-gmo-chart-head">
+        <div>
+          <strong>{isAr ? "توزيع الموارد حسب النوبة" : "Resource distribution by shift"}</strong>
+          <span>{isAr ? "الأرقام المقترحة لهذا المنفذ" : "Recommended staffing for this port"}</span>
         </div>
-      ) : null}
-
-      <div className="rased-gmo-stats">
-        <StatBar label={isAr ? "المسارات" : "Lanes"} current={board.currentLanes} needed={board.neededLanes} lang={lang} />
-        <StatBar label={isAr ? "الموظفون" : "Staff"} current={board.currentEmployees} needed={board.neededEmployees} lang={lang} />
+        <div className="rased-gmo-chart-chips">
+          {peakHour ? <span>{isAr ? "الذروة" : "Peak"} <b>{peakHour}</b></span> : null}
+          {wait != null ? <span>{isAr ? "انتظار" : "Wait"} <b>{isAr ? `${wait} د` : `${wait}m`}</b></span> : null}
+        </div>
       </div>
 
-      {wait != null ? (
-        <div className="rased-gmo-wait">
-          <span>{isAr ? "زمن الانتظار المتوقّع" : "Est. wait"}</span>
-          <strong>{isAr ? `${wait} دقيقة` : `${wait} min`}</strong>
+      {shifts.length > 0 ? (
+        <>
+          <div className="rased-gmo-legend">
+            {RESOURCE_SEGMENTS.map((seg) => (
+              <span key={seg.key}>
+                <i style={{ background: seg.color }} />
+                {isAr ? seg.labelAr : seg.labelEn}
+              </span>
+            ))}
+          </div>
+          <div className="rased-gmo-stack-chart">
+            {shifts.map((shift, index) => {
+              const total = totals[index] ?? 0;
+              const heightPct = Math.max(28, Math.round((total / maxTotal) * 100));
+              return (
+                <div key={shift.shiftId || index} className="rased-gmo-stack-column">
+                  <strong className="rased-gmo-stack-total">{formatNum(total, lang)}</strong>
+                  <div className="rased-gmo-stack-bar" style={{ height: `${heightPct}%` }}>
+                    {RESOURCE_SEGMENTS.map((seg) => {
+                      const value = Math.max(0, Math.round(shift.values[seg.key] ?? 0));
+                      if (!value) return null;
+                      const segmentPct = Math.max(10, (value / Math.max(total, 1)) * 100);
+                      return (
+                        <span
+                          key={seg.key}
+                          className="rased-gmo-stack-seg"
+                          style={{ height: `${segmentPct}%`, background: seg.color }}
+                        >
+                          {value >= 4 ? formatNum(value, lang) : ""}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <span className="rased-gmo-stack-label">{isAr ? shift.shiftName : shift.shiftNameEn}</span>
+                  <small>{shift.timeRange}</small>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <div className="rased-gmo-strip is-missing">
+          {isAr ? "لا توجد نوبات موارد كافية للرسم" : "No shift resources available to chart"}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -157,7 +267,6 @@ export function RasedDashboard({
   onDrilldownDateChange,
   rightColumnCollapsed,
   onToggleRightColumn,
-  onBackToMap,
 }: Props) {
   void cargoDirection;
   const isAr = lang === "ar";
@@ -165,6 +274,7 @@ export function RasedDashboard({
   const portCdNum = parseInt(port.portCd, 10);
   const activeGroup = trafficGroupFromSegment(segment, passengerDirection) as TrafficGroup;
   const region = isAr ? port.regionHint : port.regionHintEn;
+  const selectedSnapshot = snapshots.find((snapshot) => snapshot.portCd === port.portCd) ?? null;
 
   const { mergedSeries, windowSeries, chartEventsByDate, forecastLoading, hasPredictions } =
     usePortForecast({ port, timeframe, dateRange });
@@ -190,19 +300,17 @@ export function RasedDashboard({
   const contextLabel = `${dayDateLabel(isDay ? selectedDate : selectedDrilldownDate, lang)} · ${trafficGroupLabel(activeGroup, lang)}`;
   const dayContextLabel = `${dayDateLabel(selectedDate, lang)} · ${trafficGroupLabel(activeGroup, lang)}`;
 
+  const collapseLabel = rightColumnCollapsed
+    ? (isAr ? "إظهار التنبيهات والأحداث" : "Show alerts and events")
+    : (isAr ? "إخفاء التنبيهات والأحداث" : "Hide alerts and events");
+
+  const qmoDate = isDay ? selectedDate : selectedDrilldownDate;
   const noData = !forecastLoading && !hasPredictions;
 
   return (
     <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"}`} dir={isAr ? "rtl" : "ltr"}>
-      {/* Top bar: back to map + port context + right-column collapse */}
+      {/* Port context bar */}
       <header className="rased-dash-topbar">
-        <button type="button" className="rased-dash-back" onClick={onBackToMap}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d={isAr ? "M5 12h14M13 6l6 6-6 6" : "M19 12H5M11 18l-6-6 6-6"} />
-          </svg>
-          <span>{isAr ? "العودة للخريطة" : "Back to map"}</span>
-        </button>
-
         <div className="rased-dash-port">
           <span className="rased-dash-port-eyebrow">
             {isAr ? `منفذ #${port.portCd}` : `Port #${port.portCd}`}
@@ -212,27 +320,6 @@ export function RasedDashboard({
             <PortNameWithFlag port={port} lang={lang} />
           </h2>
         </div>
-
-        <button
-          type="button"
-          className="rased-dash-collapse"
-          onClick={onToggleRightColumn}
-          title={
-            rightColumnCollapsed
-              ? (isAr ? "إظهار التنبيهات والأحداث" : "Show alerts & events")
-              : (isAr ? "إخفاء التنبيهات والأحداث" : "Hide alerts & events")
-          }
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M15 4v16" />
-          </svg>
-          <span>
-            {rightColumnCollapsed
-              ? (isAr ? "إظهار اللوحة الجانبية" : "Show side panel")
-              : (isAr ? "إخفاء اللوحة الجانبية" : "Hide side panel")}
-          </span>
-        </button>
       </header>
 
       {/* The grid itself is dir="ltr" so the columns stay PHYSICALLY fixed
@@ -246,11 +333,11 @@ export function RasedDashboard({
             <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
             <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
           </div>
-          <ResourceReadinessStrip portCd={portCdNum} date={selectedDate} lang={lang} />
+          <ResourceReadinessStrip portCd={portCdNum} date={qmoDate} lang={lang} activeGroup={activeGroup} />
           <div className="rased-dash-gmo-table">
             <QmoResourceTable
               portCd={portCdNum}
-              selectedDate={selectedDate}
+              selectedDate={qmoDate}
               activeGroup={activeGroup}
               lang={lang}
             />
@@ -305,7 +392,22 @@ export function RasedDashboard({
                     congestionFilter={congestionFilter}
                     themeOverride={shellTheme}
                     interactionMode="focus"
+                    focusZoom={7.45}
                   />
+                </div>
+                <div className="rased-dash-map-insights">
+                  <span>
+                    <b>{isAr ? "الازدحام" : "Congestion"}</b>
+                    {selectedSnapshot ? congestionText(selectedSnapshot.congestionLevel, lang) : "—"}
+                  </span>
+                  <span>
+                    <b>{isAr ? "المسافرون" : "Passengers"}</b>
+                    {selectedSnapshot ? formatNum(selectedSnapshot.todayActualPassengers ?? selectedSnapshot.passengers, lang) : "—"}
+                  </span>
+                  <span>
+                    <b>{isAr ? "الشحن" : "Cargo"}</b>
+                    {selectedSnapshot ? formatNum(selectedSnapshot.todayActualCargo ?? selectedSnapshot.trucks, lang) : "—"}
+                  </span>
                 </div>
               </>
             ) : (
@@ -353,6 +455,27 @@ export function RasedDashboard({
           </aside>
         )}
       </div>
+      <button
+        type="button"
+        className={`rased-dash-collapse-toggle ${rightColumnCollapsed ? "is-collapsed" : ""}`}
+        onClick={onToggleRightColumn}
+        aria-label={collapseLabel}
+        title={collapseLabel}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          {rightColumnCollapsed ? (
+            <>
+              <path d="M16 6l-6 6 6 6" />
+              <path d="M21 6l-6 6 6 6" />
+            </>
+          ) : (
+            <>
+              <path d="M8 6l6 6-6 6" />
+              <path d="M3 6l6 6-6 6" />
+            </>
+          )}
+        </svg>
+      </button>
     </div>
   );
 }

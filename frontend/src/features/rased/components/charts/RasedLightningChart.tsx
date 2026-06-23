@@ -462,7 +462,7 @@ function buildHover(visibleSeries: RasedChartSeries[], x: number): Hover | null 
   for (const s of sorted) {
     const point = s.points.find((p) => p.x === x);
     if (!point || point.value == null) continue;
-    if (!labelAr) labelAr = point.labelAr;
+    if (!labelAr) labelAr = point.hoverLabelAr ?? point.labelAr;
     rows.push({ key: s.key, labelAr: s.labelAr, color: s.color, value: point.value, unitAr: point.unitAr });
   }
   if (!rows.length) return null;

@@ -18,6 +18,8 @@ export interface RasedChartPoint {
   x: number;
   /** Arabic label for this X position (weekday, hour, week-range…). */
   labelAr: string;
+  /** Optional richer label for hover, e.g. date + weekday. */
+  hoverLabelAr?: string;
   value: number | null;
   /** Arabic unit for the tooltip, e.g. "مسافر" / "شاحنة". */
   unitAr: string;
@@ -120,7 +122,7 @@ export const EN = {
   departure: "Departure",
   import: "Import",
   export: "Export",
-  currentMovement: "Current movement",
+  expectedMovement: "Expected movement",
   hoverHint: "Hover over the curve to inspect values",
   noData: "Not enough data to draw the chart",
   fallbackNote: "Simplified view — interactive chart could not load",
@@ -149,7 +151,7 @@ const EN_BY_AR = new Map<string, string>([
   [AR.departure, EN.departure],
   [AR.import, EN.import],
   [AR.export, EN.export],
-  ["الحركة الحالية", EN.currentMovement],
+  ["الحركة المتوقعة", EN.expectedMovement],
   [AR.hoverHint, EN.hoverHint],
   [AR.noData, EN.noData],
   [AR.fallbackNote, EN.fallbackNote],

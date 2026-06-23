@@ -105,19 +105,24 @@ function MergedChart({
 
   const labelFor = (s: ForecastSeriesPoint): string =>
     period === "month" ? dayMonthLabel(s.date, lang) : weekdayLabel(s.date, lang);
+  const hoverLabelFor = (s: ForecastSeriesPoint): string =>
+    lang === "ar"
+      ? `${dayMonthLabel(s.date, lang)} · ${weekdayLabel(s.date, lang)}`
+      : `${dayMonthLabel(s.date, lang)} · ${weekdayLabel(s.date, lang)}`;
 
   const { chartSeries, hasPrevYear, eventMarkers } = useMemo(() => {
     const actual = series.map((s, i) => {
       const v = pickActual(s);
-      return { x: i, labelAr: labelFor(s), value: v != null ? Math.round(v) : null, unitAr: unit, rawDate: s.date };
+      return { x: i, labelAr: labelFor(s), hoverLabelAr: hoverLabelFor(s), value: v != null ? Math.round(v) : null, unitAr: unit, rawDate: s.date };
     });
     const expected = series.map((s, i) => {
       const v = pickPredicted(s);
-      return { x: i, labelAr: labelFor(s), value: v > 0 ? Math.round(v) : null, unitAr: unit, rawDate: s.date };
+      return { x: i, labelAr: labelFor(s), hoverLabelAr: hoverLabelFor(s), value: v > 0 ? Math.round(v) : null, unitAr: unit, rawDate: s.date };
     });
     const lastYear = series.map((s, i) => ({
       x: i,
       labelAr: labelFor(s),
+      hoverLabelAr: hoverLabelFor(s),
       value: s.prevYearActual != null && s.prevYearActual > 0 ? Math.round(s.prevYearActual) : null,
       unitAr: unit,
       rawDate: s.date,

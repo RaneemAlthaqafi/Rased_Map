@@ -219,6 +219,18 @@ function formatNumber(value: number | null | undefined, lang: Lang): string {
   }).format(value);
 }
 
+function todayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function currentShiftFilterForDate(date: string): ShiftFilter {
+  if (date !== todayKey()) return "all";
+  const hour = new Date().getHours();
+  if (hour >= 6 && hour < 14) return "1";
+  if (hour >= 14 && hour < 22) return "2";
+  return "3";
+}
+
 function resourceGap(
   current: number | null | undefined,
   needed: number | null | undefined,
@@ -300,7 +312,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, lan
 
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>("all");
   const [procedureFilter, setProcedureFilter] = useState<string>("all");
-  const [shiftFilter, setShiftFilter] = useState<ShiftFilter>("all");
+  const [shiftFilter, setShiftFilter] = useState<ShiftFilter>(() => currentShiftFilterForDate(selectedDate));
   const [laneTypeFilter, setLaneTypeFilter] = useState<string>("");
   const lockedDirectionFilter = activeGroup ? directionKindForGroup(activeGroup) : null;
   const lockedLaneKind = activeGroup ? flowKindForGroup(activeGroup) : null;
@@ -373,6 +385,10 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, lan
     }
   }, [directionFilter, lockedDirectionFilter]);
 
+  useEffect(() => {
+    setShiftFilter(currentShiftFilterForDate(selectedDate));
+  }, [selectedDate, activeGroup]);
+
   const effectiveDirectionFilter = lockedDirectionFilter ?? directionFilter;
   const effectiveLaneTypeFilter = lockedLaneTypeValue || laneTypeFilter;
   const selectedLaneKind = lockedLaneKind ?? laneTypeKind(effectiveLaneTypeFilter);
@@ -409,7 +425,7 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, lan
 
   function resetFilters() {
     if (!lockedDirectionFilter) setDirectionFilter("all");
-    setShiftFilter("all");
+    setShiftFilter(currentShiftFilterForDate(selectedDate));
     setProcedureFilter("all");
   }
 
