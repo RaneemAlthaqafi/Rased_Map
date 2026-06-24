@@ -126,7 +126,7 @@ function toRasedIdentifier(value: string) {
 export default function LoginPage() {
   const router = useRouter();
   const { lang, setLang } = useI18n();
-  const [initialIdentifier] = useState(() => getLastRasedLoginIdentifier() || "admin");
+  const [initialIdentifier] = useState(() => getLastRasedLoginIdentifier());
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -61,13 +61,22 @@ export function saveRasedAuthUser(user: RasedAuthUser): void {
 
 export function getLastRasedLoginIdentifier(): string {
   if (!hasStorage()) return "";
-  return window.localStorage.getItem(LAST_IDENTIFIER_KEY) ?? "";
+  const saved = window.localStorage.getItem(LAST_IDENTIFIER_KEY)?.trim() ?? "";
+  return isRememberableEmail(saved) ? saved : "";
 }
 
 export function saveLastRasedLoginIdentifier(identifier: string): void {
   if (!hasStorage()) return;
   const cleaned = identifier.trim();
-  if (cleaned) window.localStorage.setItem(LAST_IDENTIFIER_KEY, cleaned);
+  if (isRememberableEmail(cleaned)) {
+    window.localStorage.setItem(LAST_IDENTIFIER_KEY, cleaned);
+  } else {
+    window.localStorage.removeItem(LAST_IDENTIFIER_KEY);
+  }
+}
+
+function isRememberableEmail(identifier: string): boolean {
+  return /@zatca\.gov\.sa$/i.test(identifier.trim());
 }
 
 export function clearRasedAuth(): void {
