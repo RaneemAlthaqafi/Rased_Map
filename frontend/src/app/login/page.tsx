@@ -24,8 +24,8 @@ const copy = {
     title: "حياك الله في منصَّة راصد",
     brand: "منصة راصد لهيئة الزكاة والضريبة والجمارك",
     brandAlt: "شعار هيئة الزكاة والضريبة والجمارك",
-    email: "اسم المستخدم أو البريد",
-    emailPlaceholder: "AlRuqai أو sualkhalifa",
+    email: "البريد الإلكتروني",
+    emailPlaceholder: "name@zatca.gov.sa",
     password: "رمز الدخول",
     passwordPlaceholder: "••••••••••",
     cta: "تسجيل",
@@ -41,8 +41,8 @@ const copy = {
     title: "Welcome to Rased Platform",
     brand: "Rased Platform for Zakat, Tax and Customs Authority",
     brandAlt: "Zakat, Tax and Customs Authority logo",
-    email: "Username or work email",
-    emailPlaceholder: "AlRuqai or sualkhalifa",
+    email: "Work email",
+    emailPlaceholder: "name@zatca.gov.sa",
     password: "Access code",
     passwordPlaceholder: "••••••••••",
     cta: "Sign in",
@@ -241,7 +241,7 @@ export default function LoginPage() {
                       type="text"
                       name="email"
                       inputMode="email"
-                      autoComplete="username"
+                      autoComplete="email"
                       required
                       placeholder={t.emailPlaceholder}
                       defaultValue={initialIdentifier}
@@ -252,7 +252,7 @@ export default function LoginPage() {
 
                 <label>
                   <span>{t.password}</span>
-                  <div className="rased-login__fieldShell">
+                  <div className="rased-login__fieldShell rased-login__passwordShell">
                     <span className="rased-login__fieldIcon" aria-hidden="true">
                       <LockIcon />
                     </span>
@@ -262,7 +262,7 @@ export default function LoginPage() {
                       autoComplete="current-password"
                       required
                       placeholder={t.passwordPlaceholder}
-                      dir={lang === "ar" ? "rtl" : "ltr"}
+                      dir="ltr"
                     />
                     <button
                       type="button"

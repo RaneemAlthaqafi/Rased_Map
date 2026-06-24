@@ -530,6 +530,10 @@
   direction: ltr;
 }
 
+.rased-login__passwordShell {
+  direction: ltr;
+}
+
 .rased-login__fields input {
   width: 100%;
   min-width: 0;
@@ -570,6 +574,10 @@
 }
 
 .rased-login--ar .rased-login__emailShell input {
+  padding: 0 16px 0 4px;
+}
+
+.rased-login--ar .rased-login__passwordShell input {
   padding: 0 16px 0 4px;
 }
 

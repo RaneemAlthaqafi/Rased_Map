@@ -99,7 +99,7 @@ export async function loginToRased(identifier: string, password: string): Promis
   }
   const auth = (await res.json()) as RasedLoginResponse;
   saveRasedAuth(auth);
-  saveLastRasedLoginIdentifier(auth.user.username || loginIdentifier);
+  saveLastRasedLoginIdentifier(loginIdentifier.includes("@") ? loginIdentifier : auth.user.email || loginIdentifier);
   return auth;
 }
 
