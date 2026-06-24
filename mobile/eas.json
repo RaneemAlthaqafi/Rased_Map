@@ -1,0 +1,34 @@
+{
+  "cli": {
+    "version": ">= 12.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "ios": { "simulator": true }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "channel": "preview",
+      "env": {
+        "EXPO_PUBLIC_RASED_API_BASE_URL": "http://10.200.111.15:18080/staging",
+        "EXPO_PUBLIC_RASED_ENV": "staging"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "channel": "production",
+      "env": {
+        "EXPO_PUBLIC_RASED_API_BASE_URL": "http://10.200.111.15:8080",
+        "EXPO_PUBLIC_RASED_ENV": "production"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

@@ -1,0 +1,104 @@
+<mxfile host="app.diagrams.net" version="24.0.0">
+  <diagram id="mueen-flow" name="مُعين - تدفق الموارد">
+    <mxGraphModel dx="1426" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="1654" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- TITLE -->
+        <mxCell id="title" value="مُعين — مساعد راصد لتوزيع موارد QMO&#10;كيف يشتغل الشاتبوت (tool-first، بدون LLM)" style="text;html=1;align=center;verticalAlign=middle;fontSize=20;fontStyle=1;fontColor=#1A2B4A;" vertex="1" parent="1">
+          <mxGeometry x="280" y="20" width="610" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- ============ BAND 1: FRONTEND ============ -->
+        <mxCell id="band1" value="١) الواجهة (Frontend)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;verticalAlign=top;fontStyle=1;fontSize=14;fontColor=#174EA6;align=right;spacingRight=12;dashed=0;" vertex="1" parent="1">
+          <mxGeometry x="60" y="100" width="1050" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="f1" value="المشغّل يختار منفذ&#10;من الخريطة أو الجدول&#10;(page.tsx)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="100" y="150" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="f2" value="زر مُعين يتفعّل&#10;(QmoAssistantLauncher)&#10;المنفذ غير محدد → الزر معطّل" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="430" y="150" width="240" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="f3" value="لوحة المحادثة&#10;المشغّل يكتب سؤال&#10;(QmoAssistantPanel)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="780" y="150" width="240" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ef12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#4285F4;strokeWidth=2;" edge="1" parent="1" source="f1" target="f2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="ef23" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#4285F4;strokeWidth=2;" edge="1" parent="1" source="f2" target="f3"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- ============ BAND 2: API CALL ============ -->
+        <mxCell id="api1" value="askQmoAssistant()  →  POST /api/qmo/assistant&#10;{ selected_port_code, date, message, language }&#10;(rased-api.ts)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontSize=13;fontStyle=1;fontColor=#7A5C00;" vertex="1" parent="1">
+          <mxGeometry x="380" y="310" width="410" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="ef3api" value="إرسال" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#5F6368;strokeWidth=2;fontSize=12;" edge="1" parent="1" source="f3" target="api1"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- ============ BAND 3: BACKEND ROUTER ============ -->
+        <mxCell id="router" value="router.py&#10;@router.post(&quot;/qmo/assistant&quot;)  →  answer_question(...)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;fontSize=13;fontStyle=1;fontColor=#0D652D;" vertex="1" parent="1">
+          <mxGeometry x="380" y="430" width="410" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="eapirouter" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#5F6368;strokeWidth=2;" edge="1" parent="1" source="api1" target="router"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- ============ BAND 4: MUEEN BRAIN ============ -->
+        <mxCell id="brain" value="عقل مُعين — qmo_assistant.answer_question()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E8FD;strokeColor=#A142F4;verticalAlign=top;fontStyle=1;fontSize=14;fontColor=#681DA8;align=center;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="60" y="530" width="730" height="610" as="geometry" />
+        </mxCell>
+        <mxCell id="b1" value="١. كشف اللغة (عربي / إنجليزي)&#10;_detect_language" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A142F4;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="100" y="575" width="300" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="b2" value="٢. بوابات الأمان (Guardrails)&#10;• ذكر منفذ آخر؟  • كل المنافذ؟&#10;• خارج النطاق (طقس/توقع/أوامر تعديل)؟&#10;• هل المنفذ موجود في QMO؟" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A142F4;fontSize=13;align=right;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="100" y="655" width="300" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="refuse" value="رفض مهذّب&#10;refused / unavailable&#10;(لا توجد أرقام)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;fontSize=13;fontColor=#B31412;" vertex="1" parent="1">
+          <mxGeometry x="470" y="655" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="b3" value="٣. جلب البيانات من QMO&#10;get_resource_table()  +  get_resource_board()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A142F4;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="100" y="780" width="650" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="b4" value="٤. تجهيز الأدلة — _flatten_evidence&#10;لكل صف/مناوبة: حساب الفجوة (مقترح − حالي) وتصنيف الحالة&#10;مستقر / متابعة / حرج" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A142F4;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="100" y="860" width="650" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="b5" value="٥. تصنيف نية السؤال — _classify_intent&#10;تحية · تعريفات · أولوية · أكبر مشكلة · فجوة مسارات/موظفين&#10;استقرار مناوبة · سبب الحالة الحرجة · مقارنة الشفتات ..." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A142F4;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="100" y="960" width="650" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="b6" value="٦. توليد الإجابة حسب النية — _answer_by_intent&#10;نص مختصر + جدول أدلة + توصية تشغيلية (كلها من أرقام QMO)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A142F4;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="100" y="1060" width="650" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="eb12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#A142F4;strokeWidth=2;" edge="1" parent="1" source="b1" target="b2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="eb2refuse" value="فشل البوابة" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#EA4335;strokeWidth=2;fontSize=12;fontColor=#B31412;" edge="1" parent="1" source="b2" target="refuse"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="eb23" value="نجاح" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#A142F4;strokeWidth=2;fontSize=12;" edge="1" parent="1" source="b2" target="b3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="eb34" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#A142F4;strokeWidth=2;" edge="1" parent="1" source="b3" target="b4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="eb45" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#A142F4;strokeWidth=2;" edge="1" parent="1" source="b4" target="b5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="eb56" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#A142F4;strokeWidth=2;" edge="1" parent="1" source="b5" target="b6"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- ============ DATA SOURCE ============ -->
+        <mxCell id="store" value="qmo_store.py&#10;قراءة آمنة (read-only)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;fontSize=13;fontStyle=1;fontColor=#0D652D;" vertex="1" parent="1">
+          <mxGeometry x="850" y="780" width="240" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="csv" value="ملفات CSV المُصدّرة&#10;out_lanes.csv&#10;out_shift_summary.csv" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontSize=13;fontColor=#7A5C00;" vertex="1" parent="1">
+          <mxGeometry x="890" y="880" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="eb3store" value="استعلام مقيّد بالمنفذ والتاريخ" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;startArrow=block;strokeColor=#34A853;strokeWidth=2;fontSize=11;" edge="1" parent="1" source="b3" target="store"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="estorecsv" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;startArrow=block;strokeColor=#F9AB00;strokeWidth=2;" edge="1" parent="1" source="store" target="csv"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- ============ AUDIT ============ -->
+        <mxCell id="audit" value="٧. سجل مراجعة — _audit&#10;بدون نص المستخدم أو بيانات شخصية&#10;(المنفذ · التاريخ · النية · عدد الأدلة)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;fontSize=12;fontColor=#3C4043;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="850" y="1055" width="240" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="eb6audit" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#5F6368;strokeWidth=1;dashed=1;" edge="1" parent="1" source="b6" target="audit"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- ============ RESPONSE BACK ============ -->
+        <mxCell id="resp" value="الرد JSON  →  يُعرض في لوحة مُعين&#10;answer · evidence (جدول) · recommendation · usedNumbers" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;fontSize=13;fontStyle=1;fontColor=#174EA6;" vertex="1" parent="1">
+          <mxGeometry x="180" y="1180" width="500" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="eb6resp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#4285F4;strokeWidth=2;" edge="1" parent="1" source="b6" target="resp"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="erefuseresp" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=#EA4335;strokeWidth=1;dashed=1;" edge="1" parent="1" source="refuse" target="resp"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- ============ NOTE: TOOL-FIRST ============ -->
+        <mxCell id="note" value="ملاحظة مهمة&#10;مُعين لا يستخدم LLM لتوليد الأرقام.&#10;كل رقم مشتق مباشرة من بيانات QMO نفسها&#10;التي تغذّي اللوحة — لذلك الإجابة قابلة للتدقيق.&#10;إعدادات الـ LLM موجودة فقط لتوسعة مستقبلية (صياغة/RAG)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF8E1;strokeColor=#F9AB00;fontSize=12;align=right;spacingRight=10;fontColor=#5F4500;" vertex="1" parent="1">
+          <mxGeometry x="850" y="575" width="240" height="160" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -104,6 +104,7 @@ _VERBOSE = os.getenv("RASED_VERBOSE", "1") == "1"
 
 _PUBLIC_API_PATHS = {
     "/api/health",
+    "/api/data-status",
     "/api/auth/login",
 }
 

@@ -1,0 +1,82 @@
+{
+  "app": { "name": "Rased", "tagline": "Land-port traffic intelligence" },
+  "common": {
+    "retry": "Retry",
+    "loading": "Loading…",
+    "noData": "No data available",
+    "search": "Search",
+    "close": "Close",
+    "all": "All",
+    "today": "Today",
+    "passengers": "Passengers",
+    "cargo": "Cargo",
+    "inbound": "Inbound",
+    "outbound": "Outbound",
+    "predicted": "Predicted",
+    "actual": "Actual",
+    "language": "Language"
+  },
+  "auth": {
+    "title": "Sign in to Rased",
+    "email": "Email",
+    "password": "Password",
+    "signIn": "Sign in",
+    "signingIn": "Signing in…",
+    "biometricUnlock": "Unlock with biometrics",
+    "invalidCredentials": "Invalid credentials",
+    "sessionExpired": "Session expired, please sign in again",
+    "signOut": "Sign out"
+  },
+  "freshness": {
+    "lastUpdated": "Last updated",
+    "live": "Up to date",
+    "stale": "Stale data",
+    "offline": "Offline",
+    "checking": "Checking…",
+    "neverLoaded": "No data loaded yet"
+  },
+  "overview": {
+    "title": "National Overview",
+    "ports": "Ports",
+    "searchPorts": "Search ports",
+    "congestionFilter": "Congestion filter",
+    "kpiTotalToday": "Total today",
+    "kpiBusiest": "Busiest",
+    "kpiPorts": "Ports",
+    "kpiAvgUtilization": "Avg utilization"
+  },
+  "congestion": {
+    "low": "Smooth",
+    "moderate": "Moderate",
+    "high": "High",
+    "severe": "Severe"
+  },
+  "port": {
+    "forecast": "Forecast",
+    "recentDays": "Recent days",
+    "events": "Explaining events",
+    "capacityUtilization": "Capacity utilization",
+    "avgDaily": "Avg daily",
+    "viewDay": "Day details",
+    "noActualYet": "No actual reading yet",
+    "historyUnavailable": "No historical record for this date",
+    "simulatedNotice": "Estimated values — not real data"
+  },
+  "day": {
+    "title": "Day details",
+    "hourly": "Hourly profile",
+    "peakHours": "Peak hours",
+    "group": "Group",
+    "predictionOnly": "Prediction (not yet observed)"
+  },
+  "groups": {
+    "1": "Passengers in",
+    "2": "Passengers out",
+    "3": "Cargo in",
+    "4": "Cargo out"
+  },
+  "errors": {
+    "network": "Could not reach the server",
+    "generic": "An unexpected error occurred"
+  }
+}

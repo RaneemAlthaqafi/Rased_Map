@@ -3,9 +3,11 @@ Rased API router — all endpoints.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -128,6 +130,90 @@ def health():
         "qmo_lanes_ports": qmo_status["ports_found"],
         "qmo_lanes_date_range": qmo_status["date_range"],
         "qmo_lanes_source": qmo_status["storage_path"],
+    }
+
+
+def _resolve_channel_file(base_path: Path) -> Path | None:
+    """Return the on-disk file backing a data channel.
+
+    Uploads may land as either ``.xlsx`` or ``.csv`` (the loader keeps whichever
+    is newest — see app/main.py). We mirror that resolution so the freshness
+    timestamp matches the file actually loaded into memory.
+    """
+    candidates = [base_path, base_path.with_suffix(".csv")]
+    existing = [p for p in candidates if p.exists()]
+    if not existing:
+        return None
+    return max(existing, key=lambda p: p.stat().st_mtime)
+
+
+def _channel_status(base_path: Path, *, loaded: bool, rows: int) -> dict:
+    """Per-channel freshness descriptor for /api/data-status."""
+    path = _resolve_channel_file(base_path)
+    last_modified = None
+    if path is not None:
+        mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+        last_modified = mtime.isoformat(timespec="seconds")
+    return {
+        "loaded": loaded,
+        "rows": rows,
+        "last_modified": last_modified,
+        "source": path.name if path is not None else None,
+    }
+
+
+@router.get("/data-status")
+def data_status():
+    """Lightweight data-freshness signal for clients (mobile/web).
+
+    Unlike /api/health (boolean loaded flags + row counts), this exposes the
+    on-disk last-modified timestamp per channel plus a content-derived
+    ``data_version``. Clients show "last updated" and detect staleness by
+    comparing ``data_version`` between polls — no rebuild required to surface
+    new uploads. Public (no auth) like /api/health; contains no row-level data.
+    """
+    qmo_status = qmo_store.qmo_lanes_status()
+    predictions = _channel_status(
+        EXCEL_PATH, loaded=data_store.is_loaded(), rows=data_store.get_row_count()
+    )
+    actuals = _channel_status(
+        ACTUALS_PATH, loaded=data_store.has_actuals(), rows=data_store.get_actuals_row_count()
+    )
+    aligned = _channel_status(
+        ALIGNED_PATH, loaded=data_store.has_aligned(), rows=data_store.get_aligned_row_count()
+    )
+    events = _channel_status(
+        EVENTS_PATH, loaded=data_store.has_events(), rows=data_store.get_events_row_count()
+    )
+    pred_range = data_store.get_date_range()
+    channels = {
+        "predictions": {**predictions, "date_range": "–".join(pred_range) if pred_range else None},
+        "actuals": actuals,
+        "aligned": aligned,
+        "events": events,
+        "qmo_lanes": {
+            "loaded": qmo_status["loaded"],
+            "rows": qmo_status["rows"],
+            "last_modified": qmo_status.get("last_modified"),
+            "source": qmo_status["storage_path"],
+            "date_range": qmo_status["date_range"],
+        },
+    }
+
+    # Stable fingerprint of "what data is currently served": filename + mtime +
+    # row count per channel. Any upload changes at least one of these.
+    fingerprint = "|".join(
+        f"{name}:{c.get('source')}:{c.get('last_modified')}:{c.get('rows')}"
+        for name, c in sorted(channels.items())
+    )
+    data_version = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:16]
+
+    return {
+        "status": "ok",
+        "data_version": data_version,
+        "server_time": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+        "any_loaded": any(c["loaded"] for c in channels.values()),
+        "channels": channels,
     }
 
 
