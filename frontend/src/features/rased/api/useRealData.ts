@@ -18,6 +18,7 @@ import {
   type HeatmapPoint,
   type PortSummary,
 } from "@/lib/api/rased-api";
+import { getRasedAuthUser } from "@/lib/auth/rased-auth";
 import { PORT_SEEDS, type PortSeed } from "../data/ports";
 import { congestionLevelFromScore, congestionScoreFromCapacityUtilization, congestionScoreFromDemand } from "../lib/congestion";
 import { snapshotsAll, generateRecentDailyCards, generateForecast30d, generateSnapshot, generateResourceAllocation } from "../sim/simulator";
@@ -131,7 +132,15 @@ function apiDailyToForecast(d: DailyTraffic, avgVol: number): ForecastSeriesPoin
 
 // ── Exported hook ────────────────────────────────────────────────────────────
 
+function userAllowedPortSet(): Set<string> | null {
+  const user = getRasedAuthUser();
+  if (!user || user.role === "admin" || user.scope === "all") return null;
+  const allowed = user.allowed_port_cds ?? (user.port_cd != null ? [user.port_cd] : []);
+  return new Set(allowed.map((value) => String(value)));
+}
+
 export function useRealData() {
+  const [allowedPorts] = useState<Set<string> | null>(() => userAllowedPortSet());
   const [backendReady, setBackendReady] = useState(false);
   const [checking, setChecking] = useState(true);
   const [apiSnapshots, setApiSnapshots] = useState<PortTrafficSnapshot[] | null>(null);
@@ -185,12 +194,15 @@ export function useRealData() {
 
   // Snapshots: real or simulated.
   const snapshots = useMemo(() => {
-    if (apiSnapshots && apiSnapshots.length > 0) return apiSnapshots;
-    return snapshotsAll();
-  }, [apiSnapshots]);
+    const base = apiSnapshots && apiSnapshots.length > 0 ? apiSnapshots : snapshotsAll();
+    return allowedPorts ? base.filter((snapshot) => allowedPorts.has(snapshot.portCd)) : base;
+  }, [allowedPorts, apiSnapshots]);
 
   // Ports: always from seed (coordinates are authoritative there).
-  const ports = PORT_SEEDS;
+  const ports = useMemo(
+    () => (allowedPorts ? PORT_SEEDS.filter((port) => allowedPorts.has(port.portCd)) : PORT_SEEDS),
+    [allowedPorts],
+  );
 
   // Build operational state: real daily traffic if backend ready, else simulation.
   const buildState = useCallback(
@@ -201,6 +213,7 @@ export function useRealData() {
     ): Promise<PortOperationalState | null> => {
       const port = PORT_SEEDS.find((p) => p.portCd === portCd);
       if (!port) return null;
+      if (allowedPorts && !allowedPorts.has(portCd)) return null;
 
       if (backendReady) {
         try {
@@ -254,7 +267,7 @@ export function useRealData() {
       const { buildOperationalState } = await import("../sim/simulator");
       return buildOperationalState(portCd, timeframe, selectedDate);
     },
-    [backendReady, portSummaryMap, apiSnapshots]
+    [allowedPorts, backendReady, portSummaryMap, apiSnapshots]
   );
 
   return {

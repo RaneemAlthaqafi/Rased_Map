@@ -95,6 +95,8 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE_NAMESPACE }}/rased-backend:stagingv0.2
+            ${{ env.IMAGE_NAMESPACE }}/rased-backend:v02-${{ github.sha }}-staging
+            ${{ env.IMAGE_NAMESPACE }}/rased-backend:staging
           build-args: |
             GIT_SHA=${{ github.sha }}
             BUILD_DATE=${{ steps.meta.outputs.build_date }}

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { PORT_SEEDS } from "@/features/rased/data/ports";
-import { loginToRased } from "@/lib/auth/rased-auth";
+import { getLastRasedLoginIdentifier, loginToRased } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 
 const RasedLoginHolographicMap = dynamic(
@@ -16,7 +16,6 @@ const RasedLoginHolographicMap = dynamic(
   }
 );
 
-const RASED_EMAIL_DOMAIN = "rasid.com";
 const RASED_LOGO_SRC = `${process.env.NEXT_PUBLIC_RASED_BASE_PATH || ""}/logos/zatca-logo-no-text-dark.png`;
 const RASED_BRAND_LOGO_SRC = `${process.env.NEXT_PUBLIC_RASED_BASE_PATH || ""}/logos/rased-logo-dark.png`;
 
@@ -25,8 +24,8 @@ const copy = {
     title: "حياك الله في منصَّة راصد",
     brand: "منصة راصد لهيئة الزكاة والضريبة والجمارك",
     brandAlt: "شعار هيئة الزكاة والضريبة والجمارك",
-    email: "البريد الإلكتروني",
-    emailPlaceholder: "admin",
+    email: "اسم المستخدم أو البريد",
+    emailPlaceholder: "AlRuqai أو sualkhalifa",
     password: "رمز الدخول",
     passwordPlaceholder: "••••••••••",
     cta: "تسجيل",
@@ -42,8 +41,8 @@ const copy = {
     title: "Welcome to Rased Platform",
     brand: "Rased Platform for Zakat, Tax and Customs Authority",
     brandAlt: "Zakat, Tax and Customs Authority logo",
-    email: "Work email",
-    emailPlaceholder: "admin",
+    email: "Username or work email",
+    emailPlaceholder: "AlRuqai or sualkhalifa",
     password: "Access code",
     passwordPlaceholder: "••••••••••",
     cta: "Sign in",
@@ -120,16 +119,14 @@ function ArrowIcon() {
   );
 }
 
-function toRasedEmail(value: string) {
-  const trimmed = value.trim().toLowerCase();
-  const localPart = trimmed.includes("@") ? trimmed.split("@")[0] : trimmed;
-  if (!localPart) return "";
-  return `${localPart}@${RASED_EMAIL_DOMAIN}`;
+function toRasedIdentifier(value: string) {
+  return value.trim();
 }
 
 export default function LoginPage() {
   const router = useRouter();
   const { lang, setLang } = useI18n();
+  const [initialIdentifier] = useState(() => getLastRasedLoginIdentifier() || "admin");
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -145,15 +142,15 @@ export default function LoginPage() {
     setError(null);
     setIsUnlocking(true);
     const form = new FormData(event.currentTarget);
-    const email = toRasedEmail(String(form.get("email") ?? ""));
+    const identifier = toRasedIdentifier(String(form.get("email") ?? ""));
     const password = String(form.get("password") ?? "");
-    if (!email) {
+    if (!identifier) {
       setError(loginError);
       setIsUnlocking(false);
       return;
     }
     try {
-      await loginToRased(email, password);
+      await loginToRased(identifier, password);
       window.setTimeout(() => router.push("/rased"), 420);
     } catch {
       setError(loginError);
@@ -244,15 +241,12 @@ export default function LoginPage() {
                       type="text"
                       name="email"
                       inputMode="email"
-                      autoComplete="email"
+                      autoComplete="username"
                       required
                       placeholder={t.emailPlaceholder}
-                      defaultValue="admin"
+                      defaultValue={initialIdentifier}
                       dir="ltr"
                     />
-                    <span className="rased-login__emailDomain" aria-hidden="true">
-                      @{RASED_EMAIL_DOMAIN}
-                    </span>
                   </div>
                 </label>
 

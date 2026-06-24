@@ -28,7 +28,8 @@ services:
       - RASED_ADMIN_EMAIL=${RASED_ADMIN_EMAIL:-admin@rasid.com}
       - RASED_ADMIN_PASSWORD=${RASED_ADMIN_PASSWORD:-Admin@123}
       - RASED_AUTH_SECRET=${RASED_AUTH_SECRET:-rased-local-auth-secret-change-me}
-      - RASED_AUTH_HOURS=${RASED_AUTH_HOURS:-8}
+      - RASED_AUTH_HOURS=${RASED_AUTH_HOURS:-24}
+      - RASED_AUTH_USERS_FILE=${RASED_AUTH_USERS_FILE:-/app/data/auth_users.json}
       # Mu'een v2 assistant — tool-first; LLM is an optional language layer.
       - QMO_ASSISTANT_ENABLED=${QMO_ASSISTANT_ENABLED:-true}
       - QMO_LLM_ENABLED=${QMO_LLM_ENABLED:-false}

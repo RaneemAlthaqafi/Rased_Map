@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { RasedHeader } from "@/features/rased/components/RasedHeader";
 import { NationwideKpiBar } from "@/features/rased/components/NationwideKpiBar";
 import { RasedMap } from "@/features/rased/components/RasedMap";
@@ -9,6 +9,7 @@ import { TimeframeStrip } from "@/features/rased/components/TimeframeStrip";
 import { RasedOnboarding } from "@/features/rased/components/RasedOnboarding";
 import { useRealData } from "@/features/rased/api/useRealData";
 import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
+import { getRasedAuthUser } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 import type {
   CongestionFilter,
@@ -80,6 +81,8 @@ export default function RasedPage() {
 function RasedPageContent() {
   const { ports, snapshots } = useRealData();
   const { lang } = useI18n();
+  const currentUser = useMemo(() => getRasedAuthUser(), []);
+  const didScopedAutoSelect = useRef(false);
 
   const [mounted, setMounted] = useState(false);
   const [selectedPortCd, setSelectedPortCd] = useState<string | null>(null);
@@ -123,6 +126,12 @@ function RasedPageContent() {
     [selectedPortCd, ports]
   );
 
+  const scopedPortCd = useMemo(() => {
+    if (!currentUser || currentUser.role === "admin" || currentUser.scope === "all") return null;
+    const allowed = currentUser.allowed_port_cds ?? (currentUser.port_cd != null ? [currentUser.port_cd] : []);
+    return allowed.length === 1 ? String(allowed[0]) : null;
+  }, [currentUser]);
+
   const handleTimeframeChange = useCallback((next: Timeframe) => {
     // Manual period selection starts from today's clean window; custom ranges
     // auto-select the period in handleDateRangeChange.
@@ -155,6 +164,13 @@ function RasedPageContent() {
       setPanelSegment(passengerSegment(passengerDirection));
     }
   }, [dateRange?.from, dateRange?.to, passengerDirection]);
+
+  useEffect(() => {
+    if (!scopedPortCd || selectedPortCd || didScopedAutoSelect.current) return;
+    if (!ports.some((port) => port.portCd === scopedPortCd)) return;
+    didScopedAutoSelect.current = true;
+    handleSelect(scopedPortCd);
+  }, [handleSelect, ports, scopedPortCd, selectedPortCd]);
 
   const handlePrepareResourceStatusTour = useCallback(() => {
     const samplePort =

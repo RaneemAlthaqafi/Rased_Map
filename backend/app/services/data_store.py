@@ -530,7 +530,7 @@ def get_daily_traffic(
     return out
 
 
-def get_heatmap() -> list[HeatmapPoint]:
+def get_heatmap(port_cd: int | None = None) -> list[HeatmapPoint]:
     with _lock:
         if _df is None:
             return []
@@ -538,6 +538,9 @@ def get_heatmap() -> list[HeatmapPoint]:
 
     if "VOLUME" not in df.columns:
         return []
+
+    if port_cd is not None:
+        df = df[df["PORT_CD"] == port_cd]
 
     # Aggregate latest 7 days per port as a proxy for "current" heat.
     latest_date = df["DATE"].max()

@@ -6,12 +6,19 @@ const API_BASE = (
 
 const TOKEN_KEY = "rased.auth.token";
 const USER_KEY = "rased.auth.user";
+const LAST_IDENTIFIER_KEY = "rased.auth.last_identifier";
 
 export interface RasedAuthUser {
   id: string;
   email: string;
   name: string;
   role: string;
+  username?: string;
+  port_cd?: number | null;
+  allowed_port_cds?: number[] | null;
+  scope?: "all" | "port" | string;
+  country?: string;
+  employee_id?: string;
   last_login_ip?: string;
   last_login_at?: string | null;
 }
@@ -47,6 +54,22 @@ export function saveRasedAuth(auth: RasedLoginResponse): void {
   window.localStorage.setItem(USER_KEY, JSON.stringify(auth.user));
 }
 
+export function saveRasedAuthUser(user: RasedAuthUser): void {
+  if (!hasStorage()) return;
+  window.localStorage.setItem(USER_KEY, JSON.stringify(user));
+}
+
+export function getLastRasedLoginIdentifier(): string {
+  if (!hasStorage()) return "";
+  return window.localStorage.getItem(LAST_IDENTIFIER_KEY) ?? "";
+}
+
+export function saveLastRasedLoginIdentifier(identifier: string): void {
+  if (!hasStorage()) return;
+  const cleaned = identifier.trim();
+  if (cleaned) window.localStorage.setItem(LAST_IDENTIFIER_KEY, cleaned);
+}
+
 export function clearRasedAuth(): void {
   if (!hasStorage()) return;
   window.localStorage.removeItem(TOKEN_KEY);
@@ -63,11 +86,12 @@ export function rasedLoginPath(): string {
   return `${basePath}/login`;
 }
 
-export async function loginToRased(email: string, password: string): Promise<RasedLoginResponse> {
+export async function loginToRased(identifier: string, password: string): Promise<RasedLoginResponse> {
+  const loginIdentifier = identifier.trim();
   const res = await fetch(`${API_BASE}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email: loginIdentifier, password }),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => res.statusText);
@@ -75,6 +99,7 @@ export async function loginToRased(email: string, password: string): Promise<Ras
   }
   const auth = (await res.json()) as RasedLoginResponse;
   saveRasedAuth(auth);
+  saveLastRasedLoginIdentifier(auth.user.username || loginIdentifier);
   return auth;
 }
 
@@ -87,7 +112,9 @@ export async function fetchRasedMe(): Promise<RasedAuthUser> {
     const body = await res.text().catch(() => res.statusText);
     throw new Error(`Session check failed (${res.status}): ${body}`);
   }
-  return res.json();
+  const user = (await res.json()) as RasedAuthUser;
+  saveRasedAuthUser(user);
+  return user;
 }
 
 export function redirectToRasedLogin(): void {

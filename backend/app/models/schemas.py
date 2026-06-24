@@ -329,6 +329,12 @@ class AuthUserResponse(BaseModel):
     email: str
     name: str
     role: str
+    username: str = ""
+    port_cd: int | None = None
+    allowed_port_cds: list[int] | None = None
+    scope: str = "all"
+    country: str = ""
+    employee_id: str = ""
     last_login_ip: str = ""
     last_login_at: str | None = None
 
