@@ -153,8 +153,12 @@ def _seed_admin(conn: sqlite3.Connection) -> None:
     salt, password_hash = _hash_password(ADMIN_PASSWORD)
     admin_username = ADMIN_EMAIL.split("@", 1)[0]
     existing = conn.execute(
-        "SELECT id FROM users WHERE lower(email) = ?",
-        (ADMIN_EMAIL,),
+        """
+        SELECT id FROM users
+        WHERE lower(email) = ?
+           OR lower(username) = ?
+        """,
+        (ADMIN_EMAIL, admin_username.lower()),
     ).fetchone()
     if existing:
         conn.execute(

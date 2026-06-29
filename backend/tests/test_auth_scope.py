@@ -63,6 +63,38 @@ def test_auth_seed_file_supports_username_email_port_scope_and_24h_tokens(monkey
     assert operator.port_cd == 35
 
 
+def test_custom_admin_seed_can_restart_without_username_conflict(monkeypatch, tmp_path):
+    seed_path = tmp_path / "auth_users.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "users": [
+                    {
+                        "email": "Admin@example.test",
+                        "password": "A123",
+                        "name": "Custom Admin",
+                        "role": "admin",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(auth_store, "AUTH_DB_PATH", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(auth_store, "AUTH_USERS_FILE", seed_path)
+    monkeypatch.setattr(auth_store, "AUTH_USERS_JSON", "")
+    monkeypatch.setattr(auth_store, "ADMIN_EMAIL", "admin@rasid.local")
+    monkeypatch.setattr(auth_store, "ADMIN_PASSWORD", "Default123")
+    monkeypatch.setattr(auth_store, "ADMIN_NAME", "Default Admin")
+
+    auth_store.init_auth_store()
+    auth_store.init_auth_store()
+
+    _, user = auth_store.authenticate("Admin@example.test", "A123")
+    assert user.role == "admin"
+    assert user.to_api()["scope"] == "all"
+
+
 def test_port_scoped_user_gets_only_allowed_ports_and_403_for_other_port(monkeypatch):
     scoped = auth_store.AuthUser(
         id="PORT-35",
