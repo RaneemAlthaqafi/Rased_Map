@@ -12,6 +12,7 @@ import {
   flowKindForGroup,
   type TrafficGroup,
 } from "../lib/trafficFilters";
+import { currentShiftIdForDate } from "../lib/qmoShifts";
 
 type Lang = "ar" | "en";
 type DirectionFilter = "all" | "arrival" | "departure";
@@ -230,16 +231,10 @@ function normalizeShiftFilter(value: string | null | undefined): Exclude<ShiftFi
   return value === "1" || value === "2" || value === "3" ? value : null;
 }
 
-function todayKey(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
+// Shared munaubah boundaries (lib/qmoShifts) so the chart, the dashboard and
+// this table always agree on what "current shift" means.
 function currentShiftFilterForDate(date: string): ShiftFilter {
-  if (date !== todayKey()) return "all";
-  const hour = new Date().getHours();
-  if (hour >= 6 && hour < 14) return "1";
-  if (hour >= 14 && hour < 22) return "2";
-  return "3";
+  return currentShiftIdForDate(date) ?? "all";
 }
 
 function resourceGap(

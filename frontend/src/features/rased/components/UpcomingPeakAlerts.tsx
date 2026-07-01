@@ -69,6 +69,9 @@ type UpcomingPeak = {
   value: number;
   minutesUntil: number;
   durationMinutes: number;
+  /** Why this hour is flagged: % above the day's average (null → it is simply
+      the highest expected hour of the day). */
+  pctAboveAvg: number | null;
 };
 
 function pickUpcomingPeaks(
@@ -119,6 +122,7 @@ function pickUpcomingPeaks(
         value,
         minutesUntil: isToday ? Math.max(0, startMinute - nowMinutes) : startMinute,
         durationMinutes: span > 1 ? span * 60 : 15,
+        pctAboveAvg: avg > 0 && value / avg - 1 >= 0.05 ? Math.round((value / avg - 1) * 100) : null,
       });
     });
 
@@ -135,6 +139,7 @@ function pickUpcomingPeaks(
             value,
             minutesUntil: isToday ? Math.max(0, hour * 60 - nowMinutes) : hour * 60,
             durationMinutes: 15,
+            pctAboveAvg: avg > 0 && value / avg - 1 >= 0.05 ? Math.round((value / avg - 1) * 100) : null,
           });
         });
     }
@@ -378,6 +383,14 @@ export function UpcomingPeakAlerts({
                 <div className="rased-peak-alert-when">
                   {isToday ? <span>{soonText}</span> : null}
                   <span>{durationLabel}</span>
+                </div>
+
+                <div className="rased-peak-alert-reason">
+                  {peak.pctAboveAvg != null
+                    ? (isAr
+                        ? `أعلى من متوسط اليوم بنسبة ${numberText(peak.pctAboveAvg, lang)}%`
+                        : `${numberText(peak.pctAboveAvg, lang)}% above the day's average`)
+                    : (isAr ? "أعلى حركة متوقعة خلال اليوم" : "Highest expected movement today")}
                 </div>
 
                 {showDetailsAction && onInspectPeak ? (

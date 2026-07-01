@@ -101,6 +101,27 @@ export interface HealthStatus {
   qmo_lanes_date_range?: string;
 }
 
+export interface DataStatusChannel {
+  loaded: boolean;
+  rows: number;
+  last_modified: string | null; // ISO timestamp of the active uploaded file
+  source: string | null;
+  date_range?: string | null;
+}
+
+/**
+ * /api/data-status — public per-channel freshness contract. The dashboard is
+ * upload-based (no streaming feed), so this is the honest source for "how old
+ * is what you are looking at".
+ */
+export interface DataStatusResponse {
+  status: string;
+  data_version: string;
+  server_time: string;
+  any_loaded: boolean;
+  channels: Record<string, DataStatusChannel>;
+}
+
 export interface ActualsUploadResult {
   status: string;
   rows_parsed: number;
@@ -345,6 +366,10 @@ type CachedJsonEntry = {
 };
 
 const READ_CACHE_TTL_MS = 60_000;
+// QMO reads can use a longer TTL because uploadQmoLanes() busts this cache
+// explicitly; week/month views fetch up to 31 per-day tables and would churn
+// on a very short TTL.
+const QMO_READ_CACHE_TTL_MS = 45_000;
 const READ_CACHE_MAX = 420;
 const _readCache = new Map<string, CachedJsonEntry>();
 
@@ -354,6 +379,16 @@ function setCachedJson(url: string, entry: CachedJsonEntry): void {
     if (oldest) _readCache.delete(oldest);
   }
   _readCache.set(url, entry);
+}
+
+function clearCachedJsonMatching(match: (url: string) => boolean): void {
+  for (const url of _readCache.keys()) {
+    if (match(url)) _readCache.delete(url);
+  }
+}
+
+function clearQmoResourceCache(): void {
+  clearCachedJsonMatching((url) => url.includes("/api/qmo/resource-"));
 }
 
 async function fetchJsonCached<T>(url: string, ttlMs = READ_CACHE_TTL_MS): Promise<T> {
@@ -410,6 +445,17 @@ async function apiErrorMessage(res: Response, label: string): Promise<string> {
 
 export async function checkHealth(): Promise<HealthStatus> {
   return fetchJson<HealthStatus>(`${API_BASE}/api/health`);
+}
+
+/**
+ * Public freshness endpoint — intentionally fetched WITHOUT auth headers so a
+ * stale/invalid token can never bounce the whole app to /login just because
+ * the freshness strip polled in the background.
+ */
+export async function fetchDataStatus(): Promise<DataStatusResponse> {
+  const res = await fetch(`${API_BASE}/api/data-status`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`data-status (${res.status})`);
+  return res.json();
 }
 
 export async function uploadExcel(file: File): Promise<UploadResult> {
@@ -475,7 +521,10 @@ export async function fetchQmoResourceBoard(params: {
 }): Promise<QmoResourceBoardResponse> {
   const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
   if (params.date) sp.set("date", params.date);
-  return fetchJsonCached<QmoResourceBoardResponse>(`${API_BASE}/api/qmo/resource-board?${sp.toString()}`);
+  return fetchJsonCached<QmoResourceBoardResponse>(
+    `${API_BASE}/api/qmo/resource-board?${sp.toString()}`,
+    QMO_READ_CACHE_TTL_MS,
+  );
 }
 
 export async function fetchQmoResourceTable(params: {
@@ -484,7 +533,10 @@ export async function fetchQmoResourceTable(params: {
 }): Promise<QmoResourceTableResponse> {
   const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
   if (params.date) sp.set("date", params.date);
-  return fetchJsonCached<QmoResourceTableResponse>(`${API_BASE}/api/qmo/resource-table?${sp.toString()}`);
+  return fetchJsonCached<QmoResourceTableResponse>(
+    `${API_BASE}/api/qmo/resource-table?${sp.toString()}`,
+    QMO_READ_CACHE_TTL_MS,
+  );
 }
 
 export async function askQmoAssistant(params: {
@@ -575,7 +627,9 @@ export async function uploadQmoLanes(file: File): Promise<QmoLanesUploadResult> 
     body: form,
   });
   if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO upload failed"));
-  return res.json();
+  const result = (await res.json()) as QmoLanesUploadResult;
+  clearQmoResourceCache();
+  return result;
 }
 
 export async function fetchEvents(params: {

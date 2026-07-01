@@ -2455,6 +2455,12 @@
   opacity: 0.55;
 }
 .rased-peak-alert-evt { color: var(--sev-fg); font-weight: 850; }
+.rased-peak-alert-reason {
+  color: #8aa3ba;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
 .rased-peak-alert-action {
   display: inline-flex;
   align-items: center;
@@ -4192,14 +4198,22 @@
   display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 0 20px;
   z-index: 600;
 }
-.rased-strip-live { display: inline-flex; align-items: center; gap: 6px; font-size: 13.2px; font-weight: 700; color: #4fbbbd; letter-spacing: 0.4px; }
-.rased-strip-pulse {
+/* Honest data-source badge: static dot (no "live" pulse — data is upload-based).
+   Fresh = teal, stale = amber, unknown = muted gray. */
+.rased-strip-source { display: inline-flex; align-items: center; gap: 6px; font-size: 13.2px; font-weight: 700; color: #4fbbbd; letter-spacing: 0.4px; cursor: default; }
+.rased-strip-source-dot {
   width: 8px; height: 8px; border-radius: 50%; background: #4fbbbd;
-  box-shadow: 0 0 8px #4fbbbd; animation: rased-live-pulse 1.4s ease-in-out infinite;
+  box-shadow: 0 0 8px rgba(79, 187, 189, 0.55);
 }
-@keyframes rased-live-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.85); }
+.rased-strip-source.is-stale { color: #f4b63c; }
+.rased-strip-source.is-stale .rased-strip-source-dot { background: #f4b63c; box-shadow: 0 0 8px rgba(244, 182, 60, 0.55); }
+.rased-strip-source.is-unknown { color: #93a7bd; }
+.rased-strip-source.is-unknown .rased-strip-source-dot { background: #93a7bd; box-shadow: none; }
+.rased-strip-stale-warn {
+  display: inline-flex; align-items: center;
+  margin-inline-start: 8px; padding: 2px 9px; border-radius: 999px;
+  background: rgba(244, 182, 60, 0.14); border: 1px solid rgba(244, 182, 60, 0.4);
+  color: #f4b63c; font-size: 12px; font-weight: 700;
 }
 .rased-strip-divider { width: 1px; height: 26px; background: rgba(255, 255, 255, 0.08); }
 .rased-strip-tabs { display: flex; gap: 4px; background: rgba(255, 255, 255, 0.04); padding: 3px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.06); }
@@ -4220,7 +4234,7 @@
 .rased-density-wide .rased-strip {
   padding-inline: 24px;
 }
-.rased-density-wide .rased-strip-live,
+.rased-density-wide .rased-strip-source,
 .rased-density-wide .rased-strip-meta {
   font-size: 14.5px;
 }
@@ -4234,7 +4248,7 @@
 .rased-density-executive .rased-strip {
   padding-inline: 30px;
 }
-.rased-density-executive .rased-strip-live,
+.rased-density-executive .rased-strip-source,
 .rased-density-executive .rased-strip-meta {
   font-size: 16px;
 }
@@ -4581,6 +4595,18 @@
   border-top-color: rgba(10,18,36,0.07);
   color: #4a5e7a;
 }
+.rased-shell-light .rased-strip-source { color: #0b7e86; }
+.rased-shell-light .rased-strip-source.is-stale { color: #9a6b00; }
+.rased-shell-light .rased-strip-source.is-unknown { color: #64788e; }
+.rased-shell-light .rased-strip-meta-lbl,
+.rased-shell-light .rased-strip-meta-cadence { color: #5a7090; }
+.rased-shell-light .rased-strip-meta-val { color: #0d1b2a; }
+.rased-shell-light .rased-strip-stale-warn {
+  background: rgba(250, 187, 51, 0.16);
+  border-color: rgba(181, 118, 0, 0.32);
+  color: #8a5b00;
+}
+.rased-shell-light .rased-peak-alert-reason { color: #5a7090; }
 
 /* ── Apple clock widget ──────────────────────────────────────────────────── */
 .rased-clock-widget {
@@ -5111,6 +5137,11 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* Port-scoped with QMO wait data → traffic / passengers / cargo / waiting time. */
+.rased-redesign-v02 .rased-kpi-bar-metrics.is-port-scoped.has-wait {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .rased-redesign-v02 .rased-kpi-bar-item {
   min-height: 86px;
   justify-content: center;
@@ -5368,7 +5399,8 @@
 }
 
 @media (max-width: 1320px) {
-  .rased-redesign-v02 .rased-kpi-bar-metrics {
+  .rased-redesign-v02 .rased-kpi-bar-metrics,
+  .rased-redesign-v02 .rased-kpi-bar-metrics.is-port-scoped.has-wait {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .rased-redesign-v02 .rased-kpi-bar-filters {

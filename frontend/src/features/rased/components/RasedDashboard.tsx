@@ -17,6 +17,7 @@ import {
   trafficGroupLabel,
   type TrafficGroup,
 } from "../lib/trafficFilters";
+import { currentShiftIdForDate } from "../lib/qmoShifts";
 import { formatNum } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
@@ -417,9 +418,12 @@ export function RasedDashboard({
   }, [dateRange?.from, dateRange?.to, isDay, selectedDate, selectedDrilldownDate, windowed]);
   const noData = !forecastLoading && !hasPredictions;
 
+  // Day mode auto-selects the current munaubah so the chart highlights it and
+  // the table opens on the shift the operator is actually working. Week/month
+  // (and non-today days) start unfiltered; clicking the active bar deselects.
   useEffect(() => {
-    setSelectedResourceShiftId(null);
-  }, [activeGroup, timeframe, qmoDate]);
+    setSelectedResourceShiftId(isDay ? currentShiftIdForDate(qmoDate) : null);
+  }, [activeGroup, timeframe, qmoDate, isDay]);
 
   return (
     <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"} ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
@@ -449,7 +453,9 @@ export function RasedDashboard({
               portCd={portCdNum}
               selectedDate={qmoDate}
               activeGroup={activeGroup}
-              autoShiftFilter={isDay}
+              /* The dashboard owns munaubah selection (chart + table together);
+                 the table's own time-based auto-filter would fight it. */
+              autoShiftFilter={false}
               selectedShiftId={selectedResourceShiftId}
               lang={lang}
             />

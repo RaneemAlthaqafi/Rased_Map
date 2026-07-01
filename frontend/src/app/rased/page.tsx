@@ -147,9 +147,15 @@ function RasedPageContent() {
   const handleDateRangeChange = useCallback((range: DateRange | null) => {
     startFilterTransition(() => {
       setDateRange(range);
-      const nextDate = range?.to || range?.from || todayKey();
+      // Default focus day inside the new window: today when the range covers
+      // it, otherwise the first day of the range (spec: week/month drilldown
+      // starts on today if within range, else the first relevant day).
+      const today = todayKey();
+      const rangeEnd = range?.to || range?.from || today;
+      const nextDate = range?.from
+        ? (today >= range.from && today <= rangeEnd ? today : range.from)
+        : today;
       setSelectedDate(nextDate);
-      // Keep the secondary drilldown inside the new window.
       setSelectedDrilldownDate(nextDate);
       setTimeframe(timeframeForDateRange(range));
     });
@@ -158,7 +164,11 @@ function RasedPageContent() {
   const handleSelect = useCallback((cd: string | null) => {
     setSelectedPortCd(cd);
     if (cd) {
-      const activeDate = dateRange?.to || dateRange?.from || todayKey();
+      const today = todayKey();
+      const rangeEnd = dateRange?.to || dateRange?.from || today;
+      const activeDate = dateRange?.from
+        ? (today >= dateRange.from && today <= rangeEnd ? today : dateRange.from)
+        : today;
       setSelectedDate(activeDate);
       setSelectedDrilldownDate(activeDate);
       setPanelSegment(passengerSegment(passengerDirection));
@@ -216,11 +226,6 @@ function RasedPageContent() {
     setRightColumnCollapsed(false);
     setSelectedDrilldownDate(todayKey());
   }, [selectedPortCd]);
-
-  const lastUpdatedAt = useMemo(
-    () => (snapshots[0]?.lastUpdatedAt ?? null),
-    [snapshots]
-  );
 
   if (!mounted) {
     return (
@@ -289,7 +294,7 @@ function RasedPageContent() {
           />
         )}
 
-        <TimeframeStrip lastUpdatedAt={lastUpdatedAt} />
+        <TimeframeStrip />
         <RasedOnboarding
           hasSelectedPort={!!selectedPortCd}
           onPrepareResourceStatus={handlePrepareResourceStatusTour}

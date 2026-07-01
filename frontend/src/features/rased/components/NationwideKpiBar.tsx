@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
-import { fetchForecast, type ForecastPoint } from "@/lib/api/rased-api";
+import { fetchForecast, fetchQmoResourceBoard, type ForecastPoint } from "@/lib/api/rased-api";
 import type {
   CongestionFilter,
   DateRange,
@@ -15,6 +15,7 @@ import {
   congestionFilterMatches,
   isCongestedSnapshot,
 } from "../lib/congestion";
+import { trafficGroupFromSegment, type TrafficGroup } from "../lib/trafficFilters";
 import { formatCompact, formatNum } from "../lib/format";
 import { PortNameWithFlag } from "../lib/portFlags";
 
@@ -36,7 +37,7 @@ interface Props {
   onCargoDirectionChange?: (group: 3 | 4) => void;
 }
 
-type KpiIconType = "traffic" | "passengers" | "cargo" | "congestion";
+type KpiIconType = "traffic" | "passengers" | "cargo" | "congestion" | "wait";
 type FlowType = "passengers" | "cargo";
 type KpiRoll = {
   vehicles: number;
@@ -44,6 +45,9 @@ type KpiRoll = {
   trucks: number;
   congestedPorts: number;
   portsCount: number;
+  /** Per-group forecast totals (1..4) — null when only snapshot fallback data
+      is available, so the cards never fake a directional split. */
+  byGroup: Record<TrafficGroup, number> | null;
 };
 
 function todayKey(): string {
@@ -159,6 +163,12 @@ function KpiIcon({ type }: { type: KpiIconType }) {
           <path d="M12 16.5v.01" />
         </svg>
       )}
+      {type === "wait" && (
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 7.5V12l3 2" />
+        </svg>
+      )}
     </span>
   );
 }
@@ -257,13 +267,19 @@ export function NationwideKpiBar({
     const dailyVehicles = passengers + trucks;
     const vehiclesPerHr = Math.round(dailyVehicles / 24);
     const congestedPorts = scope.filter(isCongestedSnapshot).length;
-    const fallback = { vehicles: vehiclesPerHr, passengers, trucks, congestedPorts, portsCount: scope.length };
+    const fallback: KpiRoll = {
+      vehicles: vehiclesPerHr,
+      passengers,
+      trucks,
+      congestedPorts,
+      portsCount: scope.length,
+      byGroup: null,
+    };
 
     if (kpiForecastRows === null) return fallback;
 
     const allowedPorts = new Set(scope.map((snapshot) => Number.parseInt(snapshot.portCd, 10)));
-    let forecastPassengers = 0;
-    let forecastTrucks = 0;
+    const byGroup: Record<TrafficGroup, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
     let matchedRows = 0;
 
     kpiForecastRows.forEach((row) => {
@@ -272,13 +288,16 @@ export function NationwideKpiBar({
       if (!Number.isFinite(value)) return;
       matchedRows += 1;
 
-      if (row.group === 1 || row.group === 2) forecastPassengers += value;
-      if (row.group === 3 || row.group === 4) forecastTrucks += value;
+      if (row.group === 1 || row.group === 2 || row.group === 3 || row.group === 4) {
+        byGroup[row.group as TrafficGroup] += value;
+      }
     });
 
     if (matchedRows === 0) return fallback;
 
     const days = inclusiveDays(kpiRange);
+    const forecastPassengers = byGroup[1] + byGroup[2];
+    const forecastTrucks = byGroup[3] + byGroup[4];
     const totalMovement = forecastPassengers + forecastTrucks;
     if (totalMovement <= 0) return fallback;
 
@@ -293,6 +312,12 @@ export function NationwideKpiBar({
       // cannot show 0 while the map has high/severe ports.
       congestedPorts: fallback.congestedPorts,
       portsCount: scope.length,
+      byGroup: {
+        1: Math.round(byGroup[1]),
+        2: Math.round(byGroup[2]),
+        3: Math.round(byGroup[3]),
+        4: Math.round(byGroup[4]),
+      },
     };
   }, [kpiForecastRows, kpiRange, scope]);
 
@@ -308,15 +333,102 @@ export function NationwideKpiBar({
     !!onCargoDirectionChange;
   const periodLabelAr = dateRange ? "للنطاق" : timeframe === "day" ? "اليوم" : timeframe === "week" ? "هذا الأسبوع" : "هذا الشهر";
   const periodLabelEn = dateRange ? "selected range" : timeframe === "day" ? "today" : timeframe === "week" ? "this week" : "this month";
-  const trafficTitle = isAr
-    ? `متوسط الحركة في الساعة ${periodLabelAr}`
-    : `Average hourly traffic for ${periodLabelEn}`;
-  const passengerTitle = isAr
-    ? `إجمالي المسافرين المتوقع ${periodLabelAr} (قدوم + مغادرة)`
-    : `Expected passengers for ${periodLabelEn} (Arrival + Departure)`;
-  const cargoTitle = isAr
-    ? `إجمالي الشحن المتوقع ${periodLabelAr} (استيراد + تصدير)`
-    : `Expected cargo for ${periodLabelEn} (Import + Export)`;
+
+  // Movement-aware KPI scope: inside a port, the cards follow the flow /
+  // movement filters so the numbers always describe what the operator picked.
+  // Without per-group forecast rows the split is unknown, so the cards keep
+  // the honest aggregate labels instead of faking a directional value.
+  const activeGroup: TrafficGroup = trafficGroupFromSegment(panelSegment ?? "general", activePassengerDirection);
+  const directional = portScoped && roll.byGroup != null;
+  const movementShort = (group: TrafficGroup): string => {
+    if (isAr) return group === 1 ? "قدوم" : group === 2 ? "مغادرة" : group === 3 ? "استيراد" : "تصدير";
+    return group === 1 ? "Arrival" : group === 2 ? "Departure" : group === 3 ? "Import" : "Export";
+  };
+  const rangeDays = inclusiveDays(kpiRange);
+  const vehiclesValue = directional
+    ? Math.round((roll.byGroup as Record<TrafficGroup, number>)[activeGroup] / Math.max(1, rangeDays * 24))
+    : roll.vehicles;
+  const passengersValue = directional
+    ? (roll.byGroup as Record<TrafficGroup, number>)[activePassengerDirection]
+    : roll.passengers;
+  const cargoValue = directional
+    ? (roll.byGroup as Record<TrafficGroup, number>)[activeCargoDirection]
+    : roll.trucks;
+
+  const trafficLabel = portScoped
+    ? (directional
+        ? (isAr
+            ? `الحركة المتوقعة في الساعة · ${movementShort(activeGroup)}`
+            : `Expected movement / hour · ${movementShort(activeGroup)}`)
+        : (isAr ? "الحركة المتوقعة في الساعة - لهذا المنفذ" : "Predicted hourly traffic - this port"))
+    : (isAr ? "الحركة المتوقعة في الساعة" : "Predicted hourly traffic");
+  const passengersLabel = portScoped
+    ? (directional
+        ? (isAr
+            ? `${activePassengerDirection === 1 ? "قدوم" : "مغادرة"} المسافرين ${periodLabelAr}`
+            : `Passenger ${activePassengerDirection === 1 ? "arrivals" : "departures"} ${periodLabelEn}`)
+        : (isAr ? `الركاب ${periodLabelAr} - لهذا المنفذ` : `Passengers ${periodLabelEn} - this port`))
+    : (isAr ? `الركاب ${periodLabelAr}` : `Passengers ${periodLabelEn}`);
+  const cargoLabel = portScoped
+    ? (directional
+        ? (isAr
+            ? `${activeCargoDirection === 3 ? "استيراد" : "تصدير"} الشحن ${periodLabelAr}`
+            : `Cargo ${activeCargoDirection === 3 ? "imports" : "exports"} ${periodLabelEn}`)
+        : (isAr ? `الشحن ${periodLabelAr} - لهذا المنفذ` : `Cargo ${periodLabelEn} - this port`))
+    : (isAr ? `الشحن ${periodLabelAr}` : `Cargo ${periodLabelEn}`);
+
+  const trafficTitle = directional
+    ? (isAr
+        ? `متوسط الحركة المتوقعة في الساعة ${periodLabelAr} · ${movementShort(activeGroup)}`
+        : `Expected hourly movement for ${periodLabelEn} · ${movementShort(activeGroup)}`)
+    : (isAr
+        ? `متوسط الحركة في الساعة ${periodLabelAr}`
+        : `Average hourly traffic for ${periodLabelEn}`);
+  const passengerTitle = directional
+    ? (isAr
+        ? `إجمالي المسافرين المتوقع ${periodLabelAr} · ${movementShort(activePassengerDirection)}`
+        : `Expected passengers for ${periodLabelEn} · ${movementShort(activePassengerDirection)}`)
+    : (isAr
+        ? `إجمالي المسافرين المتوقع ${periodLabelAr} (قدوم + مغادرة)`
+        : `Expected passengers for ${periodLabelEn} (Arrival + Departure)`);
+  const cargoTitle = directional
+    ? (isAr
+        ? `إجمالي الشحن المتوقع ${periodLabelAr} · ${movementShort(activeCargoDirection)}`
+        : `Expected cargo for ${periodLabelEn} · ${movementShort(activeCargoDirection)}`)
+    : (isAr
+        ? `إجمالي الشحن المتوقع ${periodLabelAr} (استيراد + تصدير)`
+        : `Expected cargo for ${periodLabelEn} (Import + Export)`);
+
+  // "Current waiting time" — today's P90 wait from the QMO resource board.
+  // Port-scoped only; hidden entirely when the port has no QMO coverage.
+  const [waitP90Min, setWaitP90Min] = useState<number | null>(null);
+  useEffect(() => {
+    if (!selectedPortCd) {
+      setWaitP90Min(null);
+      return;
+    }
+    const portCdNum = Number.parseInt(selectedPortCd, 10);
+    if (!Number.isFinite(portCdNum)) {
+      setWaitP90Min(null);
+      return;
+    }
+    let cancelled = false;
+    fetchQmoResourceBoard({ port_cd: portCdNum, date: todayKey() })
+      .then((board) => {
+        if (cancelled) return;
+        const wait = board.hasQmoData && typeof board.waitP90Min === "number"
+          ? Math.max(0, Math.round(board.waitP90Min))
+          : null;
+        setWaitP90Min(wait);
+      })
+      .catch(() => {
+        if (!cancelled) setWaitP90Min(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPortCd]);
+  const showWaitKpi = portScoped && waitP90Min != null;
 
   const timeframes: Array<{ k: Timeframe; ar: string; en: string }> = [
     { k: "day", ar: "اليوم", en: "Day" },
@@ -337,14 +449,50 @@ export function NationwideKpiBar({
   const rFrom = dateRange?.from ?? "";
   const rTo = dateRange?.to ?? "";
 
-  const clearRange = () => onDateRange(null);
+  // Draft + debounce: typing a date in the native input fires a change per
+  // keystroke (with bogus intermediate years). The drafts keep the inputs
+  // responsive while the dashboard-wide range commit waits for a settled value.
+  const [draftFrom, setDraftFrom] = useState(rFrom);
+  const [draftTo, setDraftTo] = useState(rTo);
+  const rangeCommitTimer = useRef<number | null>(null);
+  useEffect(() => {
+    setDraftFrom(rFrom);
+    setDraftTo(rTo);
+  }, [rFrom, rTo]);
+  useEffect(() => () => {
+    if (rangeCommitTimer.current != null) window.clearTimeout(rangeCommitTimer.current);
+  }, []);
+
+  const scheduleRangeCommit = (from: string, to: string, edited: "from" | "to") => {
+    if (rangeCommitTimer.current != null) window.clearTimeout(rangeCommitTimer.current);
+    rangeCommitTimer.current = window.setTimeout(() => {
+      rangeCommitTimer.current = null;
+      if (edited === "from") {
+        const effectiveTo = to || from;
+        onDateRange(from ? normalizeRange(from, effectiveTo) : null);
+      } else {
+        const effectiveFrom = from || to;
+        onDateRange(to ? normalizeRange(effectiveFrom, to) : null);
+      }
+    }, 350);
+  };
+
+  const clearRange = () => {
+    if (rangeCommitTimer.current != null) {
+      window.clearTimeout(rangeCommitTimer.current);
+      rangeCommitTimer.current = null;
+    }
+    setDraftFrom("");
+    setDraftTo("");
+    onDateRange(null);
+  };
   const setFrom = (v: string) => {
-    const to = rTo || v;
-    onDateRange(v ? normalizeRange(v, to) : null);
+    setDraftFrom(v);
+    scheduleRangeCommit(v, draftTo, "from");
   };
   const setTo = (v: string) => {
-    const from = rFrom || v;
-    onDateRange(v ? normalizeRange(from, v) : null);
+    setDraftTo(v);
+    scheduleRangeCommit(draftFrom, v, "to");
   };
 
   const selectPassengerFlow = () => {
@@ -371,18 +519,14 @@ export function NationwideKpiBar({
 
   return (
     <div className="rased-kpi-bar" dir={isAr ? "rtl" : "ltr"}>
-      <div className={`rased-kpi-bar-metrics ${portScoped ? "is-port-scoped" : ""}`}>
+      <div className={`rased-kpi-bar-metrics ${portScoped ? "is-port-scoped" : ""} ${showWaitKpi ? "has-wait" : ""}`}>
         <div
           className="rased-kpi-bar-item"
           title={trafficTitle}
         >
           <div className="rased-kpi-bar-copy">
-            <KpiValue value={roll.vehicles} lang={lang} />
-            <div className="rased-kpi-bar-lbl">
-              {portScoped
-                ? (isAr ? "الحركة المتوقعة في الساعة - لهذا المنفذ" : "Predicted hourly traffic - this port")
-                : (isAr ? "الحركة المتوقعة في الساعة" : "Predicted hourly traffic")}
-            </div>
+            <KpiValue value={vehiclesValue} lang={lang} />
+            <div className="rased-kpi-bar-lbl">{trafficLabel}</div>
           </div>
           <KpiIcon type="traffic" />
         </div>
@@ -394,12 +538,8 @@ export function NationwideKpiBar({
           title={passengerTitle}
         >
           <div className="rased-kpi-bar-copy">
-            <KpiValue value={roll.passengers} lang={lang} />
-            <div className="rased-kpi-bar-lbl">
-              {portScoped
-                ? (isAr ? `الركاب ${periodLabelAr} - لهذا المنفذ` : `Passengers ${periodLabelEn} - this port`)
-                : (isAr ? `الركاب ${periodLabelAr}` : `Passengers ${periodLabelEn}`)}
-            </div>
+            <KpiValue value={passengersValue} lang={lang} />
+            <div className="rased-kpi-bar-lbl">{passengersLabel}</div>
           </div>
           <KpiIcon type="passengers" />
         </div>
@@ -411,15 +551,36 @@ export function NationwideKpiBar({
           title={cargoTitle}
         >
           <div className="rased-kpi-bar-copy">
-            <KpiValue value={roll.trucks} lang={lang} />
-            <div className="rased-kpi-bar-lbl">
-              {portScoped
-                ? (isAr ? `الشحن ${periodLabelAr} - لهذا المنفذ` : `Cargo ${periodLabelEn} - this port`)
-                : (isAr ? `الشحن ${periodLabelAr}` : `Cargo ${periodLabelEn}`)}
-            </div>
+            <KpiValue value={cargoValue} lang={lang} />
+            <div className="rased-kpi-bar-lbl">{cargoLabel}</div>
           </div>
           <KpiIcon type="cargo" />
         </div>
+
+        {showWaitKpi && (
+          <>
+            <div className="rased-kpi-bar-sep" />
+            <div
+              className="rased-kpi-bar-item"
+              title={
+                isAr
+                  ? "وقت انتظار 90% من الحركة اليوم حسب بيانات الموارد"
+                  : "Today's P90 waiting time from QMO resource data"
+              }
+            >
+              <div className="rased-kpi-bar-copy">
+                <div className="rased-kpi-bar-val" dir={isAr ? "rtl" : "ltr"}>
+                  <span className="rased-kpi-bar-val-num" dir="ltr">{formatNum(waitP90Min ?? 0, lang)}</span>
+                  <span className="rased-kpi-bar-val-unit">{isAr ? "دقيقة" : "min"}</span>
+                </div>
+                <div className="rased-kpi-bar-lbl">
+                  {isAr ? "وقت الانتظار الحالي" : "Current waiting time"}
+                </div>
+              </div>
+              <KpiIcon type="wait" />
+            </div>
+          </>
+        )}
 
         {!portScoped && (
           <>
@@ -491,7 +652,7 @@ export function NationwideKpiBar({
                 <input
                   type="date"
                   className="rased-date-input"
-                  value={rFrom}
+                  value={draftFrom}
                   onClick={(event) => openDateInput(event.currentTarget)}
                   onChange={(e) => setFrom(e.target.value)}
                 />
@@ -505,7 +666,7 @@ export function NationwideKpiBar({
                 <input
                   type="date"
                   className="rased-date-input"
-                  value={rTo}
+                  value={draftTo}
                   onClick={(event) => openDateInput(event.currentTarget)}
                   onChange={(e) => setTo(e.target.value)}
                 />
