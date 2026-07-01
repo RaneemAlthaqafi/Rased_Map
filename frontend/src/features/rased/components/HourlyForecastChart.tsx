@@ -23,6 +23,9 @@ interface Props {
   lang: "ar" | "en";
   accent?: string;
   mode?: "dark" | "light";
+  /** Plot height in px — the dashboard derives it from the viewport so the
+      chart card fills its grid row instead of floating in it. */
+  height?: number;
 }
 
 function flowForGroup(group: number): FlowType {
@@ -39,7 +42,7 @@ function movementForGroup(group: number): MovementType {
  * wording is gone). Per product spec only hourly *predictions* exist; there are
  * no hourly actuals, so a single current-movement line is drawn.
  */
-export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }: Props) {
+export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark", height = 300 }: Props) {
   const isAr = lang === "ar";
   const [rows, setRows] = useState<HourlyForecastPoint[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -101,7 +104,7 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark" }
       yAxisTitleAr={yAxisTitle(flow, lang)}
       series={series}
       showLastYear={false}
-      height={300}
+      height={height}
       mode={mode}
       lang={lang}
     />

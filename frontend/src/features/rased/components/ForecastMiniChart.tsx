@@ -31,6 +31,8 @@ interface Props {
   mode?: "dark" | "light";
   /** Called with the YYYY-MM-DD date when the user clicks a point on the chart. */
   onPointClick?: (date: string) => void;
+  /** Plot height in px (viewport-derived by the dashboard). */
+  height?: number;
 }
 
 export function ForecastMiniChart({
@@ -43,6 +45,7 @@ export function ForecastMiniChart({
   mode = "dark",
   eventsByDate,
   onPointClick,
+  height = 300,
 }: Props) {
   if (!series.length) return null;
 
@@ -80,13 +83,14 @@ export function ForecastMiniChart({
       mode={mode}
       eventsByDate={eventsByDate}
       onPointClick={onPointClick}
+      height={height}
     />
   );
 }
 
 /* ── Unified week/month chart (actual + expected + last-year) ──────────────── */
 function MergedChart({
-  series, pickPredicted, pickActual, period, metric, lang, mode, eventsByDate, onPointClick,
+  series, pickPredicted, pickActual, period, metric, lang, mode, eventsByDate, onPointClick, height = 300,
 }: {
   series: ForecastSeriesPoint[];
   pickPredicted: (s: ForecastSeriesPoint) => number;
@@ -97,6 +101,7 @@ function MergedChart({
   mode: "dark" | "light";
   eventsByDate?: Map<string, EventInfo[]>;
   onPointClick?: (date: string) => void;
+  height?: number;
 }) {
   const [showLastYear, setShowLastYear] = useState(false);
   const flow: FlowType = metric === "trucks" ? "trucks" : "passengers";
@@ -161,7 +166,7 @@ function MergedChart({
       onSelectIndex={onPointClick ? (i) => { const p = series[i]; if (p) onPointClick(p.date); } : undefined}
       mode={mode}
       lang={lang}
-      height={300}
+      height={height}
     />
   );
 }

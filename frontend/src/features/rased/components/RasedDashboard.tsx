@@ -170,6 +170,29 @@ function buildResourceStacks(tables: QmoResourceTableResponse[], activeGroup: Tr
   return Array.from(byShift.values()).sort((a, b) => Number(a.shiftId) - Number(b.shiftId));
 }
 
+/**
+ * Chart plot height derived from the viewport so both stacked center cards
+ * fit the column without scrolling on the common operator screens:
+ * 1080p → ~300px each, 900p → ~245px, floor 230 keeps axes readable,
+ * cap 340 stops charts from ballooning on control-room walls.
+ */
+function chartHeightForViewport(viewportH: number): number {
+  return Math.max(230, Math.min(340, Math.round((viewportH - 470) / 2)));
+}
+
+function useChartHeight(): number {
+  const [height, setHeight] = useState(() =>
+    typeof window === "undefined" ? 300 : chartHeightForViewport(window.innerHeight),
+  );
+  useEffect(() => {
+    const update = () => setHeight(chartHeightForViewport(window.innerHeight));
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return height;
+}
+
 function addUtcDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -393,6 +416,7 @@ export function RasedDashboard({
   const portCdNum = parseInt(port.portCd, 10);
   const activeGroup = trafficGroupFromSegment(segment, passengerDirection) as TrafficGroup;
   const [selectedResourceShiftId, setSelectedResourceShiftId] = useState<string | null>(null);
+  const chartHeight = useChartHeight();
 
   const { mergedSeries, windowSeries, chartEventsByDate, forecastLoading, hasPredictions } =
     usePortForecast({ port, timeframe, dateRange });
@@ -489,6 +513,7 @@ export function RasedDashboard({
                 date={selectedDate}
                 lang={lang}
                 mode={shellTheme}
+                height={chartHeight}
               />
             ) : forecastLoading && windowed.length === 0 ? (
               <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
@@ -503,6 +528,7 @@ export function RasedDashboard({
                 eventsByDate={chartEventsByDate}
                 mode={shellTheme}
                 onPointClick={onDrilldownDateChange}
+                height={chartHeight}
               />
             )}
           </div>
@@ -543,6 +569,7 @@ export function RasedDashboard({
                     date={selectedDrilldownDate}
                     lang={lang}
                     mode={shellTheme}
+                    height={Math.max(210, chartHeight - 40)}
                   />
                 </div>
               </>
