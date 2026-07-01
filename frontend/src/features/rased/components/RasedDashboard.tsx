@@ -250,6 +250,19 @@ function ResourceReadinessStrip({
     return () => { cancelled = true; };
   }, [portCd, qmoDates.length, qmoDatesKey]);
 
+  const availableShiftIds = useMemo(
+    () => new Set(buildResourceStacks(tables, activeGroup).map((shift) => shift.shiftId)),
+    [tables, activeGroup],
+  );
+
+  // If the (auto-)selected munaubah has no bar for the active flow there is
+  // nothing to click to release it — drop the lock so the table never
+  // dead-ends on an empty filter.
+  useEffect(() => {
+    if (state !== "ready" || !selectedShiftId) return;
+    if (!availableShiftIds.has(selectedShiftId)) onShiftSelect(null);
+  }, [state, selectedShiftId, availableShiftIds, onShiftSelect]);
+
   if (state === "loading") {
     return <div className="rased-gmo-strip is-loading">{isAr ? "جارٍ تحميل الموارد…" : "Loading resources…"}</div>;
   }
