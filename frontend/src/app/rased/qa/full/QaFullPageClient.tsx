@@ -16,10 +16,13 @@ export function QaFullPageClient() {
     const tf = params.get("tf");
     const theme = params.get("theme");
     const langParam = params.get("lang");
+    const dateParam = params.get("date");
+    const selectedDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : undefined;
     if (langParam === "en" || langParam === "ar") setLang(langParam);
     setInitial({
       portCd: params.get("port"),
       timeframe: tf === "week" || tf === "month" || tf === "day" ? (tf as Timeframe) : undefined,
+      selectedDate,
       theme: theme === "light" ? "light" : theme === "dark" ? "dark" : undefined,
     });
   }, [setLang]);

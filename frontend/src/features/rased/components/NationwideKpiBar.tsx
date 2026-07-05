@@ -446,8 +446,9 @@ export function NationwideKpiBar({
     { k: "low", ar: "منخفض", en: "Low", color: "#4FBBBD" },
   ];
 
-  const rFrom = dateRange?.from ?? "";
-  const rTo = dateRange?.to ?? "";
+  const defaultRangeDate = todayKey();
+  const rFrom = dateRange?.from ?? defaultRangeDate;
+  const rTo = dateRange?.to ?? dateRange?.from ?? defaultRangeDate;
 
   // Draft + debounce: typing a date in the native input fires a change per
   // keystroke (with bogus intermediate years). The drafts keep the inputs
@@ -482,8 +483,8 @@ export function NationwideKpiBar({
       window.clearTimeout(rangeCommitTimer.current);
       rangeCommitTimer.current = null;
     }
-    setDraftFrom("");
-    setDraftTo("");
+    setDraftFrom(defaultRangeDate);
+    setDraftTo(defaultRangeDate);
     onDateRange(null);
   };
   const setFrom = (v: string) => {

@@ -73,6 +73,7 @@ export interface RasedPageInitialState {
   /** Pre-select a port (QA harness / deep links). */
   portCd?: string | null;
   timeframe?: Timeframe;
+  selectedDate?: string;
   theme?: "dark" | "light";
 }
 
@@ -86,7 +87,7 @@ export function RasedPageContent({ initial }: { initial?: RasedPageInitialState 
   const [selectedPortCd, setSelectedPortCd] = useState<string | null>(initial?.portCd ?? null);
   const [timeframe, setTimeframe] = useState<Timeframe>(initial?.timeframe ?? "day");
   const [dateRange, setDateRange] = useState<DateRange | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>(todayKey);
+  const [selectedDate, setSelectedDate] = useState<string>(initial?.selectedDate ?? todayKey);
   const [congestionFilter, setCongestionFilter] = useState<CongestionFilter>("all");
   const [panelSegment, setPanelSegment] = useState<PanelSegment>(initial?.portCd ? "car_in" : "general");
   const [passengerDirection, setPassengerDirection] = useState<1 | 2>(1);
@@ -97,7 +98,7 @@ export function RasedPageContent({ initial }: { initial?: RasedPageInitialState 
 
   // Drives ONLY the secondary chart (week/month). Kept separate from the global
   // `timeframe` so clicking a point on the main chart never changes the period.
-  const [selectedDrilldownDate, setSelectedDrilldownDate] = useState<string>(todayKey);
+  const [selectedDrilldownDate, setSelectedDrilldownDate] = useState<string>(initial?.selectedDate ?? todayKey);
   const [rightColumnCollapsed, setRightColumnCollapsed] = useState(false);
   const [, startFilterTransition] = useTransition();
 
