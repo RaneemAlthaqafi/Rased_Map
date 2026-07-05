@@ -115,6 +115,112 @@ export interface EventInfo {
   category?: string | null;   // Religious / Sports / Cultural / ...
 }
 
+export interface QmoResourcePayload {
+  shiftSummaries: Array<{
+    shiftId: string;
+    shiftName: string;
+    shiftNameEn: string;
+    startTime: string;
+    endTime: string;
+    totalEmployees: number;
+    activeLanes: number;
+    checkpointAllocation: number;
+    xrayAllocation: number;
+    utilizationPercent: number;
+    operationalLoad: number;
+    statusColor: "green" | "amber" | "red";
+  }>;
+  laneAllocations: Array<{
+    laneId: string;
+    laneType: "passenger_car" | "truck" | "bus" | "express" | "inspection";
+    assignedShift: string;
+    forecastLoad: number;
+    staffCount: number;
+    utilizationPercent: number;
+    checkpointAssigned: number;
+    xrayAssigned: number;
+  }>;
+  totalCheckpointStaff: number;
+  totalXrayStaff: number;
+  totalInspectionResources: number;
+}
+
+export interface QmoScenario {
+  id: number;
+  is_baseline: boolean;
+  created_at: string | null;
+  has_results: boolean;
+}
+
+export interface QmoRunResult {
+  scenario_id: number;
+  port: string;
+  lanes_rows: number;
+  vehicle_stage_rows?: number;
+  vehicle_level_rows?: number;
+  daily_metrics_rows: number;
+  shift_summary_rows: number;
+  dates_processed: number;
+}
+
+export interface QmoLaneResult {
+  portName: string;
+  laneType: string;
+  direction: string;
+  stage: string;
+  typeTrack: string;
+  date: string;
+  shift: string;
+  hour: number;
+  stageVolume: number;
+  idealLanes: number;
+  lanesToOpen: number;
+  employeesAssigned: number;
+  availableManpower: number;
+  employeeConstrained: string;
+  laneCapacity: number;
+  vehiclesToWait: number;
+  vehiclesNoWait: number;
+  utilizationPct: number | null;
+  status: string;
+  suggestedExtraLanes: number;
+  suggestedExtraStaff: number;
+}
+
+export interface QmoVehicleStageResult {
+  portName: string;
+  laneType: string;
+  direction: string;
+  typeTrack: string;
+  stage: string;
+  date: string;
+  shift: string;
+  hour: number;
+  vehicleId: string;
+  laneId: number | null;
+  processTimeSec: number | null;
+  maxWaitMin: number | null;
+  volume: number | null;
+  vehiclesNoWait: number | null;
+}
+
+export interface QmoVehicleLevelResult {
+  portName: string;
+  laneType: string;
+  direction: string;
+  typeTrack: string;
+  date: string;
+  shift: string;
+  hour: number;
+  vehicleId: string;
+  totalProcessTimeSec: number | null;
+  totalWaitTimeSec: number | null;
+  waitTimePct: number | null;
+  totalProcessTimeMin: number | null;
+  totalWaitTimeMin: number | null;
+  maxWaitMin: number | null;
+}
+
 export interface EventsUploadResult {
   status: string;
   rows_parsed: number;
@@ -308,6 +414,102 @@ export async function fetchEvents(params: {
 }
 
 // Diagnostic — returns the integration audit (sources, coverage, gaps).
+export async function fetchQmoResources(params?: {
+  port_cd?: number;
+  port_name?: string;
+  date?: string;
+  scenario_id?: number;
+}): Promise<QmoResourcePayload> {
+  const sp = new URLSearchParams();
+  if (params?.port_cd != null) sp.set("port_cd", String(params.port_cd));
+  if (params?.port_name) sp.set("port_name", params.port_name);
+  if (params?.date) sp.set("date", params.date);
+  if (params?.scenario_id != null) sp.set("scenario_id", String(params.scenario_id));
+  const qs = sp.toString();
+  return fetchJson<QmoResourcePayload>(`${API_BASE}/api/qmo/resources${qs ? `?${qs}` : ""}`);
+}
+
+export async function fetchQmoScenarios(): Promise<QmoScenario[]> {
+  return fetchJson<QmoScenario[]>(`${API_BASE}/api/qmo/scenarios`);
+}
+
+export async function createQmoScenario(): Promise<QmoScenario> {
+  const res = await fetch(`${API_BASE}/api/qmo/scenarios`, { method: "POST" });
+  if (!res.ok) throw new Error(`QMO scenario create failed (${res.status}): ${await res.text()}`);
+  return res.json();
+}
+
+export async function syncQmoRasedVolume(): Promise<unknown> {
+  const res = await fetch(`${API_BASE}/api/qmo/sync/rased-volume`, { method: "POST" });
+  if (!res.ok) throw new Error(`QMO sync failed (${res.status}): ${await res.text()}`);
+  return res.json();
+}
+
+export async function calculateQmoScenario(
+  scenarioId: number,
+  params?: { port_cd?: number; port_name?: string },
+): Promise<QmoRunResult> {
+  const sp = new URLSearchParams();
+  if (params?.port_cd != null) sp.set("port_cd", String(params.port_cd));
+  if (params?.port_name) sp.set("port_name", params.port_name);
+  const qs = sp.toString();
+  const res = await fetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/calculate${qs ? `?${qs}` : ""}`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`QMO calculation failed (${res.status}): ${await res.text()}`);
+  return res.json();
+}
+
+export async function fetchQmoLanes(
+  scenarioId: number,
+  portName: string,
+  params?: { date?: string; hour?: number; stage?: string; status?: string; limit?: number },
+): Promise<QmoLaneResult[]> {
+  const sp = new URLSearchParams();
+  if (params?.date) sp.set("date", params.date);
+  if (params?.hour != null) sp.set("hour", String(params.hour));
+  if (params?.stage) sp.set("stage", params.stage);
+  if (params?.status) sp.set("status", params.status);
+  if (params?.limit != null) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return fetchJson<QmoLaneResult[]>(
+    `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/lanes${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export async function fetchQmoVehicleStage(
+  scenarioId: number,
+  portName: string,
+  params?: { date?: string; hour?: number; vehicle_id?: string; stage?: string; limit?: number },
+): Promise<QmoVehicleStageResult[]> {
+  const sp = new URLSearchParams();
+  if (params?.date) sp.set("date", params.date);
+  if (params?.hour != null) sp.set("hour", String(params.hour));
+  if (params?.vehicle_id) sp.set("vehicle_id", params.vehicle_id);
+  if (params?.stage) sp.set("stage", params.stage);
+  if (params?.limit != null) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return fetchJson<QmoVehicleStageResult[]>(
+    `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/vehicle-stage${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export async function fetchQmoVehicleLevel(
+  scenarioId: number,
+  portName: string,
+  params?: { date?: string; hour?: number; vehicle_id?: string; limit?: number },
+): Promise<QmoVehicleLevelResult[]> {
+  const sp = new URLSearchParams();
+  if (params?.date) sp.set("date", params.date);
+  if (params?.hour != null) sp.set("hour", String(params.hour));
+  if (params?.vehicle_id) sp.set("vehicle_id", params.vehicle_id);
+  if (params?.limit != null) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return fetchJson<QmoVehicleLevelResult[]>(
+    `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/vehicle-level${qs ? `?${qs}` : ""}`,
+  );
+}
+
 export async function fetchDataQuality(): Promise<unknown> {
   return fetchJson(`${API_BASE}/api/debug/data-quality`);
 }

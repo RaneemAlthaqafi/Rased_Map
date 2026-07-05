@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api.router import router
 from .config import ACTUALS_PATH, ALIGNED_PATH, CORS_ORIGINS, EVENTS_PATH, EXCEL_PATH
 from .services import data_store
+from .services.qmo.service import init_qmo
 
 
 @asynccontextmanager
@@ -67,6 +68,12 @@ async def lifespan(app: FastAPI):
             print(f"[rased] Could not auto-load events: {e}")
     else:
         print("[rased] No events file — upload via POST /api/upload/events")
+
+    try:
+        init_qmo()
+        print("[rased] QMO database ready")
+    except Exception as e:
+        print(f"[rased] Could not initialize QMO database: {e}")
     yield
 
 

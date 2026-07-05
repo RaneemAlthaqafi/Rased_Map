@@ -1,23 +1,8 @@
 import type { Metadata } from "next";
 import Script from "next/script";
-import { IBM_Plex_Sans_Arabic, Inter } from "next/font/google";
 import { Providers } from "./Providers";
 import { VersionWatcher } from "./VersionWatcher";
 import "./globals.css";
-
-const plexAr = IBM_Plex_Sans_Arabic({
-  subsets: ["arabic"],
-  weight: ["300", "400", "500", "600", "700"],
-  variable: "--font-plex-ar",
-  display: "swap",
-});
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-inter",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "راصد · معلومات حركة المنافذ",
@@ -28,7 +13,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const build = process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev";
   return (
-    <html lang="ar" suppressHydrationWarning className={`${plexAr.variable} ${inter.variable}`}>
+    <html lang="ar" suppressHydrationWarning>
       <head>
         {/* Aggressive cache busting via meta — protects users behind corporate
             proxies that strip HTTP cache headers but still honour pragmas. */}

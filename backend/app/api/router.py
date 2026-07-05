@@ -24,6 +24,7 @@ from ..models.schemas import (
     UploadResult,
 )
 from ..services import data_store
+from ..services.qmo import service as qmo_service
 
 router = APIRouter(prefix="/api", tags=["rased"])
 
@@ -309,6 +310,150 @@ def events(
     return data_store.get_events_for_port(
         port_cd=port_cd, date=date, date_from=date_from, date_to=date_to
     )
+
+
+@router.get("/qmo/resources")
+def qmo_resources(
+    port_cd: int | None = Query(None, description="Port code"),
+    port_name: str | None = Query(None, description="QMO port name"),
+    date: str | None = Query(None, description="YYYY-MM-DD"),
+    scenario_id: int | None = Query(None, description="QMO scenario id"),
+):
+    """Return calculated QMO resources in the dashboard-facing shape."""
+    resources = qmo_service.get_dashboard_resources(
+        port_cd=port_cd,
+        port_name=port_name,
+        date=date,
+        scenario_id=scenario_id,
+    )
+    if resources is None:
+        raise HTTPException(status_code=404, detail="No calculated QMO resources found")
+    return resources
+
+
+@router.get("/qmo/scenarios")
+def qmo_scenarios():
+    """List QMO baseline and editable scenarios."""
+    return qmo_service.list_scenarios()
+
+
+@router.post("/qmo/scenarios")
+def qmo_create_scenario():
+    """Create an editable QMO scenario copied from the baseline."""
+    try:
+        return qmo_service.create_scenario()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.post("/qmo/data/import")
+def qmo_import_data(
+    port_csv: str | None = Query(None, description="Path to QMO port configuration CSV"),
+    employee_csv: str | None = Query(None, description="Path to QMO employee CSV"),
+    volume_csv: str | None = Query(None, description="Path to QMO hourly volume CSV"),
+):
+    """Import original QMO CSV inputs into the local QMO baseline scenario."""
+    if not any([port_csv, employee_csv, volume_csv]):
+        raise HTTPException(status_code=400, detail="Provide at least one CSV path")
+    return {"status": "imported", **qmo_service.import_csv_data(port_csv, employee_csv, volume_csv)}
+
+
+@router.post("/qmo/sync/rased-volume")
+def qmo_sync_rased_volume():
+    """Sync the currently loaded Rased hourly predictions into QMO volume input."""
+    try:
+        return {"status": "synced", **qmo_service.sync_rased_volume_predictions()}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.post("/qmo/scenarios/{scenario_id}/calculate")
+def qmo_calculate(
+    scenario_id: int,
+    port_cd: int | None = Query(None, description="Optional Rased port code"),
+    port_name: str | None = Query(None, description="Optional QMO port name"),
+):
+    """Run the QMO calculation for a scenario, optionally scoped to one port."""
+    try:
+        resolved_port = port_name or qmo_service.port_name_for_code(port_cd)
+        return qmo_service.calculate(scenario_id, port_name=resolved_port)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/lanes")
+def qmo_lanes(
+    scenario_id: int,
+    port_name: str,
+    date: str | None = Query(None),
+    hour: int | None = Query(None),
+    stage: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(1000, ge=1, le=10000),
+):
+    return qmo_service.get_lanes(
+        scenario_id=scenario_id,
+        port_name=port_name,
+        date=date,
+        hour=hour,
+        stage=stage,
+        status=status,
+        limit=limit,
+    )
+
+
+@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/daily")
+def qmo_daily(scenario_id: int, port_name: str):
+    return qmo_service.get_daily_metrics(scenario_id=scenario_id, port_name=port_name)
+
+
+@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/vehicle-stage")
+def qmo_vehicle_stage(
+    scenario_id: int,
+    port_name: str,
+    date: str | None = Query(None),
+    hour: int | None = Query(None),
+    vehicle_id: str | None = Query(None),
+    stage: str | None = Query(None),
+    limit: int = Query(1000, ge=1, le=10000),
+):
+    return qmo_service.get_vehicle_stage(
+        scenario_id=scenario_id,
+        port_name=port_name,
+        date=date,
+        hour=hour,
+        vehicle_id=vehicle_id,
+        stage=stage,
+        limit=limit,
+    )
+
+
+@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/vehicle-level")
+def qmo_vehicle_level(
+    scenario_id: int,
+    port_name: str,
+    date: str | None = Query(None),
+    hour: int | None = Query(None),
+    vehicle_id: str | None = Query(None),
+    limit: int = Query(1000, ge=1, le=10000),
+):
+    return qmo_service.get_vehicle_level(
+        scenario_id=scenario_id,
+        port_name=port_name,
+        date=date,
+        hour=hour,
+        vehicle_id=vehicle_id,
+        limit=limit,
+    )
+
+
+@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/shifts")
+def qmo_shifts(
+    scenario_id: int,
+    port_name: str,
+    date: str | None = Query(None),
+):
+    return qmo_service.get_shift_summaries(scenario_id=scenario_id, port_name=port_name, date=date)
 
 
 # ─── Debug / diagnostic endpoints ─────────────────────────────────────────────
