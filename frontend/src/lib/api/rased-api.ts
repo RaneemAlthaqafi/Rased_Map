@@ -221,6 +221,30 @@ export interface QmoVehicleLevelResult {
   maxWaitMin: number | null;
 }
 
+export interface QmoPortConfigRow {
+  id: number;
+  portName: string;
+  laneType: string;
+  direction: string;
+  typeTrack: string;
+  stage: string;
+  stagePct: number;
+  numLanes: number;
+  processTimeSec: number;
+  maxWaitMin: number;
+  lanesPerEmployee: number;
+  employeeRole: string | null;
+}
+
+export interface QmoEmployeeRow {
+  id: number;
+  portName: string;
+  employeeRole: string;
+  shift1: number;
+  shift2: number;
+  shift3: number;
+}
+
 export interface EventsUploadResult {
   status: string;
   rows_parsed: number;
@@ -436,6 +460,65 @@ export async function fetchQmoScenarios(): Promise<QmoScenario[]> {
 export async function createQmoScenario(): Promise<QmoScenario> {
   const res = await fetch(`${API_BASE}/api/qmo/scenarios`, { method: "POST" });
   if (!res.ok) throw new Error(`QMO scenario create failed (${res.status}): ${await res.text()}`);
+  return res.json();
+}
+
+export async function fetchQmoPortConfig(
+  scenarioId: number,
+  params?: { port_name?: string },
+): Promise<QmoPortConfigRow[]> {
+  const sp = new URLSearchParams();
+  if (params?.port_name) sp.set("port_name", params.port_name);
+  const qs = sp.toString();
+  return fetchJson<QmoPortConfigRow[]>(
+    `${API_BASE}/api/qmo/scenarios/${scenarioId}/port-config${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export async function updateQmoPortConfig(
+  scenarioId: number,
+  configId: number,
+  payload: Partial<{
+    stage_pct: number;
+    num_lanes: number;
+    process_time_sec: number;
+    max_wait_min: number;
+    lanes_per_employee: number;
+    employee_role: string | null;
+  }>,
+): Promise<unknown> {
+  const res = await fetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/port-config/${configId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`QMO config save failed (${res.status}): ${await res.text()}`);
+  return res.json();
+}
+
+export async function fetchQmoEmployees(
+  scenarioId: number,
+  params?: { port_name?: string },
+): Promise<QmoEmployeeRow[]> {
+  const sp = new URLSearchParams();
+  if (params?.port_name) sp.set("port_name", params.port_name);
+  const qs = sp.toString();
+  return fetchJson<QmoEmployeeRow[]>(
+    `${API_BASE}/api/qmo/scenarios/${scenarioId}/employees${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export async function updateQmoEmployee(
+  scenarioId: number,
+  employeeId: number,
+  payload: Partial<{ shift_1: number; shift_2: number; shift_3: number }>,
+): Promise<unknown> {
+  const res = await fetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/employees/${employeeId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`QMO employee save failed (${res.status}): ${await res.text()}`);
   return res.json();
 }
 

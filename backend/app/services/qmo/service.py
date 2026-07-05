@@ -93,6 +93,27 @@ def port_code_for_name(port_name: str | None) -> int | None:
     return qmo.PORT_NAME_TO_CODE.get(port_name)
 
 
+def _clear_results(session: Session, scenario_id: int | None = None, port_name: str | None = None) -> int:
+    deleted = 0
+    for model in [QMOLanes, QMODailyMetrics, QMOShiftSummary, QMOVehicleStage, QMOVehicleLevel]:
+        query = session.query(model)
+        if scenario_id is not None:
+            query = query.filter(model.scenario_id == scenario_id)
+        if port_name:
+            query = query.filter(model.port_name == port_name)
+        deleted += query.delete(synchronize_session=False)
+    return deleted
+
+
+def _clean_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or text.lower() == "nan":
+        return None
+    return text
+
+
 def list_scenarios() -> list[dict[str, Any]]:
     session = get_session()
     try:
@@ -119,6 +140,117 @@ def create_scenario() -> dict[str, Any]:
         session.close()
 
 
+def list_port_config(scenario_id: int, port_name: str | None = None) -> list[dict[str, Any]]:
+    session = get_session()
+    try:
+        get_scenario(session, scenario_id)
+        query = session.query(PortConfig).filter(PortConfig.scenario_id == scenario_id)
+        if port_name:
+            query = query.filter(PortConfig.port_name == port_name)
+        rows = query.order_by(
+            PortConfig.port_name,
+            PortConfig.lane_type,
+            PortConfig.direction,
+            PortConfig.type_track,
+            PortConfig.stage,
+        ).all()
+        return [
+            {
+                "id": r.id,
+                "portName": r.port_name,
+                "laneType": r.lane_type,
+                "direction": r.direction,
+                "typeTrack": r.type_track,
+                "stage": r.stage,
+                "stagePct": r.stage_pct,
+                "numLanes": r.num_lanes,
+                "processTimeSec": r.process_time_sec,
+                "maxWaitMin": r.max_wait_min,
+                "lanesPerEmployee": r.lanes_per_employee,
+                "employeeRole": _clean_text(r.employee_role),
+            }
+            for r in rows
+        ]
+    finally:
+        session.close()
+
+
+def update_port_config(scenario_id: int, config_id: int, values: dict[str, Any]) -> dict[str, Any]:
+    allowed = {
+        "stage_pct": "stage_pct",
+        "num_lanes": "num_lanes",
+        "process_time_sec": "process_time_sec",
+        "max_wait_min": "max_wait_min",
+        "lanes_per_employee": "lanes_per_employee",
+        "employee_role": "employee_role",
+    }
+    session = get_session()
+    try:
+        get_scenario(session, scenario_id)
+        row = session.query(PortConfig).filter(
+            PortConfig.scenario_id == scenario_id,
+            PortConfig.id == config_id,
+        ).first()
+        if row is None:
+            raise ValueError(f"Port config row {config_id} not found for scenario {scenario_id}")
+        for key, attr in allowed.items():
+            if key in values and values[key] is not None:
+                setattr(row, attr, _clean_text(values[key]) if attr == "employee_role" else values[key])
+        cleared = _clear_results(session, scenario_id=scenario_id, port_name=row.port_name)
+        session.commit()
+        return {"id": row.id, "scenario_id": scenario_id, "port_name": row.port_name, "cleared_results": cleared}
+    finally:
+        session.close()
+
+
+def list_employees(scenario_id: int, port_name: str | None = None) -> list[dict[str, Any]]:
+    session = get_session()
+    try:
+        get_scenario(session, scenario_id)
+        query = session.query(Employee).filter(Employee.scenario_id == scenario_id)
+        if port_name:
+            query = query.filter(Employee.port_name == port_name)
+        rows = query.order_by(Employee.port_name, Employee.employee_role).all()
+        return [
+            {
+                "id": r.id,
+                "portName": r.port_name,
+                "employeeRole": r.employee_role,
+                "shift1": r.shift_1,
+                "shift2": r.shift_2,
+                "shift3": r.shift_3,
+            }
+            for r in rows
+        ]
+    finally:
+        session.close()
+
+
+def update_employee(scenario_id: int, employee_id: int, values: dict[str, Any]) -> dict[str, Any]:
+    allowed = {
+        "shift_1": "shift_1",
+        "shift_2": "shift_2",
+        "shift_3": "shift_3",
+    }
+    session = get_session()
+    try:
+        get_scenario(session, scenario_id)
+        row = session.query(Employee).filter(
+            Employee.scenario_id == scenario_id,
+            Employee.id == employee_id,
+        ).first()
+        if row is None:
+            raise ValueError(f"Employee row {employee_id} not found for scenario {scenario_id}")
+        for key, attr in allowed.items():
+            if key in values and values[key] is not None:
+                setattr(row, attr, values[key])
+        cleared = _clear_results(session, scenario_id=scenario_id, port_name=row.port_name)
+        session.commit()
+        return {"id": row.id, "scenario_id": scenario_id, "port_name": row.port_name, "cleared_results": cleared}
+    finally:
+        session.close()
+
+
 def import_csv_data(
     port_csv: str | None = None,
     employee_csv: str | None = None,
@@ -130,13 +262,17 @@ def import_csv_data(
         result: dict[str, Any] = {"baseline_id": baseline.id}
         if port_csv:
             session.query(PortConfig).filter(PortConfig.scenario_id == baseline.id).delete()
+            _clear_results(session, scenario_id=baseline.id)
             session.commit()
             result["port_config_rows"] = import_port_config(session, port_csv, baseline.id)
         if employee_csv:
             session.query(Employee).filter(Employee.scenario_id == baseline.id).delete()
+            _clear_results(session, scenario_id=baseline.id)
             session.commit()
             result["employee_rows"] = import_employees(session, employee_csv, baseline.id)
         if volume_csv:
+            _clear_results(session)
+            session.commit()
             result["volume_rows"] = import_volume(session, volume_csv)
         return result
     finally:
@@ -196,10 +332,11 @@ def sync_rased_volume_predictions() -> dict[str, Any]:
 
     session = get_session()
     try:
+        cleared = _clear_results(session)
         session.query(VolumePrediction).delete()
         session.add_all(rows)
         session.commit()
-        return {"volume_rows": len(rows), "value_column": value_col}
+        return {"volume_rows": len(rows), "value_column": value_col, "cleared_results": cleared}
     finally:
         session.close()
 

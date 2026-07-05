@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import shutil
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
 
 from ..services.excel_parser import detect_schema
 
@@ -342,6 +342,56 @@ def qmo_create_scenario():
     """Create an editable QMO scenario copied from the baseline."""
     try:
         return qmo_service.create_scenario()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/qmo/scenarios/{scenario_id}/port-config")
+def qmo_port_config(
+    scenario_id: int,
+    port_name: str | None = Query(None, description="Optional QMO port name"),
+):
+    """List editable QMO port capacity and stage configuration rows."""
+    try:
+        return qmo_service.list_port_config(scenario_id, port_name=port_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.patch("/qmo/scenarios/{scenario_id}/port-config/{config_id}")
+def qmo_update_port_config(
+    scenario_id: int,
+    config_id: int,
+    payload: dict = Body(...),
+):
+    """Update one QMO port configuration row and clear stale calculated results."""
+    try:
+        return qmo_service.update_port_config(scenario_id, config_id, payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/qmo/scenarios/{scenario_id}/employees")
+def qmo_employees(
+    scenario_id: int,
+    port_name: str | None = Query(None, description="Optional QMO port name"),
+):
+    """List editable QMO employee shift rows."""
+    try:
+        return qmo_service.list_employees(scenario_id, port_name=port_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.patch("/qmo/scenarios/{scenario_id}/employees/{employee_id}")
+def qmo_update_employee(
+    scenario_id: int,
+    employee_id: int,
+    payload: dict = Body(...),
+):
+    """Update one QMO employee row and clear stale calculated results."""
+    try:
+        return qmo_service.update_employee(scenario_id, employee_id, payload)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
