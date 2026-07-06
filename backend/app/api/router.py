@@ -457,46 +457,6 @@ def qmo_daily(scenario_id: int, port_name: str):
     return qmo_service.get_daily_metrics(scenario_id=scenario_id, port_name=port_name)
 
 
-@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/vehicle-stage")
-def qmo_vehicle_stage(
-    scenario_id: int,
-    port_name: str,
-    date: str | None = Query(None),
-    hour: int | None = Query(None),
-    vehicle_id: str | None = Query(None),
-    stage: str | None = Query(None),
-    limit: int = Query(1000, ge=1, le=10000),
-):
-    return qmo_service.get_vehicle_stage(
-        scenario_id=scenario_id,
-        port_name=port_name,
-        date=date,
-        hour=hour,
-        vehicle_id=vehicle_id,
-        stage=stage,
-        limit=limit,
-    )
-
-
-@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/vehicle-level")
-def qmo_vehicle_level(
-    scenario_id: int,
-    port_name: str,
-    date: str | None = Query(None),
-    hour: int | None = Query(None),
-    vehicle_id: str | None = Query(None),
-    limit: int = Query(1000, ge=1, le=10000),
-):
-    return qmo_service.get_vehicle_level(
-        scenario_id=scenario_id,
-        port_name=port_name,
-        date=date,
-        hour=hour,
-        vehicle_id=vehicle_id,
-        limit=limit,
-    )
-
-
 @router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/shifts")
 def qmo_shifts(
     scenario_id: int,

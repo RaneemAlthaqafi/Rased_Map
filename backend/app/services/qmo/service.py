@@ -20,8 +20,6 @@ from .models import (
     QMODailyMetrics,
     QMOLanes,
     QMOShiftSummary,
-    QMOVehicleLevel,
-    QMOVehicleStage,
     Scenario,
     VolumePrediction,
     create_all_tables,
@@ -95,7 +93,7 @@ def port_code_for_name(port_name: str | None) -> int | None:
 
 def _clear_results(session: Session, scenario_id: int | None = None, port_name: str | None = None) -> int:
     deleted = 0
-    for model in [QMOLanes, QMODailyMetrics, QMOShiftSummary, QMOVehicleStage, QMOVehicleLevel]:
+    for model in [QMOLanes, QMODailyMetrics, QMOShiftSummary]:
         query = session.query(model)
         if scenario_id is not None:
             query = query.filter(model.scenario_id == scenario_id)
@@ -431,106 +429,6 @@ def get_daily_metrics(scenario_id: int, port_name: str) -> list[dict[str, Any]]:
                 "waitTimeMedian": r.total_wait_time_sec_median,
                 "waitTimeMean": r.total_wait_time_sec_mean,
                 "waitTimePctMean": r.wait_time_pct_mean,
-            }
-            for r in rows
-        ]
-    finally:
-        session.close()
-
-
-def get_vehicle_stage(
-    scenario_id: int,
-    port_name: str,
-    date: str | None = None,
-    hour: int | None = None,
-    vehicle_id: str | None = None,
-    stage: str | None = None,
-    limit: int = 1000,
-) -> list[dict[str, Any]]:
-    session = get_session()
-    try:
-        query = session.query(QMOVehicleStage).filter(
-            QMOVehicleStage.scenario_id == scenario_id,
-            QMOVehicleStage.port_name == port_name,
-        )
-        if date:
-            query = query.filter(QMOVehicleStage.date == date)
-        if hour is not None:
-            query = query.filter(QMOVehicleStage.hour == hour)
-        if vehicle_id:
-            query = query.filter(QMOVehicleStage.vehicle_id == vehicle_id)
-        if stage:
-            query = query.filter(QMOVehicleStage.stage == stage)
-        rows = query.order_by(
-            QMOVehicleStage.date,
-            QMOVehicleStage.hour,
-            QMOVehicleStage.vehicle_id,
-            QMOVehicleStage.stage,
-        ).limit(limit).all()
-        return [
-            {
-                "portName": r.port_name,
-                "laneType": r.lane_type,
-                "direction": r.direction,
-                "typeTrack": r.type_track,
-                "stage": r.stage,
-                "date": r.date,
-                "shift": r.shift,
-                "hour": r.hour,
-                "vehicleId": r.vehicle_id,
-                "laneId": r.lane_id,
-                "processTimeSec": r.process_time_sec,
-                "maxWaitMin": r.max_wait_min,
-                "volume": r.volume,
-                "vehiclesNoWait": r.vehicles_no_wait,
-            }
-            for r in rows
-        ]
-    finally:
-        session.close()
-
-
-def get_vehicle_level(
-    scenario_id: int,
-    port_name: str,
-    date: str | None = None,
-    hour: int | None = None,
-    vehicle_id: str | None = None,
-    limit: int = 1000,
-) -> list[dict[str, Any]]:
-    session = get_session()
-    try:
-        query = session.query(QMOVehicleLevel).filter(
-            QMOVehicleLevel.scenario_id == scenario_id,
-            QMOVehicleLevel.port_name == port_name,
-        )
-        if date:
-            query = query.filter(QMOVehicleLevel.date == date)
-        if hour is not None:
-            query = query.filter(QMOVehicleLevel.hour == hour)
-        if vehicle_id:
-            query = query.filter(QMOVehicleLevel.vehicle_id == vehicle_id)
-        rows = query.order_by(
-            QMOVehicleLevel.date,
-            QMOVehicleLevel.hour,
-            QMOVehicleLevel.vehicle_id,
-        ).limit(limit).all()
-        return [
-            {
-                "portName": r.port_name,
-                "laneType": r.lane_type,
-                "direction": r.direction,
-                "typeTrack": r.type_track,
-                "date": r.date,
-                "shift": r.shift,
-                "hour": r.hour,
-                "vehicleId": r.vehicle_id,
-                "totalProcessTimeSec": r.total_process_time_sec,
-                "totalWaitTimeSec": r.total_wait_time_sec,
-                "waitTimePct": r.wait_time_pct,
-                "totalProcessTimeMin": r.total_process_time_min,
-                "totalWaitTimeMin": r.total_wait_time_min,
-                "maxWaitMin": r.max_wait_min,
             }
             for r in rows
         ]

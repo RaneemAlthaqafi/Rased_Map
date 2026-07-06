@@ -6,22 +6,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   calculateQmoScenario,
   createQmoScenario,
+  fetchQmoDailyMetrics,
   fetchQmoEmployees,
   fetchQmoLanes,
   fetchQmoPortConfig,
   fetchQmoScenarios,
-  fetchQmoVehicleLevel,
-  fetchQmoVehicleStage,
+  fetchQmoShifts,
   syncQmoRasedVolume,
   updateQmoEmployee,
   updateQmoPortConfig,
+  type QmoDailyMetricResult,
   type QmoEmployeeRow,
   type QmoLaneResult,
   type QmoPortConfigRow,
   type QmoRunResult,
   type QmoScenario,
-  type QmoVehicleLevelResult,
-  type QmoVehicleStageResult,
+  type QmoShiftResult,
 } from "@/lib/api/rased-api";
 
 type BusyAction =
@@ -34,7 +34,7 @@ type BusyAction =
   | "preview"
   | null;
 
-type PreviewTab = "lanes" | "vehicle-stage" | "vehicle-level";
+type PreviewTab = "lanes" | "daily" | "shifts";
 
 function toNumber(value: string, fallback: number) {
   const n = Number(value);
@@ -60,8 +60,8 @@ export default function QmoPage() {
   const [runResult, setRunResult] = useState<QmoRunResult | null>(null);
   const [tab, setTab] = useState<PreviewTab>("lanes");
   const [lanes, setLanes] = useState<QmoLaneResult[]>([]);
-  const [vehicleStage, setVehicleStage] = useState<QmoVehicleStageResult[]>([]);
-  const [vehicleLevel, setVehicleLevel] = useState<QmoVehicleLevelResult[]>([]);
+  const [dailyMetrics, setDailyMetrics] = useState<QmoDailyMetricResult[]>([]);
+  const [shifts, setShifts] = useState<QmoShiftResult[]>([]);
 
   const selectedScenario = useMemo(
     () => scenarios.find((s) => s.id === scenarioId) ?? null,
@@ -170,8 +170,8 @@ export default function QmoPage() {
       await syncQmoRasedVolume();
       setRunResult(null);
       setLanes([]);
-      setVehicleStage([]);
-      setVehicleLevel([]);
+      setDailyMetrics([]);
+      setShifts([]);
       setMessage("Rased volume synced into QMO inputs");
       await loadScenarios();
     } catch (e) {
@@ -256,12 +256,12 @@ export default function QmoPage() {
       if (nextTab === "lanes") {
         const rows = await fetchQmoLanes(scenarioId, selectedPort, shared);
         setLanes(rows);
-      } else if (nextTab === "vehicle-stage") {
-        const rows = await fetchQmoVehicleStage(scenarioId, selectedPort, shared);
-        setVehicleStage(rows);
+      } else if (nextTab === "daily") {
+        const rows = await fetchQmoDailyMetrics(scenarioId, selectedPort);
+        setDailyMetrics(rows);
       } else {
-        const rows = await fetchQmoVehicleLevel(scenarioId, selectedPort, shared);
-        setVehicleLevel(rows);
+        const rows = await fetchQmoShifts(scenarioId, selectedPort, { date: dateFilter || undefined });
+        setShifts(rows);
       }
     } catch (e) {
       setError(String(e));
@@ -494,7 +494,7 @@ export default function QmoPage() {
           </div>
           {runResult && (
             <span>
-              {runResult.lanes_rows} lanes / {runResult.vehicle_stage_rows ?? 0} stage / {runResult.vehicle_level_rows ?? 0} vehicles
+              {runResult.lanes_rows} lanes / {runResult.daily_metrics_rows} daily / {runResult.shift_summary_rows} shifts
             </span>
           )}
         </div>
@@ -502,8 +502,8 @@ export default function QmoPage() {
         <div className="qmo-preview-controls">
           <div className="qmo-tabs">
             <button type="button" className={tab === "lanes" ? "is-active" : ""} onClick={() => setPreviewTab("lanes")}>Lanes</button>
-            <button type="button" className={tab === "vehicle-stage" ? "is-active" : ""} onClick={() => setPreviewTab("vehicle-stage")}>Vehicle stage</button>
-            <button type="button" className={tab === "vehicle-level" ? "is-active" : ""} onClick={() => setPreviewTab("vehicle-level")}>Vehicle level</button>
+            <button type="button" className={tab === "daily" ? "is-active" : ""} onClick={() => setPreviewTab("daily")}>Daily</button>
+            <button type="button" className={tab === "shifts" ? "is-active" : ""} onClick={() => setPreviewTab("shifts")}>Shifts</button>
           </div>
           <label>
             <span>Date</span>
@@ -546,58 +546,62 @@ export default function QmoPage() {
             </table>
           )}
 
-          {tab === "vehicle-stage" && (
+          {tab === "daily" && (
             <table className="qmo-table">
               <thead>
                 <tr>
                   <th>Date</th>
-                  <th>Hour</th>
-                  <th>Vehicle</th>
-                  <th>Stage</th>
-                  <th>Lane</th>
-                  <th>Process sec</th>
-                  <th>Max wait</th>
+                  <th>Track</th>
+                  <th>Direction</th>
+                  <th>Process median</th>
+                  <th>Process mean</th>
+                  <th>Wait median</th>
+                  <th>Wait mean</th>
+                  <th>Wait % mean</th>
                 </tr>
               </thead>
               <tbody>
-                {vehicleStage.map((row, index) => (
-                  <tr key={`${row.vehicleId}-${row.stage}-${index}`}>
+                {dailyMetrics.map((row, index) => (
+                  <tr key={`${row.date}-${row.laneType}-${row.direction}-${index}`}>
                     <td>{row.date}</td>
-                    <td>{row.hour}</td>
-                    <td>{row.vehicleId}</td>
-                    <td>{row.stage}</td>
-                    <td>{row.laneId ?? ""}</td>
-                    <td>{row.processTimeSec ?? ""}</td>
-                    <td>{row.maxWaitMin ?? ""}</td>
+                    <td>{row.laneType} / {row.typeTrack}</td>
+                    <td>{row.direction}</td>
+                    <td>{row.processTimeMedian ?? ""}</td>
+                    <td>{row.processTimeMean ?? ""}</td>
+                    <td>{row.waitTimeMedian ?? ""}</td>
+                    <td>{row.waitTimeMean ?? ""}</td>
+                    <td>{row.waitTimePctMean ?? ""}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
 
-          {tab === "vehicle-level" && (
+          {tab === "shifts" && (
             <table className="qmo-table">
               <thead>
                 <tr>
                   <th>Date</th>
-                  <th>Hour</th>
-                  <th>Vehicle</th>
-                  <th>Process min</th>
-                  <th>Wait min</th>
-                  <th>Wait %</th>
-                  <th>Max wait</th>
+                  <th>Shift</th>
+                  <th>Track</th>
+                  <th>Direction</th>
+                  <th>Lanes</th>
+                  <th>Staff</th>
+                  <th>Utilization</th>
+                  <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                {vehicleLevel.map((row, index) => (
-                  <tr key={`${row.vehicleId}-${index}`}>
+                {shifts.map((row, index) => (
+                  <tr key={`${row.date}-${row.shift}-${row.laneType}-${index}`}>
                     <td>{row.date}</td>
-                    <td>{row.hour}</td>
-                    <td>{row.vehicleId}</td>
-                    <td>{row.totalProcessTimeMin ?? ""}</td>
-                    <td>{row.totalWaitTimeMin ?? ""}</td>
-                    <td>{row.waitTimePct ?? ""}</td>
-                    <td>{row.maxWaitMin ?? ""}</td>
+                    <td>{row.shift}</td>
+                    <td>{row.laneType}</td>
+                    <td>{row.direction}</td>
+                    <td>{row.lanesOpen ?? ""}</td>
+                    <td>{row.employeesAssigned ?? ""}</td>
+                    <td>{row.utilizationPct ?? ""}</td>
+                    <td>{row.status ?? ""}</td>
                   </tr>
                 ))}
               </tbody>

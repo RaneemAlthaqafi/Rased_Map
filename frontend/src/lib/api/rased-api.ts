@@ -156,8 +156,6 @@ export interface QmoRunResult {
   scenario_id: number;
   port: string;
   lanes_rows: number;
-  vehicle_stage_rows?: number;
-  vehicle_level_rows?: number;
   daily_metrics_rows: number;
   shift_summary_rows: number;
   dates_processed: number;
@@ -187,38 +185,28 @@ export interface QmoLaneResult {
   suggestedExtraStaff: number;
 }
 
-export interface QmoVehicleStageResult {
-  portName: string;
+export interface QmoDailyMetricResult {
   laneType: string;
   direction: string;
   typeTrack: string;
-  stage: string;
   date: string;
-  shift: string;
-  hour: number;
-  vehicleId: string;
-  laneId: number | null;
-  processTimeSec: number | null;
-  maxWaitMin: number | null;
-  volume: number | null;
-  vehiclesNoWait: number | null;
+  processTimeMedian: number | null;
+  processTimeMean: number | null;
+  waitTimeMedian: number | null;
+  waitTimeMean: number | null;
+  waitTimePctMean: number | null;
 }
 
-export interface QmoVehicleLevelResult {
-  portName: string;
+export interface QmoShiftResult {
   laneType: string;
   direction: string;
-  typeTrack: string;
   date: string;
   shift: string;
-  hour: number;
-  vehicleId: string;
-  totalProcessTimeSec: number | null;
-  totalWaitTimeSec: number | null;
-  waitTimePct: number | null;
-  totalProcessTimeMin: number | null;
-  totalWaitTimeMin: number | null;
-  maxWaitMin: number | null;
+  lanesOpen: number | null;
+  employeesAssigned: number | null;
+  availableManpower: number | null;
+  utilizationPct: number | null;
+  status: string | null;
 }
 
 export interface QmoPortConfigRow {
@@ -560,36 +548,25 @@ export async function fetchQmoLanes(
   );
 }
 
-export async function fetchQmoVehicleStage(
+export async function fetchQmoDailyMetrics(
   scenarioId: number,
   portName: string,
-  params?: { date?: string; hour?: number; vehicle_id?: string; stage?: string; limit?: number },
-): Promise<QmoVehicleStageResult[]> {
-  const sp = new URLSearchParams();
-  if (params?.date) sp.set("date", params.date);
-  if (params?.hour != null) sp.set("hour", String(params.hour));
-  if (params?.vehicle_id) sp.set("vehicle_id", params.vehicle_id);
-  if (params?.stage) sp.set("stage", params.stage);
-  if (params?.limit != null) sp.set("limit", String(params.limit));
-  const qs = sp.toString();
-  return fetchJson<QmoVehicleStageResult[]>(
-    `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/vehicle-stage${qs ? `?${qs}` : ""}`,
+): Promise<QmoDailyMetricResult[]> {
+  return fetchJson<QmoDailyMetricResult[]>(
+    `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/daily`,
   );
 }
 
-export async function fetchQmoVehicleLevel(
+export async function fetchQmoShifts(
   scenarioId: number,
   portName: string,
-  params?: { date?: string; hour?: number; vehicle_id?: string; limit?: number },
-): Promise<QmoVehicleLevelResult[]> {
+  params?: { date?: string },
+): Promise<QmoShiftResult[]> {
   const sp = new URLSearchParams();
   if (params?.date) sp.set("date", params.date);
-  if (params?.hour != null) sp.set("hour", String(params.hour));
-  if (params?.vehicle_id) sp.set("vehicle_id", params.vehicle_id);
-  if (params?.limit != null) sp.set("limit", String(params.limit));
   const qs = sp.toString();
-  return fetchJson<QmoVehicleLevelResult[]>(
-    `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/vehicle-level${qs ? `?${qs}` : ""}`,
+  return fetchJson<QmoShiftResult[]>(
+    `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/shifts${qs ? `?${qs}` : ""}`,
   );
 }
 

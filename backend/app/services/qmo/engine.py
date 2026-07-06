@@ -11,22 +11,9 @@ from . import qmo_real_config as qmo
 from .models import (
     Scenario, PortConfig, Employee, VolumePrediction,
     QMOLanes, QMODailyMetrics, QMOShiftSummary,
-    QMOVehicleLevel, QMOVehicleStage,
 )
 
 log = logging.getLogger(__name__)
-
-
-def _int_or_none(value):
-    if pd.isna(value):
-        return None
-    return int(value)
-
-
-def _float_or_none(value):
-    if pd.isna(value):
-        return None
-    return float(value)
 
 
 def _port_config_to_df(session: Session, scenario_id: int, port_name: str = None) -> pd.DataFrame:
@@ -188,56 +175,6 @@ def _save_shifts(session: Session, shift_df: pd.DataFrame, scenario_id: int):
     return len(rows)
 
 
-def _save_vehicle_stage(session: Session, vehicle_stage_df: pd.DataFrame, scenario_id: int):
-    rows = []
-    for _, r in vehicle_stage_df.iterrows():
-        rows.append(QMOVehicleStage(
-            scenario_id=scenario_id,
-            port_name=r.get(qmo.PORT_COL),
-            lane_type=r.get(qmo.LANE_TYPE_COL),
-            direction=r.get(qmo.DIRECTION_COL),
-            type_track=r.get("Type/Track"),
-            stage=r.get("stage") or r.get(qmo.STAGE_COL),
-            date=str(r.get("date")),
-            shift=r.get("shift"),
-            hour=int(r.get("hour")),
-            vehicle_id=str(r.get("VEHICLE_ID")),
-            lane_id=_int_or_none(r.get("LANE_ID")),
-            process_time_sec=_float_or_none(r.get(qmo.PROCESS_TIME_COL)),
-            max_wait_min=_float_or_none(r.get(qmo.WAIT_TIME_COL)),
-            volume=_int_or_none(r.get("volume")),
-            vehicles_no_wait=_int_or_none(r.get("vehicles_NO_wait")),
-        ))
-    session.add_all(rows)
-    session.commit()
-    return len(rows)
-
-
-def _save_vehicle_level(session: Session, vehicle_df: pd.DataFrame, scenario_id: int):
-    rows = []
-    for _, r in vehicle_df.iterrows():
-        rows.append(QMOVehicleLevel(
-            scenario_id=scenario_id,
-            port_name=r.get(qmo.PORT_COL),
-            lane_type=r.get(qmo.LANE_TYPE_COL),
-            direction=r.get(qmo.DIRECTION_COL),
-            type_track=r.get("Type/Track"),
-            date=str(r.get("date")),
-            shift=r.get("shift"),
-            hour=int(r.get("hour")),
-            vehicle_id=str(r.get("VEHICLE_ID")),
-            total_process_time_sec=_float_or_none(r.get("total_process_time_sec")),
-            total_wait_time_sec=_float_or_none(r.get("total_wait_time_sec")),
-            wait_time_pct=_float_or_none(r.get("wait_time_pct")),
-            total_process_time_min=_float_or_none(r.get("total_process_time_min")),
-            total_wait_time_min=_float_or_none(r.get("total_wait_time_min")),
-            max_wait_min=_float_or_none(r.get(qmo.WAIT_TIME_COL)),
-        ))
-    session.add_all(rows)
-    session.commit()
-    return len(rows)
-
-
 def run_qmo(
     session: Session,
     config_path: str,
@@ -269,7 +206,7 @@ def run_qmo(
     lanes_df = qmo.enrich_sustained_peak(lanes_df)
 
     # Clear previous results for this scenario (and port if specified)
-    for model in [QMOLanes, QMODailyMetrics, QMOShiftSummary, QMOVehicleStage, QMOVehicleLevel]:
+    for model in [QMOLanes, QMODailyMetrics, QMOShiftSummary]:
         q = session.query(model).filter(model.scenario_id == scenario_id)
         if port_name:
             q = q.filter(model.port_name == port_name)
@@ -280,8 +217,6 @@ def run_qmo(
 
     dates = sorted(lanes_df["date"].unique())
     daily_frames = []
-    vehicle_stage_count = 0
-    vehicle_level_count = 0
     vid_counter = 1
 
     for date in dates:
@@ -292,10 +227,7 @@ def run_qmo(
             lanes_slice, volume_slice, vid_counter_start=vid_counter
         )
         if not vehicle_stage_df.empty:
-            vehicle_stage_count += _save_vehicle_stage(session, vehicle_stage_df, scenario_id)
-            vehicle_df, daily_df = qmo.compute_time_metrics(vehicle_stage_df)
-            if not vehicle_df.empty:
-                vehicle_level_count += _save_vehicle_level(session, vehicle_df, scenario_id)
+            _, daily_df = qmo.compute_time_metrics(vehicle_stage_df)
             daily_frames.append(daily_df)
 
     daily_count = 0
@@ -310,8 +242,6 @@ def run_qmo(
         "scenario_id": scenario_id,
         "port": port_name or "all",
         "lanes_rows": lanes_count,
-        "vehicle_stage_rows": vehicle_stage_count,
-        "vehicle_level_rows": vehicle_level_count,
         "daily_metrics_rows": daily_count,
         "shift_summary_rows": shift_count,
         "dates_processed": len(dates),

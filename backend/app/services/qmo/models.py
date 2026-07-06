@@ -22,8 +22,6 @@ class Scenario(Base):
     lanes = relationship("QMOLanes", back_populates="scenario", cascade="all, delete-orphan")
     daily_metrics = relationship("QMODailyMetrics", back_populates="scenario", cascade="all, delete-orphan")
     shift_summaries = relationship("QMOShiftSummary", back_populates="scenario", cascade="all, delete-orphan")
-    vehicle_stages = relationship("QMOVehicleStage", back_populates="scenario", cascade="all, delete-orphan")
-    vehicle_levels = relationship("QMOVehicleLevel", back_populates="scenario", cascade="all, delete-orphan")
 
 
 class PortConfig(Base):
@@ -212,52 +210,6 @@ class QMOShiftSummary(Base):
     )
 
 
-class QMOVehicleStage(Base):
-    __tablename__ = "qmo_vehicle_stage"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    scenario_id = Column(Integer, ForeignKey("scenarios.id"), nullable=False, index=True)
-    port_name = Column(String, nullable=False, index=True)
-    lane_type = Column(String, nullable=False)
-    direction = Column(String, nullable=False)
-    type_track = Column(String, nullable=False)
-    stage = Column(String, nullable=False)
-    date = Column(String, nullable=False, index=True)
-    shift = Column(String, nullable=False)
-    hour = Column(Integer, nullable=False)
-    vehicle_id = Column(String, nullable=False, index=True)
-    lane_id = Column(Integer)
-    process_time_sec = Column(Float)
-    max_wait_min = Column(Float)
-    volume = Column(Integer)
-    vehicles_no_wait = Column(Integer)
-
-    scenario = relationship("Scenario", back_populates="vehicle_stages")
-
-
-class QMOVehicleLevel(Base):
-    __tablename__ = "qmo_vehicle_level"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    scenario_id = Column(Integer, ForeignKey("scenarios.id"), nullable=False, index=True)
-    port_name = Column(String, nullable=False, index=True)
-    lane_type = Column(String, nullable=False)
-    direction = Column(String, nullable=False)
-    type_track = Column(String, nullable=False)
-    date = Column(String, nullable=False, index=True)
-    shift = Column(String, nullable=False)
-    hour = Column(Integer, nullable=False)
-    vehicle_id = Column(String, nullable=False, index=True)
-    total_process_time_sec = Column(Float)
-    total_wait_time_sec = Column(Float)
-    wait_time_pct = Column(Float)
-    total_process_time_min = Column(Float)
-    total_wait_time_min = Column(Float)
-    max_wait_min = Column(Float)
-
-    scenario = relationship("Scenario", back_populates="vehicle_levels")
-
-
 # ---------------------------------------------------------------------------
 # Database setup
 # ---------------------------------------------------------------------------
@@ -284,6 +236,9 @@ def _migrate_sqlite_schema(engine):
         return
 
     with engine.begin() as conn:
+        conn.execute(text("DROP TABLE IF EXISTS qmo_vehicle_stage"))
+        conn.execute(text("DROP TABLE IF EXISTS qmo_vehicle_level"))
+
         shift_cols = {
             row[1]
             for row in conn.execute(text("PRAGMA table_info(qmo_shift_summary)"))
@@ -335,18 +290,6 @@ def _migrate_sqlite_schema(engine):
             CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_shift_summary_result_shift
             ON qmo_shift_summary (
                 scenario_id, port_name, lane_type, direction, date, shift
-            )
-        """))
-        conn.execute(text("""
-            CREATE INDEX IF NOT EXISTS ix_qmo_vehicle_stage_lookup
-            ON qmo_vehicle_stage (
-                scenario_id, port_name, date, hour, vehicle_id
-            )
-        """))
-        conn.execute(text("""
-            CREATE INDEX IF NOT EXISTS ix_qmo_vehicle_level_lookup
-            ON qmo_vehicle_level (
-                scenario_id, port_name, date, hour, vehicle_id
             )
         """))
 
