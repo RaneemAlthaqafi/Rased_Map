@@ -24,7 +24,7 @@ import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceTable } from "./QmoResourceTable";
 import { UpcomingPeakAlerts } from "./UpcomingPeakAlerts";
-import { InfluencingEventsPanel } from "./InfluencingEventsPanel";
+import { InfluencingEventsPanel, type DashboardEventFilter } from "./InfluencingEventsPanel";
 import { RasedMap } from "./RasedMap";
 import {
   fetchQmoResourceBoard,
@@ -733,6 +733,7 @@ export function RasedDashboard({
   const portCdNum = parseInt(port.portCd, 10);
   const activeGroup = trafficGroupFromSegment(segment, passengerDirection) as TrafficGroup;
   const [selectedResourceShiftId, setSelectedResourceShiftId] = useState<string | null>(null);
+  const [eventFilter, setEventFilter] = useState<DashboardEventFilter>({ source: null });
   const chartHeight = useChartHeight();
 
   const { mergedSeries, windowSeries, chartEventsByDate, forecastLoading, hasPredictions } =
@@ -778,6 +779,22 @@ export function RasedDashboard({
   useEffect(() => {
     setSelectedResourceShiftId(isDay ? currentShiftIdForDate(qmoDate) : null);
   }, [activeGroup, timeframe, qmoDate, isDay]);
+
+  useEffect(() => {
+    setEventFilter({ source: null });
+  }, [port.portCd, timeframe, selectedDate, dateRange?.from, dateRange?.to]);
+
+  function handleChartPointSelect(date: string) {
+    onDrilldownDateChange(date);
+    setEventFilter({ source: "chart", date });
+  }
+
+  function handleEventFilterChange(next: DashboardEventFilter) {
+    setEventFilter(next);
+    if (next.date && !isDay) {
+      onDrilldownDateChange(next.date);
+    }
+  }
 
   return (
     <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"} ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
@@ -844,7 +861,7 @@ export function RasedDashboard({
                 period={timeframe === "month" ? "month" : "week"}
                 eventsByDate={chartEventsByDate}
                 mode={shellTheme}
-                onPointClick={onDrilldownDateChange}
+                onPointClick={handleChartPointSelect}
                 height={chartHeight}
               />
             )}
@@ -914,6 +931,9 @@ export function RasedDashboard({
               dateFrom={eventWindow.dateFrom}
               dateTo={eventWindow.dateTo}
               onDaySelect={isDay ? undefined : onDrilldownDateChange}
+              filter={eventFilter}
+              onFilterChange={handleEventFilterChange}
+              onClearFilter={() => setEventFilter({ source: null })}
             />
           </aside>
         )}

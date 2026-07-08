@@ -8807,3 +8807,586 @@
     min-height: 58px;
   }
 }
+
+/* ── v0.2.2 · Staging events calendar ─────────────────────────────────────── */
+.rased-events-calendar-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+}
+
+.rased-events-cal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rased-events-cal-head-copy { min-width: 0; }
+
+.rased-events-cal-kicker {
+  display: block;
+  color: #8fb1bd;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.rased-events-cal-head h3 {
+  margin: 2px 0 0;
+  color: #f4f7fd;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.rased-events-cal-head p {
+  margin: 3px 0 0;
+  color: #a7bdc7;
+  font-size: 11.5px;
+}
+
+.rased-events-cal-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  color: #41d9d2;
+  background: rgba(34, 211, 197, 0.12);
+  border: 1px solid rgba(34, 211, 197, 0.24);
+  font-weight: 800;
+  font-size: 12px;
+}
+
+.rased-events-cal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rased-events-cal-views {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(2, 18, 25, 0.32);
+  border: 1px solid rgba(125, 205, 215, 0.14);
+}
+
+.rased-events-cal-views button,
+.rased-events-cal-today {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  min-height: 30px;
+  padding: 0 10px;
+  color: #cfe4e8;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.rased-events-cal-views button:hover,
+.rased-events-cal-today:hover { background: rgba(255, 255, 255, 0.08); }
+
+.rased-events-cal-views button.is-active,
+.rased-events-cal-today {
+  color: #052025;
+  background: linear-gradient(135deg, #5de8df, #8be7d0);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 8px 20px rgba(34, 211, 197, 0.16);
+}
+
+.rased-events-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rased-events-tone {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: #cfe4e8;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(145, 205, 215, 0.14);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rased-events-tone i,
+.rased-events-cal-event i,
+.rased-events-agenda-card i,
+.rased-event-details-tone i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 10px currentColor;
+  flex: 0 0 auto;
+}
+
+.rased-events-tone.is-active {
+  border-color: currentColor;
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.rased-events-tone.is-critical,
+.rased-events-cal-event.is-critical,
+.rased-events-agenda-card.is-critical,
+.rased-event-details-tone.is-critical { color: #ff6b7a; }
+
+.rased-events-tone.is-warning,
+.rased-events-cal-event.is-warning,
+.rased-events-agenda-card.is-warning,
+.rased-event-details-tone.is-warning { color: #f6c945; }
+
+.rased-events-tone.is-normal,
+.rased-events-cal-event.is-normal,
+.rased-events-agenda-card.is-normal,
+.rased-event-details-tone.is-normal { color: #22d3c5; }
+
+.rased-events-tone.is-maintenance,
+.rased-events-cal-event.is-maintenance,
+.rased-events-agenda-card.is-maintenance,
+.rased-event-details-tone.is-maintenance { color: #a78bfa; }
+
+.rased-events-tone.is-delay,
+.rased-events-cal-event.is-delay,
+.rased-events-agenda-card.is-delay,
+.rased-event-details-tone.is-delay { color: #fb923c; }
+
+.rased-events-tone.is-inspection,
+.rased-events-cal-event.is-inspection,
+.rased-events-agenda-card.is-inspection,
+.rased-event-details-tone.is-inspection { color: #38bdf8; }
+
+.rased-events-active-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(34, 211, 197, 0.09);
+  border: 1px solid rgba(34, 211, 197, 0.22);
+}
+
+.rased-events-active-filter span {
+  color: #9fc7cd;
+  font-size: 10.5px;
+}
+
+.rased-events-active-filter b {
+  color: #eafcff;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.rased-events-active-filter button {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  min-height: 30px;
+  border-radius: 999px;
+  padding: 0 10px;
+  color: #052025;
+  border: 0;
+  background: #7de7dd;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rased-events-cal-state {
+  padding: 18px 10px;
+  border-radius: 14px;
+  color: #a7bdc7;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(145, 205, 215, 0.18);
+  text-align: center;
+  font-size: 12px;
+}
+
+.rased-events-cal-state.is-error {
+  color: #ff9ca6;
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.rased-events-calendar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+}
+
+.rased-events-calendar.is-refreshing { opacity: 0.72; }
+
+.rased-events-calendar-title {
+  color: #dff8fb;
+  font-weight: 800;
+  font-size: 12.5px;
+}
+
+.rased-events-calendar-weekdays,
+.rased-events-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.rased-events-calendar-weekdays span {
+  color: #9db7c1;
+  font-size: 10px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.rased-events-day-cell {
+  min-width: 0;
+  min-height: 82px;
+  padding: 5px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(145, 205, 215, 0.13);
+}
+
+.rased-events-calendar.is-month .rased-events-day-cell { min-height: 68px; }
+.rased-events-day-cell.is-muted { opacity: 0.45; }
+
+.rased-events-day-cell.is-selected {
+  border-color: rgba(34, 211, 197, 0.56);
+  background: rgba(34, 211, 197, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 197, 0.16);
+}
+
+.rased-events-day-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 24px;
+  margin: 0 0 4px;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: #f4f7fd;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rased-events-day-cell-head span {
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.rased-events-day-cell-head small {
+  color: #9db7c1;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.rased-events-day-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rased-events-cal-event {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+  min-height: 22px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid currentColor;
+  background: rgba(255, 255, 255, 0.045);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 750;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.rased-events-cal-event span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #ecfbff;
+}
+
+.rased-events-more {
+  min-height: 22px;
+  border-radius: 8px;
+  border: 1px dashed rgba(145, 205, 215, 0.22);
+  color: #aeeff0;
+  background: rgba(255, 255, 255, 0.05);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rased-events-agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.rased-events-agenda-day {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(145, 205, 215, 0.14);
+  overflow: hidden;
+}
+
+.rased-events-agenda-day-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  gap: 2px 8px;
+  padding: 9px 10px;
+  border: 0;
+  color: #eafcff;
+  background: rgba(34, 211, 197, 0.07);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.rased-events-agenda-day-head span {
+  font-size: 12.5px;
+  font-weight: 850;
+}
+
+.rased-events-agenda-day-head strong {
+  color: #a7bdc7;
+  font-size: 11px;
+}
+
+.rased-events-agenda-day-head b {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  min-width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #33dad0;
+  background: rgba(34, 211, 197, 0.12);
+  border: 1px solid rgba(34, 211, 197, 0.22);
+}
+
+.rased-events-agenda-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+}
+
+.rased-events-agenda-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 8px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid currentColor;
+  background: rgba(5, 22, 29, 0.74);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.rased-events-agenda-card span {
+  color: #f4f7fd;
+  font-size: 12px;
+  font-weight: 800;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rased-events-agenda-card small {
+  grid-column: 2;
+  color: #a7bdc7;
+  font-size: 10.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rased-event-details-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(0, 9, 12, 0.55);
+  backdrop-filter: blur(8px);
+}
+
+.rased-event-details {
+  position: relative;
+  width: min(440px, calc(100vw - 28px));
+  max-height: min(680px, calc(100vh - 28px));
+  overflow: auto;
+  padding: 20px;
+  border-radius: 20px;
+  color: #f4f7fd;
+  background: linear-gradient(160deg, rgba(8, 48, 55, 0.97), rgba(5, 24, 33, 0.98));
+  border: 1px solid rgba(125, 205, 215, 0.22);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.42);
+}
+
+.rased-event-details-close {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #dff8fb;
+  background: rgba(255, 255, 255, 0.06);
+  font: inherit;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.rased-event-details-tone {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid currentColor;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.rased-event-details h3 {
+  margin: 13px 0 14px;
+  color: #fff;
+  font-size: 20px;
+  line-height: 1.45;
+}
+
+.rased-event-details dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.rased-event-details dl > div {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(145, 205, 215, 0.12);
+}
+
+.rased-event-details dt {
+  color: #93b7c1;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.rased-event-details dd {
+  margin: 0;
+  color: #eefcff;
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.rased-event-details-action {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(34, 211, 197, 0.09);
+  border: 1px solid rgba(34, 211, 197, 0.22);
+}
+
+.rased-event-details-action strong {
+  display: block;
+  color: #7de7dd;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.rased-event-details-action p {
+  margin: 0;
+  color: #eafcff;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.rased-shell-light .rased-events-cal-head h3,
+.rased-shell-light .rased-events-calendar-title,
+.rased-shell-light .rased-events-day-cell-head,
+.rased-shell-light .rased-events-active-filter b,
+.rased-shell-light .rased-events-agenda-day-head,
+.rased-shell-light .rased-events-agenda-card span {
+  color: #09272c;
+}
+
+.rased-shell-light .rased-events-cal-kicker,
+.rased-shell-light .rased-events-cal-head p,
+.rased-shell-light .rased-events-calendar-weekdays span,
+.rased-shell-light .rased-events-day-cell-head small,
+.rased-shell-light .rased-events-agenda-day-head strong,
+.rased-shell-light .rased-events-agenda-card small,
+.rased-shell-light .rased-events-active-filter span {
+  color: #526c76;
+}
+
+.rased-shell-light .rased-events-cal-views,
+.rased-shell-light .rased-events-day-cell,
+.rased-shell-light .rased-events-agenda-day,
+.rased-shell-light .rased-events-cal-state {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(10, 31, 36, 0.12);
+}
+
+.rased-shell-light .rased-events-cal-event span { color: #082226; }
+.rased-shell-light .rased-events-agenda-card { background: rgba(255, 255, 255, 0.86); }
+
+@media (max-width: 900px) {
+  .rased-events-cal-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .rased-events-cal-views,
+  .rased-events-cal-today {
+    width: 100%;
+    justify-content: center;
+  }
+  .rased-events-calendar.is-month .rased-events-day-cell { min-height: 58px; }
+  .rased-events-cal-event { min-height: 24px; }
+}

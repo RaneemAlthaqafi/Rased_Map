@@ -52,6 +52,14 @@ export function translateEventCategory(
   return eventLabel(category, lang, categoryAr);
 }
 
+export function translateEventBehavior(
+  behavior: string | null | undefined,
+  lang: Lang,
+  behaviorAr?: string | null,
+): string {
+  return eventLabel(behavior, lang, behaviorAr);
+}
+
 export function translateEventName(
   name: string | null | undefined,
   lang: Lang,
