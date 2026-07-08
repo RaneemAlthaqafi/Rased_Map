@@ -933,7 +933,6 @@ export function RasedDashboard({
               onDaySelect={isDay ? undefined : onDrilldownDateChange}
               filter={eventFilter}
               onFilterChange={handleEventFilterChange}
-              onClearFilter={() => setEventFilter({ source: null })}
             />
           </aside>
         )}

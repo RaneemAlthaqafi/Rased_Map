@@ -24,7 +24,6 @@ interface Props {
   onDaySelect?: (date: string) => void;
   filter?: DashboardEventFilter;
   onFilterChange?: (filter: DashboardEventFilter) => void;
-  onClearFilter?: () => void;
 }
 
 type CalendarEvent = {
@@ -147,7 +146,6 @@ export function InfluencingEventsPanel({
   onDaySelect,
   filter,
   onFilterChange,
-  onClearFilter,
 }: Props) {
   const isAr = lang === "ar";
   const [events, setEvents] = useState<EventInfo[]>([]);
@@ -234,16 +232,6 @@ export function InfluencingEventsPanel({
         </div>
         <span className="rased-events-cal-count">{calendarEvents.length}</span>
       </div>
-
-      {mode !== "day" && selectedDay ? (
-        <div className="rased-events-active-filter">
-          <span>{filter?.source === "chart" ? (isAr ? "اليوم المحدد من الرسم البياني" : "Selected from chart") : (isAr ? "اليوم المحدد" : "Selected day")}</span>
-          <b>{filterLabel(selectedDay, lang)}</b>
-          <button type="button" onClick={onClearFilter}>
-            {isAr ? "إزالة" : "Clear"}
-          </button>
-        </div>
-      ) : null}
 
       {loading && calendarEvents.length === 0 ? (
         <div className="rased-events-cal-state">{isAr ? "جارٍ تحميل الأحداث…" : "Loading events…"}</div>
