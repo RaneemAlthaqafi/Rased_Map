@@ -6,9 +6,9 @@
 @tailwind utilities;
 
 :root {
-  /* Primary UI font. Arabic → IBM Plex Sans Arabic, Latin → Inter.
-     --font-somar kept as an alias for legacy rules in rased.css. */
-  --font-plex: var(--font-plex-ar), var(--font-inter), "Segoe UI", system-ui, sans-serif;
+  /* Primary UI font. Kept local/system-only so Docker builds do not depend on
+     fetching Google Fonts during image creation. */
+  --font-plex: "IBM Plex Sans Arabic", Inter, "Segoe UI", system-ui, sans-serif;
   --font-somar: var(--font-plex);
 }
 
@@ -28,4 +28,3 @@ html, body {
 }
 
 * { box-sizing: border-box; }
-
