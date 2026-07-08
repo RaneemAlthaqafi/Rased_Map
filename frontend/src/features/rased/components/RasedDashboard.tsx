@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { PortSeed } from "../data/ports";
 import type {
   CongestionFilter,
@@ -28,6 +29,10 @@ import { RasedMap } from "./RasedMap";
 import {
   fetchQmoResourceBoard,
   fetchQmoResourceTable,
+  fetchQmoManualResources,
+  saveQmoManualResources,
+  type QmoManualResourceOverride,
+  type QmoManualResourceValues,
   type QmoResourceBoardResponse,
   type QmoResourceShiftCell,
   type QmoResourceTableResponse,
@@ -69,6 +74,12 @@ const RESOURCE_SEGMENTS = [
   { key: "inspection", labelAr: "تفتيش", labelEn: "Inspection", color: "#f6c945" },
   { key: "cargo", labelAr: "شحن", labelEn: "Cargo", color: "#8b5cf6" },
 ] as const;
+const KHAFJI_PORT_CD = 44;
+const MANUAL_RESOURCE_ENTRY_ENABLED =
+  process.env.NODE_ENV !== "production" ||
+  process.env.NEXT_PUBLIC_RASED_ENABLE_MANUAL_QMO === "1" ||
+  (process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ?? "").toLowerCase().includes("staging") ||
+  (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "") === "/staging";
 
 type ResourceSegmentKey = (typeof RESOURCE_SEGMENTS)[number]["key"];
 type ResourceShiftStack = {
@@ -170,6 +181,36 @@ function buildResourceStacks(tables: QmoResourceTableResponse[], activeGroup: Tr
   return Array.from(byShift.values()).sort((a, b) => Number(a.shiftId) - Number(b.shiftId));
 }
 
+function applyManualResourceOverrides(
+  shifts: ResourceShiftStack[],
+  overrides: QmoManualResourceOverride[],
+): ResourceShiftStack[] {
+  if (overrides.length === 0) return shifts;
+  const byShift = new Map(overrides.map((override) => [override.shift_id, override.resources]));
+  return shifts.map((shift) => {
+    const resources = byShift.get(shift.shiftId);
+    if (!resources) return shift;
+    return {
+      ...shift,
+      values: {
+        passports: resources.passports,
+        vehicles: resources.vehicles,
+        inspection: resources.inspection,
+        cargo: resources.cargo,
+      },
+    };
+  });
+}
+
+function mergeManualOverride(
+  overrides: QmoManualResourceOverride[],
+  next: QmoManualResourceOverride,
+): QmoManualResourceOverride[] {
+  const map = new Map(overrides.map((override) => [override.shift_id, override]));
+  map.set(next.shift_id, next);
+  return Array.from(map.values()).sort((a, b) => Number(a.shift_id) - Number(b.shift_id));
+}
+
 /**
  * Chart plot height derived from the viewport so both stacked center cards
  * fit the column without scrolling on the common operator screens:
@@ -228,6 +269,238 @@ async function fetchQmoTablesLimited(portCd: number, dates: string[], limit = 4)
   return results.filter(Boolean);
 }
 
+const MANUAL_RESOURCE_FIELDS: Array<{
+  key: ResourceSegmentKey;
+  labelAr: string;
+  labelEn: string;
+}> = [
+  { key: "passports", labelAr: "جوازات", labelEn: "Passports" },
+  { key: "vehicles", labelAr: "مركبات", labelEn: "Vehicles" },
+  { key: "inspection", labelAr: "تفتيش", labelEn: "Inspection" },
+  { key: "cargo", labelAr: "شحن", labelEn: "Cargo" },
+];
+
+function ManualResourcesModal({
+  portCd,
+  date,
+  shifts,
+  selectedShiftId,
+  lang,
+  onClose,
+  onSaved,
+}: {
+  portCd: number;
+  date: string;
+  shifts: ResourceShiftStack[];
+  selectedShiftId: string | null;
+  lang: "ar" | "en";
+  onClose: () => void;
+  onSaved: (override: QmoManualResourceOverride) => void;
+}) {
+  const isAr = lang === "ar";
+  const defaultShift = shifts.find((shift) => shift.shiftId === selectedShiftId) ?? shifts[0];
+  const [shiftId, setShiftId] = useState(defaultShift?.shiftId ?? "1");
+  const [values, setValues] = useState<Record<ResourceSegmentKey, string>>(() => ({
+    passports: String(defaultShift?.values.passports ?? 0),
+    vehicles: String(defaultShift?.values.vehicles ?? 0),
+    inspection: String(defaultShift?.values.inspection ?? 0),
+    cargo: String(defaultShift?.values.cargo ?? 0),
+  }));
+  const [notes, setNotes] = useState("");
+  const [errors, setErrors] = useState<Partial<Record<ResourceSegmentKey, string>>>({});
+  const [status, setStatus] = useState<"idle" | "saving" | "success" | "error">("idle");
+  const [message, setMessage] = useState("");
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const firstInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => firstInputRef.current?.focus(), 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && status !== "saving") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, status]);
+
+  const selectedShift = shifts.find((shift) => shift.shiftId === shiftId) ?? defaultShift;
+
+  function validate(): QmoManualResourceValues | null {
+    const nextErrors: Partial<Record<ResourceSegmentKey, string>> = {};
+    const parsed = {} as QmoManualResourceValues;
+    for (const field of MANUAL_RESOURCE_FIELDS) {
+      const raw = values[field.key]?.trim() ?? "";
+      if (!raw) {
+        nextErrors[field.key] = isAr ? "هذا الحقل مطلوب" : "This field is required";
+        continue;
+      }
+      const num = Number(raw);
+      if (!Number.isFinite(num) || !Number.isInteger(num)) {
+        nextErrors[field.key] = isAr ? "الرجاء إدخال رقم صحيح" : "Enter a valid whole number";
+        continue;
+      }
+      if (num < 0) {
+        nextErrors[field.key] = isAr ? "لا يمكن أن يكون الرقم أقل من صفر" : "Value cannot be below zero";
+        continue;
+      }
+      if (num > 500) {
+        nextErrors[field.key] = isAr ? "الرقم المدخل أكبر من الحد المتوقع" : "Value is above the expected limit";
+        continue;
+      }
+      parsed[field.key] = num;
+    }
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0 ? parsed : null;
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const resources = validate();
+    if (!resources) return;
+    setStatus("saving");
+    setMessage("");
+    try {
+      const response = await saveQmoManualResources({
+        port_cd: portCd,
+        date,
+        shift_id: shiftId,
+        resources,
+        notes: notes.trim() || null,
+      });
+      setStatus("success");
+      setMessage(response.message || (isAr ? "تم تحديث توزيع الموارد بنجاح" : "Resource distribution updated"));
+      onSaved(response.override);
+      window.setTimeout(onClose, 700);
+    } catch (error) {
+      setStatus("error");
+      setMessage(error instanceof Error ? error.message : (isAr ? "تعذر حفظ التحديث" : "Could not save the update"));
+    }
+  }
+
+  function handleTrapFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab" || !dialogRef.current) return;
+    const focusable = Array.from(
+      dialogRef.current.querySelectorAll<HTMLElement>("button, input, textarea, select, [tabindex]:not([tabindex='-1'])"),
+    ).filter((element) => !element.hasAttribute("disabled"));
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  return (
+    <div className="rased-manual-resource-backdrop" onMouseDown={onClose}>
+      <div
+        ref={dialogRef}
+        className="rased-manual-resource-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="manual-resource-title"
+        dir={isAr ? "rtl" : "ltr"}
+        tabIndex={-1}
+        onMouseDown={(event) => event.stopPropagation()}
+        onKeyDown={handleTrapFocus}
+      >
+        <button
+          type="button"
+          className="rased-manual-resource-close"
+          onClick={onClose}
+          disabled={status === "saving"}
+          aria-label={isAr ? "إغلاق" : "Close"}
+        >
+          ×
+        </button>
+        <form onSubmit={handleSubmit}>
+          <header className="rased-manual-resource-header">
+            <span>{isAr ? "منفذ الخفجي فقط" : "Al-Khafji only"}</span>
+            <h3 id="manual-resource-title">{isAr ? "إضافة الموارد يدويًا" : "Manual resource entry"}</h3>
+            <p>
+              {isAr
+                ? "أدخل الأرقام الحالية للموارد وسيتم تحديث توزيع الموارد تلقائيًا."
+                : "Enter the current resource numbers and the distribution will update automatically."}
+            </p>
+          </header>
+
+          <label className="rased-manual-resource-field is-wide">
+            <span>{isAr ? "المناوبة" : "Shift"}</span>
+            <select value={shiftId} onChange={(event) => setShiftId(event.target.value)} disabled={status === "saving"}>
+              {shifts.map((shift) => (
+                <option key={shift.shiftId} value={shift.shiftId}>
+                  {isAr ? shift.shiftName : shift.shiftNameEn} · {shift.timeRange}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="rased-manual-resource-grid">
+            {MANUAL_RESOURCE_FIELDS.map((field, index) => (
+              <label key={field.key} className="rased-manual-resource-field">
+                <span>{isAr ? field.labelAr : field.labelEn}</span>
+                <input
+                  ref={index === 0 ? firstInputRef : undefined}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={500}
+                  step={1}
+                  dir="ltr"
+                  value={values[field.key]}
+                  disabled={status === "saving"}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setValues((current) => ({ ...current, [field.key]: next }));
+                    if (errors[field.key]) {
+                      setErrors((current) => ({ ...current, [field.key]: undefined }));
+                    }
+                  }}
+                />
+                {errors[field.key] ? <small role="alert">{errors[field.key]}</small> : null}
+              </label>
+            ))}
+          </div>
+
+          <label className="rased-manual-resource-field is-wide">
+            <span>{isAr ? "ملاحظة اختيارية" : "Optional note"}</span>
+            <textarea
+              value={notes}
+              maxLength={500}
+              disabled={status === "saving"}
+              placeholder={isAr ? "مثال: تعديل يدوي حسب الوضع الحالي" : "Example: manual update based on current status"}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </label>
+
+          {message ? (
+            <div className={`rased-manual-resource-message is-${status}`} role={status === "error" ? "alert" : "status"}>
+              {message}
+            </div>
+          ) : null}
+
+          <footer className="rased-manual-resource-actions">
+            <button type="button" className="is-secondary" onClick={onClose} disabled={status === "saving"}>
+              {isAr ? "إلغاء" : "Cancel"}
+            </button>
+            <button type="submit" className="is-primary" disabled={status === "saving" || !selectedShift}>
+              {status === "saving"
+                ? (isAr ? "جارٍ الحفظ..." : "Saving...")
+                : (isAr ? "حفظ وتحديث التوزيع" : "Save and update")}
+            </button>
+          </footer>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 function ResourceReadinessStrip({
   portCd,
   dates,
@@ -246,6 +519,8 @@ function ResourceReadinessStrip({
   const isAr = lang === "ar";
   const [board, setBoard] = useState<QmoResourceBoardResponse | null>(null);
   const [tables, setTables] = useState<QmoResourceTableResponse[]>([]);
+  const [manualOverrides, setManualOverrides] = useState<QmoManualResourceOverride[]>([]);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
   const [refreshing, setRefreshing] = useState(false);
   const qmoDates = useMemo(() => uniqueDates(dates).slice(0, 31), [dates]);
@@ -273,9 +548,25 @@ function ResourceReadinessStrip({
     return () => { cancelled = true; };
   }, [portCd, qmoDates.length, qmoDatesKey]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setManualOverrides([]);
+    if (!MANUAL_RESOURCE_ENTRY_ENABLED || portCd !== KHAFJI_PORT_CD || qmoDates.length !== 1) return;
+    fetchQmoManualResources({ port_cd: portCd, date: qmoDates[0] })
+      .then((response) => { if (!cancelled) setManualOverrides(response.overrides); })
+      .catch(() => { if (!cancelled) setManualOverrides([]); });
+    return () => { cancelled = true; };
+  }, [portCd, qmoDates.length, qmoDatesKey]);
+
+  const baseShifts = useMemo(() => buildResourceStacks(tables, activeGroup), [tables, activeGroup]);
+  const shifts = useMemo(
+    () => applyManualResourceOverrides(baseShifts, manualOverrides),
+    [baseShifts, manualOverrides],
+  );
+
   const availableShiftIds = useMemo(
-    () => new Set(buildResourceStacks(tables, activeGroup).map((shift) => shift.shiftId)),
-    [tables, activeGroup],
+    () => new Set(shifts.map((shift) => shift.shiftId)),
+    [shifts],
   );
 
   // If the (auto-)selected munaubah has no bar for the active flow there is
@@ -300,7 +591,6 @@ function ResourceReadinessStrip({
   const isRange = qmoDates.length > 1;
   const wait = !isRange && typeof board?.waitP90Min === "number" ? Math.round(board.waitP90Min) : null;
   const peakHour = !isRange && typeof board?.peakHour === "number" ? `${String(board.peakHour).padStart(2, "0")}:00` : null;
-  const shifts = buildResourceStacks(tables, activeGroup);
   const totals = shifts.map((shift) =>
     RESOURCE_SEGMENTS.reduce((sum, seg) => sum + Math.max(0, Math.round(shift.values[seg.key] ?? 0)), 0),
   );
@@ -309,12 +599,25 @@ function ResourceReadinessStrip({
   const visibleSegments = RESOURCE_SEGMENTS.filter((seg) =>
     shifts.some((shift) => (shift.values[seg.key] ?? 0) > 0),
   );
+  const manualEntryAvailable =
+    MANUAL_RESOURCE_ENTRY_ENABLED && portCd === KHAFJI_PORT_CD && qmoDates.length === 1 && shifts.length > 0;
 
   return (
     <div className={`rased-gmo-strip ${refreshing ? "is-refreshing" : ""}`}>
       <div className="rased-gmo-chart-head">
         <div>
-          <strong>{isAr ? "توزيع الموارد حسب المناوبة" : "Resource distribution by shift"}</strong>
+          <div className="rased-gmo-title-row">
+            <strong>{isAr ? "توزيع الموارد حسب المناوبة" : "Resource distribution by shift"}</strong>
+            {manualEntryAvailable ? (
+              <button
+                type="button"
+                className="rased-manual-resource-trigger"
+                onClick={() => setManualModalOpen(true)}
+              >
+                {isAr ? "إضافة الموارد يدويًا" : "Manual entry"}
+              </button>
+            ) : null}
+          </div>
           <span>
             {isRange
               ? (isAr ? "أعلى احتياج مقترح داخل النطاق" : "Peak recommended staffing in the range")
@@ -388,6 +691,20 @@ function ResourceReadinessStrip({
           {isAr ? "لا توجد مناوبات موارد كافية للرسم" : "No shift resources available to chart"}
         </div>
       )}
+      {manualModalOpen && manualEntryAvailable ? (
+        <ManualResourcesModal
+          portCd={portCd}
+          date={qmoDates[0]}
+          shifts={shifts}
+          selectedShiftId={selectedShiftId}
+          lang={lang}
+          onClose={() => setManualModalOpen(false)}
+          onSaved={(override) => {
+            setManualOverrides((current) => mergeManualOverride(current, override));
+            onShiftSelect(override.shift_id);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

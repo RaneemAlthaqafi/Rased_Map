@@ -300,6 +300,42 @@ export interface QmoResourceTableResponse {
   rows: QmoResourceTableRow[];
 }
 
+export interface QmoManualResourceValues {
+  passports: number;
+  vehicles: number;
+  inspection: number;
+  cargo: number;
+}
+
+export interface QmoManualResourceOverride {
+  port_cd: number;
+  date: string;
+  shift_id: string;
+  resources: QmoManualResourceValues;
+  notes?: string | null;
+  updated_at: string;
+}
+
+export interface QmoManualResourcesListResponse {
+  port_cd: number;
+  date: string;
+  overrides: QmoManualResourceOverride[];
+}
+
+export interface QmoManualResourcesRequest {
+  port_cd: number;
+  date: string;
+  shift_id: string;
+  resources: QmoManualResourceValues;
+  notes?: string | null;
+}
+
+export interface QmoManualResourcesResponse {
+  success: boolean;
+  message: string;
+  override: QmoManualResourceOverride;
+}
+
 export interface QmoAssistantEvidenceRow {
   portName: string;
   portCode: number;
@@ -537,6 +573,27 @@ export async function fetchQmoResourceTable(params: {
     `${API_BASE}/api/qmo/resource-table?${sp.toString()}`,
     QMO_READ_CACHE_TTL_MS,
   );
+}
+
+export async function fetchQmoManualResources(params: {
+  port_cd: number;
+  date: string;
+}): Promise<QmoManualResourcesListResponse> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd), date: params.date });
+  return fetchJson<QmoManualResourcesListResponse>(
+    `${API_BASE}/api/qmo/manual-resources?${sp.toString()}`,
+  );
+}
+
+export async function saveQmoManualResources(
+  payload: QmoManualResourcesRequest,
+): Promise<QmoManualResourcesResponse> {
+  const response = await postJson<QmoManualResourcesResponse>(
+    `${API_BASE}/api/qmo/manual-resources`,
+    payload,
+  );
+  clearQmoResourceCache();
+  return response;
 }
 
 export async function askQmoAssistant(params: {

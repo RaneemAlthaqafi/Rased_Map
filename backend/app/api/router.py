@@ -31,6 +31,9 @@ from ..models.schemas import (
     PortSummary,
     QmoAssistantRequest,
     QmoAssistantResponse,
+    QmoManualResourcesListResponse,
+    QmoManualResourcesRequest,
+    QmoManualResourcesResponse,
     QmoResourceBoardResponse,
     QmoLanesUploadResult,
     QmoResourceTableResponse,
@@ -69,6 +72,16 @@ def _assert_port_access(request: Request, port_cd: int) -> None:
     user = _current_user(request)
     if not auth_store.user_can_access_port(user, port_cd):
         raise HTTPException(status_code=403, detail="This account can only access its assigned port")
+
+
+def _manual_qmo_resources_enabled() -> bool:
+    image_tag = os.getenv("RASED_IMAGE_TAG", "").lower()
+    return os.getenv("RASED_ENABLE_QMO_MANUAL_RESOURCES") == "1" or "staging" in image_tag
+
+
+def _assert_manual_qmo_resources_enabled() -> None:
+    if not _manual_qmo_resources_enabled():
+        raise HTTPException(status_code=404, detail="Manual QMO resource entry is only enabled on staging")
 
 
 def _filter_by_user_port(request: Request, items: list):
@@ -572,6 +585,39 @@ def qmo_resource_table(
     """QMO resource-status table for a single port/date, based on out_lanes.csv."""
     _assert_port_access(request, port_cd)
     return qmo_store.get_resource_table(port_cd=port_cd, date=date)
+
+
+@router.get("/qmo/manual-resources", response_model=QmoManualResourcesListResponse)
+def qmo_manual_resources(
+    request: Request,
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """Manual QMO resource overrides for Al-Khafji only."""
+    _assert_manual_qmo_resources_enabled()
+    _assert_port_access(request, port_cd)
+    if int(port_cd) != qmo_store.KHAFJI_PORT_CD:
+        raise HTTPException(status_code=404, detail="Manual resource entry is only available for Al-Khafji")
+    return qmo_store.get_manual_resource_overrides(port_cd=port_cd, date=date)
+
+
+@router.post("/qmo/manual-resources", response_model=QmoManualResourcesResponse)
+def qmo_save_manual_resources(payload: QmoManualResourcesRequest, request: Request):
+    """Save a selected-shift manual resource override for Al-Khafji only."""
+    _assert_manual_qmo_resources_enabled()
+    _assert_port_access(request, payload.port_cd)
+    if int(payload.port_cd) != qmo_store.KHAFJI_PORT_CD:
+        raise HTTPException(status_code=403, detail="Manual resource entry is only available for Al-Khafji")
+    try:
+        return qmo_store.save_manual_resource_override(
+            port_cd=payload.port_cd,
+            date=payload.date,
+            shift_id=payload.shift_id,
+            resources=payload.resources.model_dump(),
+            notes=payload.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/qmo/assistant", response_model=QmoAssistantResponse)

@@ -272,6 +272,42 @@ class QmoResourceTableResponse(BaseModel):
     rows: list[QmoResourceTableRow] = Field(default_factory=list)
 
 
+class QmoManualResourceValues(BaseModel):
+    passports: int = Field(..., ge=0, le=500)
+    vehicles: int = Field(..., ge=0, le=500)
+    inspection: int = Field(..., ge=0, le=500)
+    cargo: int = Field(..., ge=0, le=500)
+
+
+class QmoManualResourcesRequest(BaseModel):
+    port_cd: int = Field(..., ge=1)
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    shift_id: str = Field(..., min_length=1, max_length=20)
+    resources: QmoManualResourceValues
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class QmoManualResourceOverride(BaseModel):
+    port_cd: int
+    date: str
+    shift_id: str
+    resources: QmoManualResourceValues
+    notes: str | None = None
+    updated_at: str
+
+
+class QmoManualResourcesResponse(BaseModel):
+    success: bool
+    message: str
+    override: QmoManualResourceOverride
+
+
+class QmoManualResourcesListResponse(BaseModel):
+    port_cd: int
+    date: str
+    overrides: list[QmoManualResourceOverride] = Field(default_factory=list)
+
+
 class QmoAssistantHistoryMessage(BaseModel):
     role: str = Field(..., pattern=r"^(assistant|user)$")
     content: str = Field(..., min_length=1, max_length=1200)

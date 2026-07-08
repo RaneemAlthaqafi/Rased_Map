@@ -8,12 +8,13 @@ an empty-but-valid board instead of failing the API request.
 from __future__ import annotations
 
 import csv
+import json
 import math
 import os
 import re
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -23,6 +24,8 @@ from ..config import DATA_DIR, QMO_DATA_DIR, QMO_SEED_DIR, QMO_UPLOAD_DIR
 
 QMO_LANES_FILENAME = "out_lanes.csv"
 QMO_SHIFT_SUMMARY_FILENAME = "out_shift_summary.csv"
+KHAFJI_PORT_CD = 44
+QMO_MANUAL_RESOURCES_FILENAME = "qmo_manual_resources.json"
 QMO_FILES: dict[str, str] = {
     "lanes": QMO_LANES_FILENAME,
     "shift_summary": QMO_SHIFT_SUMMARY_FILENAME,
@@ -248,6 +251,7 @@ class _CsvCacheEntry:
 
 _cache_lock = threading.Lock()
 _csv_cache: dict[Path, _CsvCacheEntry] = {}
+_manual_resources_lock = threading.Lock()
 
 SHIFT_DEFS = (
     {
@@ -311,6 +315,114 @@ def publish_lanes_upload(upload_path: Path) -> dict:
         _csv_cache.pop(final_path, None)
 
     return qmo_lanes_status()
+
+
+def _utc_timestamp() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _manual_resources_path() -> Path:
+    return Path(os.getenv("RASED_QMO_MANUAL_RESOURCES_FILE", str(DATA_DIR / QMO_MANUAL_RESOURCES_FILENAME)))
+
+
+def _normalize_manual_shift_id(value: object) -> str:
+    text = _normalize_label(value).lower()
+    number = _to_int(text)
+    if number in (1, 2, 3):
+        return str(number)
+    if "2" in text or "second" in text or "\u0627\u0644\u062b\u0627\u0646\u064a\u0629" in text:
+        return "2"
+    if "3" in text or "third" in text or "night" in text or "\u0627\u0644\u062b\u0627\u0644\u062b\u0629" in text:
+        return "3"
+    return "1"
+
+
+def _manual_resources_key(port_cd: int, date: str) -> str:
+    return f"{int(port_cd)}:{date}"
+
+
+def _read_manual_resources_file() -> dict:
+    path = _manual_resources_path()
+    if not path.exists():
+        return {"overrides": {}}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"overrides": {}}
+    if not isinstance(payload, dict):
+        return {"overrides": {}}
+    if not isinstance(payload.get("overrides"), dict):
+        payload["overrides"] = {}
+    return payload
+
+
+def _write_manual_resources_file(payload: dict) -> None:
+    path = _manual_resources_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(f"{path.suffix}.tmp")
+    tmp_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    tmp_path.replace(path)
+
+
+def get_manual_resource_overrides(port_cd: int, date: str) -> dict:
+    key = _manual_resources_key(port_cd, date)
+    with _manual_resources_lock:
+        payload = _read_manual_resources_file()
+        raw = payload.get("overrides", {}).get(key, {})
+        overrides = [item for item in raw.values() if isinstance(item, dict)] if isinstance(raw, dict) else []
+    return {
+        "port_cd": int(port_cd),
+        "date": date,
+        "overrides": sorted(overrides, key=lambda item: str(item.get("shift_id", ""))),
+    }
+
+
+def save_manual_resource_override(
+    *,
+    port_cd: int,
+    date: str,
+    shift_id: str,
+    resources: dict[str, int],
+    notes: str | None = None,
+) -> dict:
+    if int(port_cd) != KHAFJI_PORT_CD:
+        raise ValueError("Manual resource entry is only enabled for Al-Khafji.")
+
+    clean_shift_id = _normalize_manual_shift_id(shift_id)
+    clean_resources = {
+        "passports": max(0, int(resources.get("passports", 0))),
+        "vehicles": max(0, int(resources.get("vehicles", 0))),
+        "inspection": max(0, int(resources.get("inspection", 0))),
+        "cargo": max(0, int(resources.get("cargo", 0))),
+    }
+    record = {
+        "port_cd": int(port_cd),
+        "date": date,
+        "shift_id": clean_shift_id,
+        "resources": clean_resources,
+        "notes": (notes or "").strip() or None,
+        "updated_at": _utc_timestamp(),
+    }
+
+    key = _manual_resources_key(port_cd, date)
+    with _manual_resources_lock:
+        payload = _read_manual_resources_file()
+        overrides = payload.setdefault("overrides", {})
+        date_overrides = overrides.setdefault(key, {})
+        if not isinstance(date_overrides, dict):
+            date_overrides = {}
+            overrides[key] = date_overrides
+        date_overrides[clean_shift_id] = record
+        _write_manual_resources_file(payload)
+
+    return {
+        "success": True,
+        "message": "\u062a\u0645 \u062a\u062d\u062f\u064a\u062b \u062a\u0648\u0632\u064a\u0639 \u0627\u0644\u0645\u0648\u0627\u0631\u062f \u0628\u0646\u062c\u0627\u062d",
+        "override": record,
+    }
 
 
 def get_resource_table(port_cd: int, date: str) -> dict:
