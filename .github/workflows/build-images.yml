@@ -93,8 +93,14 @@ jobs:
         shell: bash
         run: |
           short_sha="${GITHUB_SHA::12}"
+          image_tag="sha-$short_sha"
+          backend_image_tag="$image_tag"
+          if [[ "$GITHUB_REF_NAME" != "main" ]]; then
+            backend_image_tag="$image_tag-staging"
+          fi
           echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
-          echo "image_tag=sha-$short_sha" >> "$GITHUB_OUTPUT"
+          echo "image_tag=$image_tag" >> "$GITHUB_OUTPUT"
+          echo "backend_image_tag=$backend_image_tag" >> "$GITHUB_OUTPUT"
           echo "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
           {
             echo "backend_tags<<EOF"
@@ -154,7 +160,7 @@ jobs:
           build-args: |
             GIT_SHA=${{ github.sha }}
             BUILD_DATE=${{ steps.meta.outputs.build_date }}
-            IMAGE_TAG=${{ steps.meta.outputs.image_tag }}
+            IMAGE_TAG=${{ steps.meta.outputs.backend_image_tag }}
           cache-from: type=gha,scope=rased-backend
           cache-to: type=gha,mode=max,scope=rased-backend
 
