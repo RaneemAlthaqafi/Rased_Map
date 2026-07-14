@@ -2,7 +2,8 @@
 
 import "./qmo.css";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   calculateQmoScenario,
   createQmoScenario,
@@ -13,8 +14,9 @@ import {
   fetchQmoScenarios,
   fetchQmoShifts,
   syncQmoRasedVolume,
-  updateQmoEmployee,
+  uploadQmoData,
   updateQmoPortConfig,
+  updateQmoEmployee,
   type QmoDailyMetricResult,
   type QmoEmployeeRow,
   type QmoLaneResult,
@@ -32,6 +34,8 @@ type BusyAction =
   | "save-employee"
   | "calculate"
   | "preview"
+  | "upload"
+  | "calculate-all"
   | null;
 
 type PreviewTab = "lanes" | "daily" | "shifts";
@@ -45,7 +49,9 @@ function scenarioLabel(scenario: QmoScenario) {
   return scenario.is_baseline ? `Baseline #${scenario.id}` : `Scenario #${scenario.id}`;
 }
 
-export default function QmoPage() {
+function QmoWorkspace() {
+  const searchParams = useSearchParams();
+  const adminMode = searchParams.get("mode") === "admin";
   const [scenarios, setScenarios] = useState<QmoScenario[]>([]);
   const [scenarioId, setScenarioId] = useState<number | null>(null);
   const [allConfig, setAllConfig] = useState<QmoPortConfigRow[]>([]);
@@ -62,12 +68,15 @@ export default function QmoPage() {
   const [lanes, setLanes] = useState<QmoLaneResult[]>([]);
   const [dailyMetrics, setDailyMetrics] = useState<QmoDailyMetricResult[]>([]);
   const [shifts, setShifts] = useState<QmoShiftResult[]>([]);
+  const [employeeFile, setEmployeeFile] = useState<File | null>(null);
+  const [volumeFile, setVolumeFile] = useState<File | null>(null);
 
   const selectedScenario = useMemo(
     () => scenarios.find((s) => s.id === scenarioId) ?? null,
     [scenarioId, scenarios],
   );
-  const canEdit = !!selectedScenario && !selectedScenario.is_baseline;
+  const canEditPortConfig = adminMode && !!selectedScenario?.is_baseline;
+  const canEditEmployees = !!selectedScenario && (adminMode ? selectedScenario.is_baseline : !selectedScenario.is_baseline);
   const ports = useMemo(
     () => Array.from(new Set(allConfig.map((row) => row.portName))).sort(),
     [allConfig],
@@ -78,14 +87,15 @@ export default function QmoPage() {
     setError(null);
     try {
       const rows = await fetchQmoScenarios();
-      setScenarios(rows);
-      setScenarioId((current) => current ?? rows.find((s) => !s.is_baseline)?.id ?? rows[0]?.id ?? null);
+      const visible = rows.filter((scenario) => adminMode ? scenario.is_baseline : !scenario.is_baseline);
+      setScenarios(visible);
+      setScenarioId((current) => visible.some((scenario) => scenario.id === current) ? current : visible[0]?.id ?? null);
     } catch (e) {
       setError(String(e));
     } finally {
       setBusy(null);
     }
-  }, []);
+  }, [adminMode]);
 
   const loadScenarioConfig = useCallback(async (id: number) => {
     setBusy("loading");
@@ -152,7 +162,7 @@ export default function QmoPage() {
     try {
       const scenario = await createQmoScenario();
       const rows = await fetchQmoScenarios();
-      setScenarios(rows);
+      setScenarios(rows.filter((row) => !row.is_baseline));
       setScenarioId(scenario.id);
       setMessage(`Scenario #${scenario.id} created`);
     } catch (e) {
@@ -181,33 +191,8 @@ export default function QmoPage() {
     }
   };
 
-  const saveConfigRow = async (row: QmoPortConfigRow) => {
-    if (!scenarioId || !canEdit) return;
-    setBusy("save-config");
-    setError(null);
-    setMessage(null);
-    try {
-      await updateQmoPortConfig(scenarioId, row.id, {
-        stage_pct: row.stagePct,
-        num_lanes: row.numLanes,
-        process_time_sec: row.processTimeSec,
-        max_wait_min: row.maxWaitMin,
-        lanes_per_employee: row.lanesPerEmployee,
-        employee_role: row.employeeRole,
-      });
-      setRunResult(null);
-      setMessage("Config row saved");
-      await loadPortRows(scenarioId, selectedPort);
-      await loadScenarios();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const saveEmployeeRow = async (row: QmoEmployeeRow) => {
-    if (!scenarioId || !canEdit) return;
+    if (!scenarioId || !canEditEmployees) return;
     setBusy("save-employee");
     setError(null);
     setMessage(null);
@@ -228,6 +213,31 @@ export default function QmoPage() {
     }
   };
 
+  const saveConfigRow = async (row: QmoPortConfigRow) => {
+    if (!scenarioId || !canEditPortConfig) return;
+    setBusy("save-config");
+    setError(null);
+    setMessage(null);
+    try {
+      await updateQmoPortConfig(scenarioId, row.id, {
+        stage_pct: row.stagePct,
+        num_lanes: row.numLanes,
+        process_time_sec: row.processTimeSec,
+        max_wait_min: row.maxWaitMin,
+        lanes_per_employee: row.lanesPerEmployee,
+        employee_role: row.employeeRole,
+      });
+      setRunResult(null);
+      setMessage("Baseline port configuration saved");
+      await loadPortRows(scenarioId, selectedPort);
+      await loadScenarios();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const calculate = async () => {
     if (!scenarioId || !selectedPort) return;
     setBusy("calculate");
@@ -239,6 +249,48 @@ export default function QmoPage() {
       setMessage("Calculation saved");
       await loadScenarios();
       await loadPreview(tab);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const uploadInputs = async () => {
+    if (!employeeFile && !volumeFile) return;
+    setBusy("upload");
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await uploadQmoData({
+        employee_file: employeeFile ?? undefined,
+        volume_file: volumeFile ?? undefined,
+      });
+      setScenarioId(result.baseline_id);
+      setRunResult(null);
+      setMessage(
+        `Baseline updated: ${result.port_config_rows ?? 0} config, ${result.employee_rows ?? 0} employee, ${result.volume_rows ?? 0} volume rows imported`,
+      );
+      await loadScenarios();
+      await loadScenarioConfig(result.baseline_id);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const calculateAll = async () => {
+    if (!scenarioId) return;
+    setBusy("calculate-all");
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await calculateQmoScenario(scenarioId);
+      setRunResult(result);
+      setMessage(`All ports calculated and saved (${result.lanes_rows} lane rows across ${result.dates_processed} dates)`);
+      await loadScenarios();
+      if (selectedPort) await loadPreview(tab);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -287,14 +339,32 @@ export default function QmoPage() {
     <main className="qmo-page">
       <header className="qmo-header">
         <div>
-          <p className="qmo-kicker">QMO Manager</p>
-          <h1>Scenario configuration and calculation</h1>
+          <p className="qmo-kicker">{adminMode ? "QMO Admin" : "QMO Manager"}</p>
+          <h1>{adminMode ? "Baseline configuration and calculation" : "Employee scenarios and calculation"}</h1>
         </div>
         <nav className="qmo-nav">
           <Link href="/rased">Rased map</Link>
-          <Link href="/admin">Admin</Link>
+          <Link href={adminMode ? "/qmo" : "/admin/qmo"}>{adminMode ? "Manager scenarios" : "Admin baseline"}</Link>
         </nav>
       </header>
+
+      {adminMode && <section className="qmo-panel qmo-upload-panel" aria-label="QMO data upload">
+        <div className="qmo-section-head">
+          <div>
+            <p className="qmo-kicker">Admin inputs</p>
+            <h2>Upload employee and volume data</h2>
+          </div>
+          <span>CSV files</span>
+        </div>
+        <div className="qmo-upload-grid">
+          <label><span>Employee shifts</span><input type="file" accept=".csv,text/csv" onChange={(e) => setEmployeeFile(e.target.files?.[0] ?? null)} /></label>
+          <label><span>Hourly volume</span><input type="file" accept=".csv,text/csv" onChange={(e) => setVolumeFile(e.target.files?.[0] ?? null)} /></label>
+          <button type="button" className="qmo-primary" onClick={uploadInputs} disabled={busy !== null || (!employeeFile && !volumeFile)}>
+            Upload to baseline
+          </button>
+        </div>
+        <p className="qmo-upload-help">Uploading a file replaces that baseline dataset. Files left empty remain unchanged.</p>
+      </section>}
 
       <section className="qmo-toolbar" aria-label="Scenario controls">
         <label>
@@ -321,20 +391,23 @@ export default function QmoPage() {
           </select>
         </label>
 
-        <button type="button" onClick={createScenario} disabled={busy !== null}>
+        {!adminMode && <button type="button" onClick={createScenario} disabled={busy !== null}>
           New scenario
-        </button>
-        <button type="button" onClick={syncVolume} disabled={busy !== null}>
+        </button>}
+        {adminMode && <button type="button" onClick={syncVolume} disabled={busy !== null}>
           Sync Rased volume
-        </button>
+        </button>}
         <button type="button" className="qmo-primary" onClick={calculate} disabled={!scenarioId || !selectedPort || busy !== null}>
-          Calculate and save
+          Run selected port
         </button>
+        {adminMode && <button type="button" className="qmo-primary" onClick={calculateAll} disabled={!scenarioId || busy !== null}>
+          Run all ports
+        </button>}
       </section>
 
-      {(message || error || selectedScenario?.is_baseline) && (
+      {(message || error || adminMode) && (
         <section className={`qmo-alert ${error ? "is-error" : selectedScenario?.is_baseline ? "is-warn" : "is-ok"}`}>
-          {error ?? message ?? "Baseline is read-only in this screen. Create a scenario to save manager edits."}
+          {error ?? message ?? "Admin baseline changes become defaults copied into new manager scenarios."}
         </section>
       )}
 
@@ -345,7 +418,7 @@ export default function QmoPage() {
               <p className="qmo-kicker">Capacity config</p>
               <h2>Port stages and lanes</h2>
             </div>
-            <span>{configRows.length} rows</span>
+            <span>{configRows.length} rows · {canEditPortConfig ? "admin editable" : "read only"}</span>
           </div>
           <div className="qmo-table-wrap">
             <table className="qmo-table">
@@ -371,7 +444,7 @@ export default function QmoPage() {
                       <input
                         type="number"
                         value={row.stagePct}
-                        disabled={!canEdit}
+                        disabled={!canEditPortConfig}
                         onChange={(e) => updateConfigLocal(row.id, { stagePct: toNumber(e.target.value, row.stagePct) })}
                       />
                     </td>
@@ -379,7 +452,7 @@ export default function QmoPage() {
                       <input
                         type="number"
                         value={row.numLanes}
-                        disabled={!canEdit}
+                        disabled={!canEditPortConfig}
                         onChange={(e) => updateConfigLocal(row.id, { numLanes: toNumber(e.target.value, row.numLanes) })}
                       />
                     </td>
@@ -387,7 +460,7 @@ export default function QmoPage() {
                       <input
                         type="number"
                         value={row.processTimeSec}
-                        disabled={!canEdit}
+                        disabled={!canEditPortConfig}
                         onChange={(e) => updateConfigLocal(row.id, { processTimeSec: toNumber(e.target.value, row.processTimeSec) })}
                       />
                     </td>
@@ -395,7 +468,7 @@ export default function QmoPage() {
                       <input
                         type="number"
                         value={row.maxWaitMin}
-                        disabled={!canEdit}
+                        disabled={!canEditPortConfig}
                         onChange={(e) => updateConfigLocal(row.id, { maxWaitMin: toNumber(e.target.value, row.maxWaitMin) })}
                       />
                     </td>
@@ -403,22 +476,18 @@ export default function QmoPage() {
                       <input
                         type="number"
                         value={row.lanesPerEmployee}
-                        disabled={!canEdit}
+                        disabled={!canEditPortConfig}
                         onChange={(e) => updateConfigLocal(row.id, { lanesPerEmployee: toNumber(e.target.value, row.lanesPerEmployee) })}
                       />
                     </td>
                     <td>
                       <input
                         value={row.employeeRole ?? ""}
-                        disabled={!canEdit}
+                        disabled={!canEditPortConfig}
                         onChange={(e) => updateConfigLocal(row.id, { employeeRole: e.target.value || null })}
                       />
                     </td>
-                    <td>
-                      <button type="button" disabled={!canEdit || busy !== null} onClick={() => saveConfigRow(row)}>
-                        Save
-                      </button>
-                    </td>
+                    <td>{canEditPortConfig ? <button type="button" disabled={busy !== null} onClick={() => saveConfigRow(row)}>Save</button> : <span aria-label="Read only">Locked</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -453,7 +522,7 @@ export default function QmoPage() {
                       <input
                         type="number"
                         value={row.shift1}
-                        disabled={!canEdit}
+                        disabled={!canEditEmployees}
                         onChange={(e) => updateEmployeeLocal(row.id, { shift1: toNumber(e.target.value, row.shift1) })}
                       />
                     </td>
@@ -461,7 +530,7 @@ export default function QmoPage() {
                       <input
                         type="number"
                         value={row.shift2}
-                        disabled={!canEdit}
+                        disabled={!canEditEmployees}
                         onChange={(e) => updateEmployeeLocal(row.id, { shift2: toNumber(e.target.value, row.shift2) })}
                       />
                     </td>
@@ -469,12 +538,12 @@ export default function QmoPage() {
                       <input
                         type="number"
                         value={row.shift3}
-                        disabled={!canEdit}
+                        disabled={!canEditEmployees}
                         onChange={(e) => updateEmployeeLocal(row.id, { shift3: toNumber(e.target.value, row.shift3) })}
                       />
                     </td>
                     <td>
-                      <button type="button" disabled={!canEdit || busy !== null} onClick={() => saveEmployeeRow(row)}>
+                      <button type="button" disabled={!canEditEmployees || busy !== null} onClick={() => saveEmployeeRow(row)}>
                         Save
                       </button>
                     </td>
@@ -610,5 +679,13 @@ export default function QmoPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+export default function QmoPage() {
+  return (
+    <Suspense fallback={<main className="qmo-page">Loading QMO…</main>}>
+      <QmoWorkspace />
+    </Suspense>
   );
 }

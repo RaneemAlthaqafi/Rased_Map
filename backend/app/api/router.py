@@ -4,6 +4,8 @@ Rased API router — all endpoints.
 from __future__ import annotations
 
 import shutil
+import tempfile
+from pathlib import Path
 
 from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
 
@@ -397,15 +399,36 @@ def qmo_update_employee(
 
 
 @router.post("/qmo/data/import")
-def qmo_import_data(
-    port_csv: str | None = Query(None, description="Path to QMO port configuration CSV"),
-    employee_csv: str | None = Query(None, description="Path to QMO employee CSV"),
-    volume_csv: str | None = Query(None, description="Path to QMO hourly volume CSV"),
+async def qmo_import_data(
+    employee_file: UploadFile | None = File(None, description="QMO employee CSV"),
+    volume_file: UploadFile | None = File(None, description="QMO hourly volume CSV"),
 ):
-    """Import original QMO CSV inputs into the local QMO baseline scenario."""
-    if not any([port_csv, employee_csv, volume_csv]):
-        raise HTTPException(status_code=400, detail="Provide at least one CSV path")
-    return {"status": "imported", **qmo_service.import_csv_data(port_csv, employee_csv, volume_csv)}
+    """Upload mutable employee and volume inputs for QMO."""
+    uploads = {
+        "employee_csv": employee_file,
+        "volume_csv": volume_file,
+    }
+    if not any(uploads.values()):
+        raise HTTPException(status_code=400, detail="Upload at least one QMO CSV file")
+
+    temp_paths: dict[str, str] = {}
+    try:
+        for field, upload in uploads.items():
+            if upload is None:
+                continue
+            if Path(upload.filename or "").suffix.lower() != ".csv":
+                raise HTTPException(status_code=400, detail=f"{upload.filename or field} must be a CSV file")
+            with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as tmp:
+                shutil.copyfileobj(upload.file, tmp)
+                temp_paths[field] = tmp.name
+        try:
+            result = qmo_service.import_csv_data(**temp_paths)
+        except (KeyError, TypeError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=f"Invalid QMO CSV: {e}") from e
+        return {"status": "imported", **result}
+    finally:
+        for path in temp_paths.values():
+            Path(path).unlink(missing_ok=True)
 
 
 @router.post("/qmo/sync/rased-volume")

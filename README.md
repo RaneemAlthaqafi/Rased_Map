@@ -49,3 +49,7 @@ frontend/src/
 - Historical data before 2026-01-01 is flagged unavailable — the data team is still restoring 2024+ history upstream. The UI surfaces this gracefully instead of inventing numbers.
 - No two-digit-year formatting anywhere.
 - Forecasting presentation only — this repo does not modify any upstream forecasting model.
+
+## QMO workflow
+
+See [docs/QMO-WORKFLOW.md](docs/QMO-WORKFLOW.md) for the administrator baseline flow, port-manager scenario rules, API mapping, and the remaining Rased map popup integration.

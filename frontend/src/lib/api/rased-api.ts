@@ -233,6 +233,14 @@ export interface QmoEmployeeRow {
   shift3: number;
 }
 
+export interface QmoImportResult {
+  status: "imported";
+  baseline_id: number;
+  port_config_rows?: number;
+  employee_rows?: number;
+  volume_rows?: number;
+}
+
 export interface EventsUploadResult {
   status: string;
   rows_parsed: number;
@@ -463,6 +471,18 @@ export async function fetchQmoPortConfig(
   );
 }
 
+export async function fetchQmoEmployees(
+  scenarioId: number,
+  params?: { port_name?: string },
+): Promise<QmoEmployeeRow[]> {
+  const sp = new URLSearchParams();
+  if (params?.port_name) sp.set("port_name", params.port_name);
+  const qs = sp.toString();
+  return fetchJson<QmoEmployeeRow[]>(
+    `${API_BASE}/api/qmo/scenarios/${scenarioId}/employees${qs ? `?${qs}` : ""}`,
+  );
+}
+
 export async function updateQmoPortConfig(
   scenarioId: number,
   configId: number,
@@ -484,18 +504,6 @@ export async function updateQmoPortConfig(
   return res.json();
 }
 
-export async function fetchQmoEmployees(
-  scenarioId: number,
-  params?: { port_name?: string },
-): Promise<QmoEmployeeRow[]> {
-  const sp = new URLSearchParams();
-  if (params?.port_name) sp.set("port_name", params.port_name);
-  const qs = sp.toString();
-  return fetchJson<QmoEmployeeRow[]>(
-    `${API_BASE}/api/qmo/scenarios/${scenarioId}/employees${qs ? `?${qs}` : ""}`,
-  );
-}
-
 export async function updateQmoEmployee(
   scenarioId: number,
   employeeId: number,
@@ -513,6 +521,18 @@ export async function updateQmoEmployee(
 export async function syncQmoRasedVolume(): Promise<unknown> {
   const res = await fetch(`${API_BASE}/api/qmo/sync/rased-volume`, { method: "POST" });
   if (!res.ok) throw new Error(`QMO sync failed (${res.status}): ${await res.text()}`);
+  return res.json();
+}
+
+export async function uploadQmoData(files: {
+  employee_file?: File;
+  volume_file?: File;
+}): Promise<QmoImportResult> {
+  const form = new FormData();
+  if (files.employee_file) form.append("employee_file", files.employee_file);
+  if (files.volume_file) form.append("volume_file", files.volume_file);
+  const res = await fetch(`${API_BASE}/api/qmo/data/import`, { method: "POST", body: form });
+  if (!res.ok) throw new Error(`QMO upload failed (${res.status}): ${await res.text()}`);
   return res.json();
 }
 

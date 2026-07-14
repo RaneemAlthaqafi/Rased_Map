@@ -184,13 +184,15 @@ def update_port_config(scenario_id: int, config_id: int, values: dict[str, Any])
     }
     session = get_session()
     try:
-        get_scenario(session, scenario_id)
+        scenario = get_scenario(session, scenario_id)
+        if not scenario.is_baseline:
+            raise ValueError("Port configuration can only be changed on the admin baseline")
         row = session.query(PortConfig).filter(
             PortConfig.scenario_id == scenario_id,
             PortConfig.id == config_id,
         ).first()
         if row is None:
-            raise ValueError(f"Port config row {config_id} not found for scenario {scenario_id}")
+            raise ValueError(f"Port config row {config_id} not found for baseline {scenario_id}")
         for key, attr in allowed.items():
             if key in values and values[key] is not None:
                 setattr(row, attr, _clean_text(values[key]) if attr == "employee_role" else values[key])
