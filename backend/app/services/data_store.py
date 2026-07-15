@@ -5,6 +5,7 @@ Thread-safe via a simple lock.
 """
 from __future__ import annotations
 
+import math
 import threading
 from pathlib import Path
 
@@ -125,14 +126,24 @@ def get_events_for_port(
 
     df = df.sort_values(["DATE_STR", "COUNTRY"])
     out: list[dict] = []
+
+    def optional_text(row: pd.Series, column: str) -> str | None:
+        value = str(row.get(column, "")).strip()
+        return value if value and value.lower() not in {"nan", "none", "nat"} else None
+
     for _, r in df.iterrows():
         out.append({
             "date": str(r["DATE_STR"]),
             "country": str(r["COUNTRY"]),
             "name": str(r["EVENT_NAME"]),
-            "type": str(r.get("EVENT_TYPE", "")).strip() or None,
-            "behavior": str(r.get("EVENT_BEHAVIOR", "")).strip() or None,
-            "category": str(r.get("EVENT_CATEGORY", "")).strip() or None,
+            "type": optional_text(r, "EVENT_TYPE"),
+            "behavior": optional_text(r, "EVENT_BEHAVIOR"),
+            "category": optional_text(r, "EVENT_CATEGORY"),
+            "country_ar": optional_text(r, "COUNTRY_AR"),
+            "name_ar": optional_text(r, "EVENT_NAME_AR"),
+            "type_ar": optional_text(r, "EVENT_TYPE_AR"),
+            "behavior_ar": optional_text(r, "EVENT_BEHAVIOR_AR"),
+            "category_ar": optional_text(r, "EVENT_CATEGORY_AR"),
         })
     return out
 
@@ -166,6 +177,100 @@ def _safe_text(v: object) -> str:
     bad = sum(1 for ch in s if ch == "\ufffd" or ord(ch) < 32)
     if len(s) and bad / len(s) > 0.2: return ""
     return s
+
+
+def _is_weekend_date(date_str: object) -> bool:
+    try:
+        dt = pd.to_datetime(str(date_str), errors="coerce")
+    except Exception:
+        return False
+    if pd.isna(dt):
+        return False
+    # Saudi operational weekend: Friday/Saturday.
+    return int(dt.weekday()) in (4, 5)
+
+
+def _clean_outlier_values(values: list[float]) -> list[float]:
+    finite = sorted(float(v) for v in values if math.isfinite(float(v)))
+    if len(finite) < 4:
+        return finite
+    q1 = _percentile(finite, 25)
+    q3 = _percentile(finite, 75)
+    if q1 is None or q3 is None:
+        return finite
+    iqr = q3 - q1
+    lower = q1 - (1.5 * iqr)
+    upper = q3 + (1.5 * iqr)
+    cleaned = [v for v in finite if lower <= v <= upper]
+    return cleaned or finite
+
+
+def _percentile(values: list[float], pct: float) -> float | None:
+    finite = sorted(float(v) for v in values if math.isfinite(float(v)))
+    if not finite:
+        return None
+    if len(finite) == 1:
+        return finite[0]
+    pct = max(0.0, min(100.0, float(pct)))
+    pos = (len(finite) - 1) * (pct / 100.0)
+    lo = int(math.floor(pos))
+    hi = int(math.ceil(pos))
+    if lo == hi:
+        return finite[lo]
+    return finite[lo] + (finite[hi] - finite[lo]) * (pos - lo)
+
+
+def _port_capacity_profile(by_day: pd.Series, target_date: str) -> dict[str, float | str | None]:
+    if by_day.empty:
+        return {
+            "normal": None,
+            "capacity": None,
+            "utilization": None,
+            "bucket": "weekend" if _is_weekend_date(target_date) else "weekday",
+        }
+
+    target_weekend = _is_weekend_date(target_date)
+    bucket_values: list[float] = []
+    fallback_values: list[float] = []
+    for date_key, raw_value in by_day.items():
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(value):
+            continue
+        fallback_values.append(value)
+        if _is_weekend_date(date_key) == target_weekend:
+            bucket_values.append(value)
+
+    cleaned = _clean_outlier_values(bucket_values or fallback_values)
+    if not cleaned:
+        return {
+            "normal": None,
+            "capacity": None,
+            "utilization": None,
+            "bucket": "weekend" if target_weekend else "weekday",
+        }
+
+    normal = _percentile(cleaned, 50)
+    capacity = _percentile(cleaned, 90) or _percentile(cleaned, 85) or normal
+    if normal is not None and capacity is not None:
+        capacity = max(capacity, normal * 1.08, 1.0)
+
+    demand_raw = by_day.get(target_date)
+    if demand_raw is None or pd.isna(demand_raw):
+        demand_raw = by_day.iloc[-1]
+    demand = float(demand_raw) if demand_raw is not None and not pd.isna(demand_raw) else None
+    utilization = None
+    if demand is not None and capacity is not None and capacity > 0:
+        utilization = max(0.0, demand / capacity * 100.0)
+
+    return {
+        "normal": normal,
+        "capacity": capacity,
+        "utilization": utilization,
+        "bucket": "weekend" if target_weekend else "weekday",
+    }
 
 
 def get_ports() -> list[PortMeta]:
@@ -214,6 +319,10 @@ def get_port_summary() -> list[PortSummary]:
         src: pd.DataFrame | None = None
         if aligned is not None and len(aligned) > 0:
             src = aligned[["DATE_STR", "PORT_CD", "GROUP", "PREDICTED"]].copy()
+            # Some "aligned" uploads are hourly/transaction exports where the
+            # daily FF value is repeated across several rows. Keep one daily
+            # value per port/group so averages and peaks are not inflated.
+            src = src.drop_duplicates(subset=["DATE_STR", "PORT_CD", "GROUP"], keep="first")
         elif df is not None and "PREDICTED" in df.columns and "GROUP" in df.columns:
             tmp = df.drop_duplicates(subset=["DATE_STR", "PORT_CD", "GROUP"], keep="first")
             src = tmp[["DATE_STR", "PORT_CD", "GROUP", "PREDICTED"]].copy()
@@ -257,6 +366,10 @@ def get_port_summary() -> list[PortSummary]:
             by_day = grp.groupby("DATE_STR")["PREDICTED"].sum()
             if by_day.empty:
                 continue
+            capacity_profile = _port_capacity_profile(by_day, today_date)
+            normal_daily = capacity_profile["normal"]
+            capacity_daily = capacity_profile["capacity"]
+            capacity_utilization = capacity_profile["utilization"]
 
             # Per-class daily aggregates (passenger = groups 1+2, cargo = 3+4).
             pax = grp[grp["GROUP"].isin([1, 2])]
@@ -308,8 +421,12 @@ def get_port_summary() -> list[PortSummary]:
                 arrival=arr,
                 departure=dep,
                 total_volume=float(by_day.sum()),
-                avg_daily_volume=round(float(by_day.mean()), 1),
-                max_daily_volume=float(by_day.max()),
+                avg_daily_volume=round(float(normal_daily if normal_daily is not None else by_day.mean()), 1),
+                max_daily_volume=round(float(capacity_daily if capacity_daily is not None else by_day.max()), 1),
+                normal_daily_volume=round(float(normal_daily), 1) if normal_daily is not None else None,
+                capacity_daily_volume=round(float(capacity_daily), 1) if capacity_daily is not None else None,
+                capacity_utilization_pct=round(float(capacity_utilization), 1) if capacity_utilization is not None else None,
+                capacity_baseline_type=str(capacity_profile["bucket"]),
                 days_count=int(by_day.shape[0]),
                 date_min=str(grp["DATE_STR"].min()),
                 date_max=str(grp["DATE_STR"].max()),
@@ -332,6 +449,12 @@ def get_port_summary() -> list[PortSummary]:
         vol = group["VOLUME"].dropna()
         if vol.empty:
             continue
+        today_date = str(group["DATE_STR"].max())
+        by_day = group.groupby("DATE_STR")["VOLUME"].sum()
+        capacity_profile = _port_capacity_profile(by_day, today_date)
+        normal_daily = capacity_profile["normal"]
+        capacity_daily = capacity_profile["capacity"]
+        capacity_utilization = capacity_profile["utilization"]
         out.append(PortSummary(
             port_cd=int(key[0]),
             port_name=str(key[1]),
@@ -341,8 +464,12 @@ def get_port_summary() -> list[PortSummary]:
             arrival=str(key[5]),
             departure=str(key[6]),
             total_volume=float(vol.sum()),
-            avg_daily_volume=round(float(vol.mean()), 1),
-            max_daily_volume=float(vol.max()),
+            avg_daily_volume=round(float(normal_daily if normal_daily is not None else by_day.mean()), 1),
+            max_daily_volume=round(float(capacity_daily if capacity_daily is not None else by_day.max()), 1),
+            normal_daily_volume=round(float(normal_daily), 1) if normal_daily is not None else None,
+            capacity_daily_volume=round(float(capacity_daily), 1) if capacity_daily is not None else None,
+            capacity_utilization_pct=round(float(capacity_utilization), 1) if capacity_utilization is not None else None,
+            capacity_baseline_type=str(capacity_profile["bucket"]),
             days_count=len(vol),
             date_min=str(group["DATE_STR"].min()),
             date_max=str(group["DATE_STR"].max()),
@@ -403,7 +530,7 @@ def get_daily_traffic(
     return out
 
 
-def get_heatmap() -> list[HeatmapPoint]:
+def get_heatmap(port_cd: int | None = None) -> list[HeatmapPoint]:
     with _lock:
         if _df is None:
             return []
@@ -411,6 +538,9 @@ def get_heatmap() -> list[HeatmapPoint]:
 
     if "VOLUME" not in df.columns:
         return []
+
+    if port_cd is not None:
+        df = df[df["PORT_CD"] == port_cd]
 
     # Aggregate latest 7 days per port as a proxy for "current" heat.
     latest_date = df["DATE"].max()

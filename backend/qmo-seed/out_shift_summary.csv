@@ -1,0 +1,37 @@
+Port Name,Port Code,Lane Type (Trucks / Passenger Vehicles),Journey Direction,shift,Number of Lanes,employees_assigned,available_manpower,utilization_pct,status
+Al Khafji,44,Cargo,Arrival,Shift 1,9429,6435,4.6,68.2,Critical
+Al Khafji,44,Cargo,Arrival,Shift 2,9215,6376,5.3,67.9,Critical
+Al Khafji,44,Cargo,Arrival,Shift 3,5564,3858,4.4,60.5,Critical
+Al Khafji,44,Cargo,Departure,Shift 1,2745,2745,4.6,51.0,Critical
+Al Khafji,44,Cargo,Departure,Shift 2,2440,2440,5.4,50.8,Critical
+Al Khafji,44,Cargo,Departure,Shift 3,2120,2120,4.4,31.3,Critical
+Al Khafji,44,Passenger,Arrival,Shift 1,20225,8176,3.8,133.5,Critical
+Al Khafji,44,Passenger,Arrival,Shift 2,19477,8741,4.5,148.4,Critical
+Al Khafji,44,Passenger,Arrival,Shift 3,12222,5573,3.7,83.2,Critical
+Al Khafji,44,Passenger,Departure,Shift 1,15917,4941,3.3,21.9,Normal
+Al Khafji,44,Passenger,Departure,Shift 2,14640,4880,4.0,32.7,Warning
+Al Khafji,44,Passenger,Departure,Shift 3,9947,3714,3.3,18.5,Normal
+Al Raqee,35,Cargo,Arrival,Shift 1,18821,17732,7.6,36.5,Critical
+Al Raqee,35,Cargo,Arrival,Shift 2,17725,16749,8.9,43.9,Critical
+Al Raqee,35,Cargo,Arrival,Shift 3,12467,11695,7.6,34.9,Critical
+Al Raqee,35,Cargo,Departure,Shift 1,6414,4783,7.3,14.4,Normal
+Al Raqee,35,Cargo,Departure,Shift 2,5844,4380,8.7,10.8,Normal
+Al Raqee,35,Cargo,Departure,Shift 3,2909,2099,7.3,6.6,Normal
+Al Raqee,35,Passenger,Arrival,Shift 1,23686,15869,7.7,50.2,Critical
+Al Raqee,35,Passenger,Arrival,Shift 2,23424,15616,9.0,83.3,Critical
+Al Raqee,35,Passenger,Arrival,Shift 3,15900,10968,7.7,51.8,Critical
+Al Raqee,35,Passenger,Departure,Shift 1,14811,6758,7.3,15.1,Normal
+Al Raqee,35,Passenger,Departure,Shift 2,15128,7320,8.7,21.5,Warning
+Al Raqee,35,Passenger,Departure,Shift 3,9231,4360,7.3,14.4,Normal
+Selwa,41,Cargo,Arrival,Shift 1,25103,23803,34.0,100.7,Critical
+Selwa,41,Cargo,Arrival,Shift 2,30454,29359,33.1,134.9,Critical
+Selwa,41,Cargo,Arrival,Shift 3,13468,12575,32.2,98.0,Critical
+Selwa,41,Cargo,Departure,Shift 1,6171,4241,30.0,28.4,Normal
+Selwa,41,Cargo,Departure,Shift 2,6122,4235,29.3,25.8,Normal
+Selwa,41,Cargo,Departure,Shift 3,2414,1746,28.7,32.4,Warning
+Selwa,41,Passenger,Arrival,Shift 1,20978,12750,32.7,38.1,Critical
+Selwa,41,Passenger,Arrival,Shift 2,25551,14348,31.8,39.3,Critical
+Selwa,41,Passenger,Arrival,Shift 3,5576,3935,31.0,34.2,Warning
+Selwa,41,Passenger,Departure,Shift 1,10243,3650,30.0,39.3,Critical
+Selwa,41,Passenger,Departure,Shift 2,16285,4841,29.3,50.1,Critical
+Selwa,41,Passenger,Departure,Shift 3,3444,1723,28.7,36.8,Critical

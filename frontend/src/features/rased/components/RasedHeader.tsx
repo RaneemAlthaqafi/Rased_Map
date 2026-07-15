@@ -1,17 +1,36 @@
 "use client";
 
 import { useState } from "react";
+import { clearRasedActivitySession, trackRasedActivity } from "@/lib/activity/rased-activity";
+import { clearRasedAuth, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 
-// Two ZATCA marks: a light-background one for the dashboard's light theme,
-// and the dark-background variant for the dark theme. Both are rendered into
-// the DOM and CSS hides the wrong one based on the shell theme class.
-const ZATCA_LOGO_LIGHT = "/logos/zatca-logo.png";
-const ZATCA_LOGO_DARK  = "/logos/zatca-logo-dark.png";
+const RASED_BASE_PATH = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
+const ZATCA_LOGO_HEADER = `${RASED_BASE_PATH}/logos/zatca-logo-no-text-header.png`;
+const RASED_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/rased-logo.png`;
+const RASED_LOGO_DARK = `${RASED_BASE_PATH}/logos/rased-logo-dark.png`;
 
-export function RasedHeader() {
+interface RasedHeaderProps {
+  onBackToMap?: () => void;
+}
+
+export function RasedHeader({ onBackToMap }: RasedHeaderProps = {}) {
   const { lang, setLang } = useI18n();
   const [zatcaErr, setZatcaErr] = useState(false);
+  const logoutLabel = lang === "ar" ? "تسجيل الخروج" : "Sign out";
+  const backLabel = lang === "ar" ? "العودة للخريطة" : "Back to map";
+
+  const handleLogout = () => {
+    trackRasedActivity({
+      event_type: "logout",
+      page_path: typeof window !== "undefined" ? window.location.pathname : "",
+      module: "auth",
+      status: "requested",
+    });
+    clearRasedActivitySession();
+    clearRasedAuth();
+    redirectToRasedLogin();
+  };
 
   return (
     <header className="rased-header">
@@ -20,36 +39,47 @@ export function RasedHeader() {
           {!zatcaErr && (
             <div className="rased-header-logo-wrap">
               <img
-                src={ZATCA_LOGO_DARK}
+                src={ZATCA_LOGO_HEADER}
                 alt="ZATCA"
-                className="rased-header-logo rased-header-logo-dark"
+                className="rased-header-logo rased-header-logo-zatca-symbol"
                 onError={() => setZatcaErr(true)}
-                draggable={false}
-              />
-              <img
-                src={ZATCA_LOGO_LIGHT}
-                alt=""
-                aria-hidden
-                className="rased-header-logo rased-header-logo-light"
                 draggable={false}
               />
             </div>
           )}
-          <div className="rased-header-titles">
-            <h1 className="rased-header-title">
-              {lang === "ar"
-                ? "راصد · معلومات حركة المنافذ"
-                : "Rased · Border Port Traffic Intelligence"}
-            </h1>
-            <span className="rased-header-subtitle">
-              {lang === "ar"
-                ? "مراقبة تشغيلية للحركة والركاب والتنبؤ بالازدحام"
-                : "Operational traffic · passenger · congestion forecasting"}
-            </span>
-          </div>
+          <span className="rased-header-brand-sep" aria-hidden />
+          <h1 className="rased-header-rasedlogo-wrap">
+            <img
+              src={RASED_LOGO_DARK}
+              alt={lang === "ar" ? "راصد" : "Rased"}
+              className="rased-header-rasedlogo rased-header-rasedlogo-dark"
+              draggable={false}
+            />
+            <img
+              src={RASED_LOGO_LIGHT}
+              alt=""
+              aria-hidden
+              className="rased-header-rasedlogo rased-header-rasedlogo-light"
+              draggable={false}
+            />
+          </h1>
         </div>
 
         <nav className="rased-header-nav">
+          {onBackToMap ? (
+            <button
+              type="button"
+              className="rased-header-back-map"
+              onClick={onBackToMap}
+              aria-label={backLabel}
+              title={backLabel}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d={lang === "ar" ? "M5 12h14M13 6l6 6-6 6" : "M19 12H5M11 18l-6-6 6-6"} />
+              </svg>
+              <span>{backLabel}</span>
+            </button>
+          ) : null}
           <div className="rased-lang-toggle">
             <button
               type="button"
@@ -66,6 +96,20 @@ export function RasedHeader() {
               English
             </button>
           </div>
+          <button
+            type="button"
+            className="rased-logout-btn"
+            onClick={handleLogout}
+            aria-label={logoutLabel}
+            title={logoutLabel}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M10 5H6.8A1.8 1.8 0 0 0 5 6.8v10.4A1.8 1.8 0 0 0 6.8 19H10" />
+              <path d="M15 8l4 4-4 4" />
+              <path d="M9 12h10" />
+            </svg>
+            <span>{logoutLabel}</span>
+          </button>
         </nav>
       </div>
     </header>

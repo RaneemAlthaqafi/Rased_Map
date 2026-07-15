@@ -1,0 +1,541 @@
+.monitoring-page {
+  --rased-header-pad: 8px 18px;
+  --rased-header-logo-wrap-height: 40px;
+  --rased-header-logo-height: 34px;
+  --rased-header-logo-max-width: 110px;
+  --rased-lang-min-width: 56px;
+  --rased-lang-pad: 6px 10px;
+  --rased-lang-font-size: 13px;
+  --rased-logout-min-height: 34px;
+  --rased-logout-pad: 6px 10px;
+  --rased-logout-font-size: 13px;
+  min-height: 100vh;
+  color: #effcff;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(37, 211, 197, 0.13), transparent 30%),
+    linear-gradient(135deg, #03191d 0%, #062528 46%, #021015 100%);
+  font-family: var(--font-thmanyah-sans), "IBM Plex Sans Arabic", "Noto Sans Arabic", system-ui, sans-serif;
+}
+
+.monitoring-page .rased-header {
+  min-height: 56px;
+}
+
+.monitoring-page .rased-header-inner {
+  min-height: 56px;
+  padding: var(--rased-header-pad);
+}
+
+.monitoring-page .rased-header-logo-wrap {
+  height: var(--rased-header-logo-wrap-height);
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.monitoring-page .rased-header-logo {
+  height: var(--rased-header-logo-height);
+  max-width: var(--rased-header-logo-max-width);
+}
+
+.monitoring-page .rased-header-logo-zatca-symbol {
+  height: 34px;
+  max-width: 46px;
+}
+
+.monitoring-page .rased-header-rasedlogo {
+  height: 36px;
+  max-width: 150px;
+}
+
+.monitoring-page .rased-header-rasedlogo-light {
+  display: none;
+}
+
+.monitoring-page .rased-header-brand-sep {
+  height: 24px;
+}
+
+.monitoring-page .rased-header-nav {
+  gap: 8px;
+}
+
+.monitoring-shell {
+  width: min(1880px, calc(100vw - 32px));
+  margin: 0 auto;
+  padding: 18px 0 28px;
+}
+
+.monitoring-hero,
+.monitoring-filters,
+.monitoring-card,
+.monitoring-kpi,
+.monitoring-access-card {
+  border: 1px solid rgba(107, 221, 213, 0.18);
+  background: linear-gradient(145deg, rgba(8, 56, 61, 0.82), rgba(4, 31, 36, 0.92));
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.26);
+}
+
+.monitoring-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 20px 22px;
+  border-radius: 18px;
+}
+
+.monitoring-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: #7ef2e5;
+  background: rgba(35, 211, 197, 0.14);
+  border: 1px solid rgba(35, 211, 197, 0.22);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.monitoring-hero h1 {
+  margin: 10px 0 4px;
+  font-size: clamp(30px, 2.3vw, 44px);
+  line-height: 1.08;
+}
+
+.monitoring-hero p {
+  margin: 0;
+  color: #a7c8cc;
+  font-size: 15px;
+}
+
+.monitoring-refresh,
+.monitoring-filter-actions button {
+  min-height: 40px;
+  border: 1px solid rgba(89, 235, 224, 0.34);
+  border-radius: 12px;
+  padding: 0 16px;
+  color: #05272b;
+  background: linear-gradient(135deg, #52eee1, #a1f4c7);
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.monitoring-refresh:disabled,
+.monitoring-filter-actions button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.monitoring-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.monitoring-kpi {
+  display: grid;
+  gap: 8px;
+  min-height: 92px;
+  padding: 16px;
+  border-radius: 16px;
+}
+
+.monitoring-kpi span {
+  color: #b4d0d3;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.monitoring-kpi strong {
+  font-size: clamp(26px, 2vw, 38px);
+  line-height: 1;
+}
+
+.monitoring-filters {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(130px, 1fr)) auto auto;
+  gap: 10px;
+  align-items: end;
+  padding: 14px;
+  border-radius: 16px;
+}
+
+.monitoring-filters label {
+  display: grid;
+  gap: 6px;
+  color: #b8d5d8;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.monitoring-filters input,
+.monitoring-filters select {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid rgba(113, 220, 213, 0.22);
+  border-radius: 12px;
+  padding: 0 12px;
+  color: #f4ffff;
+  background: rgba(2, 22, 27, 0.82);
+  font: inherit;
+  font-weight: 800;
+}
+
+.monitoring-filter-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.monitoring-filter-actions .is-ghost {
+  color: #dffcff;
+  background: rgba(6, 45, 50, 0.82);
+}
+
+.monitoring-filter-count {
+  align-self: center;
+  white-space: nowrap;
+  color: #87d8d2;
+  font-weight: 900;
+  font-size: 13px;
+}
+
+.monitoring-error,
+.monitoring-empty {
+  border: 1px solid rgba(255, 126, 126, 0.28);
+  border-radius: 14px;
+  padding: 14px;
+  color: #ffd4d4;
+  background: rgba(96, 18, 27, 0.3);
+}
+
+.monitoring-empty {
+  border-color: rgba(131, 211, 218, 0.15);
+  color: #a8c9cc;
+  background: rgba(9, 47, 53, 0.45);
+}
+
+.monitoring-grid {
+  display: grid;
+  grid-template-columns: minmax(330px, 0.8fr) minmax(0, 1.55fr) minmax(360px, 1fr);
+  grid-template-areas:
+    "insights feed feed"
+    "ports users users"
+    "heatmap heatmap heatmap";
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.monitoring-card {
+  min-width: 0;
+  border-radius: 18px;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.monitoring-insights { grid-area: insights; }
+.monitoring-feed { grid-area: feed; }
+.monitoring-users { grid-area: users; }
+.monitoring-ports { grid-area: ports; }
+.monitoring-heatmap { grid-area: heatmap; }
+
+.monitoring-card-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.monitoring-card-title h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.monitoring-card-title p {
+  margin: 4px 0 0;
+  color: #91b8bd;
+  font-size: 13px;
+}
+
+.monitoring-insight-list,
+.monitoring-feed-list,
+.monitoring-port-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.monitoring-insight,
+.monitoring-feed-item,
+.monitoring-port-card {
+  border: 1px solid rgba(113, 220, 213, 0.15);
+  border-radius: 14px;
+  padding: 12px;
+  background: rgba(5, 38, 43, 0.72);
+}
+
+.monitoring-insight span,
+.monitoring-feed-item strong,
+.monitoring-port-card span {
+  display: block;
+  font-weight: 900;
+}
+
+.monitoring-insight p,
+.monitoring-port-card p {
+  margin: 6px 0 0;
+  color: #a8c9cc;
+  font-size: 13px;
+}
+
+.monitoring-insight.is-success { border-color: rgba(52, 211, 153, 0.28); }
+.monitoring-insight.is-warning { border-color: rgba(250, 187, 51, 0.35); }
+.monitoring-insight.is-notice { border-color: rgba(56, 189, 248, 0.28); }
+
+.monitoring-feed-list {
+  max-height: 420px;
+  overflow: auto;
+  padding-inline-end: 4px;
+}
+
+.monitoring-feed-item {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) minmax(90px, 0.35fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.monitoring-feed-item time,
+.monitoring-feed-item small,
+.monitoring-feed-item span {
+  color: #9bbdc2;
+  font-size: 12px;
+}
+
+.monitoring-feed-item div {
+  min-width: 0;
+}
+
+.monitoring-feed-item strong,
+.monitoring-feed-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.monitoring-table-wrap {
+  max-height: 470px;
+  overflow: auto;
+}
+
+.monitoring-table {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+}
+
+.monitoring-table th,
+.monitoring-table td {
+  border-bottom: 1px solid rgba(138, 214, 216, 0.12);
+  padding: 10px;
+  text-align: start;
+  vertical-align: middle;
+}
+
+.monitoring-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: #9fd8d8;
+  background: rgba(6, 42, 47, 0.96);
+  font-size: 12px;
+}
+
+.monitoring-table td strong,
+.monitoring-table td span {
+  display: block;
+}
+
+.monitoring-table td span {
+  color: #9bbdc2;
+  font-size: 12px;
+}
+
+.monitoring-status,
+.monitoring-score {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  border-radius: 999px;
+  padding: 0 10px;
+  font-size: 12px !important;
+  font-weight: 900;
+}
+
+.monitoring-status.is-active,
+.monitoring-score.is-good {
+  color: #baf7d4;
+  background: rgba(52, 211, 153, 0.16);
+}
+
+.monitoring-status.is-idle,
+.monitoring-score.is-mid {
+  color: #ffe3a0;
+  background: rgba(250, 187, 51, 0.16);
+}
+
+.monitoring-status.is-offline,
+.monitoring-status.is-inactive,
+.monitoring-score.is-low {
+  color: #ffc4c4;
+  background: rgba(248, 113, 113, 0.16);
+}
+
+.monitoring-port-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.monitoring-port-card div,
+.monitoring-port-card footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.monitoring-port-card strong {
+  font-size: 32px;
+  color: #7ef2e5;
+}
+
+.monitoring-port-card footer {
+  margin-top: 12px;
+  color: #a7c8cc;
+  font-size: 12px;
+}
+
+.monitoring-port-card.is-quiet {
+  border-color: rgba(250, 187, 51, 0.24);
+}
+
+.monitoring-heatmap-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.monitoring-heatmap-row {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.monitoring-heatmap-row > span {
+  color: #a7c8cc;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.monitoring-heatmap-row > div {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(8px, 1fr));
+  gap: 4px;
+}
+
+.monitoring-heatmap-row i {
+  display: block;
+  height: 18px;
+  border-radius: 5px;
+  background: rgba(82, 238, 225, var(--activity));
+}
+
+.monitoring-skeletons {
+  display: grid;
+  gap: 10px;
+}
+
+.monitoring-skeletons span {
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
+  background-size: 240% 100%;
+  animation: monitoring-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes monitoring-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+.monitoring-access-card {
+  width: min(680px, calc(100vw - 32px));
+  margin: 12vh auto 0;
+  border-radius: 22px;
+  padding: 34px;
+  text-align: center;
+}
+
+.monitoring-access-card span {
+  color: #fabb33;
+  font-weight: 900;
+}
+
+.monitoring-access-card h1 {
+  margin: 12px 0;
+  font-size: 30px;
+}
+
+.monitoring-access-card p {
+  margin: 0;
+  color: #a7c8cc;
+}
+
+@media (max-width: 1280px) {
+  .monitoring-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .monitoring-filters {
+    grid-template-columns: repeat(3, minmax(130px, 1fr));
+  }
+
+  .monitoring-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "insights"
+      "feed"
+      "users"
+      "ports"
+      "heatmap";
+  }
+}
+
+@media (max-width: 720px) {
+  .monitoring-shell {
+    width: min(100vw - 18px, 100%);
+    padding-top: 10px;
+  }
+
+  .monitoring-hero,
+  .monitoring-filters {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .monitoring-hero {
+    display: grid;
+  }
+
+  .monitoring-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monitoring-feed-item {
+    grid-template-columns: 1fr;
+  }
+
+  .monitoring-heatmap-row {
+    grid-template-columns: 1fr;
+  }
+}

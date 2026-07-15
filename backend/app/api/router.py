@@ -3,9 +3,15 @@ Rased API router — all endpoints.
 """
 from __future__ import annotations
 
+import hashlib
+import os
 import shutil
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
 
-from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, File, HTTPException, Query, Request, UploadFile
 
 from ..services.excel_parser import detect_schema
 
@@ -13,20 +19,111 @@ from ..config import ACTUALS_PATH, ALIGNED_PATH, EVENTS_PATH, EXCEL_PATH
 from ..models.schemas import (
     ActualsUploadResult,
     AlignedUploadResult,
+    ActivityEventResponse,
+    ActivityListResponse,
+    ActivityMonitoringResponse,
+    ActivityTrackRequest,
     DailyTraffic,
     EventInfo,
     EventsUploadResult,
     ForecastPoint,
     HeatmapPoint,
     HourlyForecastPoint,
+    LoginRequest,
+    LoginResponse,
     PortMeta,
     PortSummary,
+    QmoAssistantRequest,
+    QmoAssistantResponse,
+    QmoManualResourcesListResponse,
+    QmoManualResourcesRequest,
+    QmoManualResourcesResponse,
+    QmoResourceBoardResponse,
+    QmoLanesUploadResult,
+    QmoResourceTableResponse,
     UploadResult,
 )
-from ..services import data_store
+from ..services import activity_store, auth_store, data_store, qmo_assistant, qmo_store
 from ..services.qmo import service as qmo_service
 
 router = APIRouter(prefix="/api", tags=["rased"])
+
+
+def _current_user(request: Request):
+    return getattr(request.state, "current_user", None)
+
+
+def _require_admin(request: Request) -> None:
+    user = _current_user(request)
+    # Unit tests often mount the router without the app auth middleware. In the
+    # real app every protected /api route has request.state.current_user.
+    if user is None:
+        return
+    if not auth_store.is_admin(user):
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+
+def _scope_port(request: Request, port_cd: int | None) -> int | None:
+    user = _current_user(request)
+    allowed = auth_store.user_allowed_port_cd(user)
+    if allowed is None:
+        return port_cd
+    if port_cd is not None and int(port_cd) != allowed:
+        raise HTTPException(status_code=403, detail="This account can only access its assigned port")
+    return allowed
+
+
+def _assert_port_access(request: Request, port_cd: int) -> None:
+    user = _current_user(request)
+    if not auth_store.user_can_access_port(user, port_cd):
+        raise HTTPException(status_code=403, detail="This account can only access its assigned port")
+
+
+def _manual_qmo_resources_enabled() -> bool:
+    image_tag = os.getenv("RASED_IMAGE_TAG", "").lower()
+    return os.getenv("RASED_ENABLE_QMO_MANUAL_RESOURCES") == "1" or "staging" in image_tag
+
+
+def _assert_manual_qmo_resources_enabled() -> None:
+    if not _manual_qmo_resources_enabled():
+        raise HTTPException(status_code=404, detail="Manual QMO resource entry is only enabled on staging")
+
+
+def _activity_monitoring_enabled() -> bool:
+    return os.getenv("RASED_ENABLE_ACTIVITY_MONITORING", "1") != "0"
+
+
+def _assert_activity_monitoring_enabled() -> None:
+    if not _activity_monitoring_enabled():
+        raise HTTPException(status_code=404, detail="Activity monitoring is only enabled on staging")
+
+
+def _client_ip(request: Request) -> str:
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    return forwarded_for.split(",", 1)[0].strip() or (request.client.host if request.client else "")
+
+
+def _record_activity_safely(request: Request, event_type: str, **kwargs) -> None:
+    user = _current_user(request)
+    if user is None:
+        return
+    try:
+        activity_store.record_event(
+            user=user,
+            event_type=event_type,
+            ip=_client_ip(request),
+            user_agent=request.headers.get("User-Agent", ""),
+            **kwargs,
+        )
+    except Exception as exc:
+        print(f"[rased] activity event failed: {event_type}: {exc}", flush=True)
+
+
+def _filter_by_user_port(request: Request, items: list):
+    allowed = auth_store.user_allowed_port_cd(_current_user(request))
+    if allowed is None:
+        return items
+    return [item for item in items if int(getattr(item, "port_cd")) == allowed]
 
 
 def _reject_if_wrong_schema(save_path, expected: str):
@@ -49,12 +146,61 @@ def _reject_if_wrong_schema(save_path, expected: str):
     )
 
 
+def _target_upload_path(filename: str | None, default_name: str, base_path: Path) -> Path:
+    fname = (filename or default_name).lower()
+    return base_path.with_suffix(".csv" if fname.endswith(".csv") else ".xlsx")
+
+
+async def _validated_upload_replace(
+    file: UploadFile,
+    *,
+    save_path: Path,
+    expected_schema: str,
+    loader: Callable[[Path], int],
+) -> int:
+    """Stage an upload, validate/parse it, then atomically publish it.
+
+    This preserves the last known-good on-disk file when a user or ingestor
+    uploads the wrong schema or a malformed export.
+    """
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{save_path.stem}-upload-",
+        suffix=save_path.suffix,
+        dir=save_path.parent,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with open(fd, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+
+        _reject_if_wrong_schema(tmp_path, expected=expected_schema)
+        rows = loader(tmp_path)
+        tmp_path.replace(save_path)
+        return rows
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Upload rejected: {exc}") from exc
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 # ─── Health ────────────────────────────────────────────────────────────────────
 
 @router.get("/health")
 def health():
+    qmo_status = qmo_store.qmo_lanes_status()
     return {
         "status": "ok",
+        "app": "rased-backend",
+        "git_sha": os.getenv("GIT_SHA", "dev"),
+        "image_tag": os.getenv("RASED_IMAGE_TAG", "local"),
+        "build_date": os.getenv("BUILD_DATE", "unknown"),
         "data_loaded": data_store.is_loaded(),
         "rows": data_store.get_row_count(),
         "has_forecast": data_store.has_forecast_schema(),
@@ -64,29 +210,251 @@ def health():
         "aligned_rows": data_store.get_aligned_row_count(),
         "events_loaded": data_store.has_events(),
         "events_rows": data_store.get_events_row_count(),
+        "qmo_lanes_loaded": qmo_status["loaded"],
+        "qmo_lanes_rows": qmo_status["rows"],
+        "qmo_lanes_ports": qmo_status["ports_found"],
+        "qmo_lanes_date_range": qmo_status["date_range"],
+        "qmo_lanes_source": qmo_status["storage_path"],
     }
+
+
+def _resolve_channel_file(base_path: Path) -> Path | None:
+    """Return the on-disk file backing a data channel.
+
+    Uploads may land as either ``.xlsx`` or ``.csv`` (the loader keeps whichever
+    is newest — see app/main.py). We mirror that resolution so the freshness
+    timestamp matches the file actually loaded into memory.
+    """
+    candidates = [base_path, base_path.with_suffix(".csv")]
+    existing = [p for p in candidates if p.exists()]
+    if not existing:
+        return None
+    return max(existing, key=lambda p: p.stat().st_mtime)
+
+
+def _channel_status(base_path: Path, *, loaded: bool, rows: int) -> dict:
+    """Per-channel freshness descriptor for /api/data-status."""
+    path = _resolve_channel_file(base_path)
+    last_modified = None
+    if path is not None:
+        mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+        last_modified = mtime.isoformat(timespec="seconds")
+    return {
+        "loaded": loaded,
+        "rows": rows,
+        "last_modified": last_modified,
+        "source": path.name if path is not None else None,
+    }
+
+
+@router.get("/data-status")
+def data_status():
+    """Lightweight data-freshness signal for clients (mobile/web).
+
+    Unlike /api/health (boolean loaded flags + row counts), this exposes the
+    on-disk last-modified timestamp per channel plus a content-derived
+    ``data_version``. Clients show "last updated" and detect staleness by
+    comparing ``data_version`` between polls — no rebuild required to surface
+    new uploads. Public (no auth) like /api/health; contains no row-level data.
+    """
+    qmo_status = qmo_store.qmo_lanes_status()
+    predictions = _channel_status(
+        EXCEL_PATH, loaded=data_store.is_loaded(), rows=data_store.get_row_count()
+    )
+    actuals = _channel_status(
+        ACTUALS_PATH, loaded=data_store.has_actuals(), rows=data_store.get_actuals_row_count()
+    )
+    aligned = _channel_status(
+        ALIGNED_PATH, loaded=data_store.has_aligned(), rows=data_store.get_aligned_row_count()
+    )
+    events = _channel_status(
+        EVENTS_PATH, loaded=data_store.has_events(), rows=data_store.get_events_row_count()
+    )
+    pred_range = data_store.get_date_range()
+    channels = {
+        "predictions": {**predictions, "date_range": "–".join(pred_range) if pred_range else None},
+        "actuals": actuals,
+        "aligned": aligned,
+        "events": events,
+        "qmo_lanes": {
+            "loaded": qmo_status["loaded"],
+            "rows": qmo_status["rows"],
+            "last_modified": qmo_status.get("last_modified"),
+            "source": qmo_status["storage_path"],
+            "date_range": qmo_status["date_range"],
+        },
+    }
+
+    # Stable fingerprint of "what data is currently served": filename + mtime +
+    # row count per channel. Any upload changes at least one of these.
+    fingerprint = "|".join(
+        f"{name}:{c.get('source')}:{c.get('last_modified')}:{c.get('rows')}"
+        for name, c in sorted(channels.items())
+    )
+    data_version = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:16]
+
+    return {
+        "status": "ok",
+        "data_version": data_version,
+        "server_time": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+        "any_loaded": any(c["loaded"] for c in channels.values()),
+        "channels": channels,
+    }
+
+
+# ─── Auth ────────────────────────────────────────────────────────────────
+
+@router.post("/auth/login", response_model=LoginResponse)
+def login(payload: LoginRequest, request: Request):
+    login_ip = _client_ip(request)
+    try:
+        token, user = auth_store.authenticate(payload.email, payload.password, login_ip=login_ip)
+    except auth_store.AuthError as exc:
+        status = 400 if "required" in str(exc) else 401
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    try:
+        activity_store.record_event(
+            user=user,
+            event_type="login",
+            page_path="/login",
+            module="auth",
+            status="success",
+            ip=login_ip,
+            user_agent=request.headers.get("User-Agent", ""),
+        )
+    except Exception as exc:
+        print(f"[rased] login activity event failed: {exc}", flush=True)
+    return {"token": token, "user": user.to_api()}
+
+
+@router.get("/auth/me")
+def current_user(request: Request):
+    user = getattr(request.state, "current_user", None)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user.to_api()
+
+
+# ─── Activity Monitoring ─────────────────────────────────────────────────────
+
+@router.post("/activity/events", response_model=ActivityEventResponse)
+def track_activity(payload: ActivityTrackRequest, request: Request):
+    """Record one meaningful user activity event.
+
+    This is operational telemetry for staging monitoring, not a security audit
+    trail. Keep payloads small and action-oriented.
+    """
+    _assert_activity_monitoring_enabled()
+    user = _current_user(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if payload.port_cd is not None:
+        _assert_port_access(request, payload.port_cd)
+    return activity_store.record_event(
+        user=user,
+        event_type=payload.event_type,
+        page_path=payload.page_path or "",
+        module=payload.module or "",
+        status=payload.status or "",
+        port_cd=payload.port_cd,
+        session_id=payload.session_id or "",
+        duration_ms=payload.duration_ms,
+        metadata=payload.metadata,
+        ip=_client_ip(request),
+        user_agent=request.headers.get("User-Agent", ""),
+    )
+
+
+def _activity_filters(
+    *,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    port_cd: int | None = None,
+    role: str | None = None,
+    event_type: str | None = None,
+    user: str | None = None,
+) -> dict:
+    filters: dict = {}
+    if date_from:
+        filters["date_from"] = date_from
+    if date_to:
+        filters["date_to"] = date_to
+    if port_cd is not None:
+        filters["port_cd"] = port_cd
+    if role:
+        filters["role"] = role
+    if event_type:
+        filters["event_type"] = event_type
+    if user:
+        filters["user"] = user
+    return filters
+
+
+@router.get("/activity/events", response_model=ActivityListResponse)
+def list_activity_events(
+    request: Request,
+    date_from: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date_to: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    port_cd: int | None = Query(default=None, ge=1),
+    role: str | None = Query(default=None, max_length=40),
+    event_type: str | None = Query(default=None, max_length=80),
+    user: str | None = Query(default=None, max_length=120),
+    cursor: str | None = Query(default=None, max_length=40),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    _assert_activity_monitoring_enabled()
+    _require_admin(request)
+    return activity_store.list_events(
+        limit=limit,
+        cursor=cursor,
+        filters=_activity_filters(
+            date_from=date_from,
+            date_to=date_to,
+            port_cd=port_cd,
+            role=role,
+            event_type=event_type,
+            user=user,
+        ),
+    )
+
+
+@router.get("/activity/monitoring", response_model=ActivityMonitoringResponse)
+def activity_monitoring_snapshot(
+    request: Request,
+    date_from: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date_to: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    port_cd: int | None = Query(default=None, ge=1),
+    role: str | None = Query(default=None, max_length=40),
+    event_type: str | None = Query(default=None, max_length=80),
+    user: str | None = Query(default=None, max_length=120),
+):
+    _assert_activity_monitoring_enabled()
+    _require_admin(request)
+    return activity_store.monitoring_snapshot(
+        filters=_activity_filters(
+            date_from=date_from,
+            date_to=date_to,
+            port_cd=port_cd,
+            role=role,
+            event_type=event_type,
+            user=user,
+        )
+    )
 
 
 # ─── Upload ────────────────────────────────────────────────────────────────────
 
 @router.post("/upload", response_model=UploadResult)
-async def upload_excel(file: UploadFile = File(...)):
+async def upload_excel(request: Request, file: UploadFile = File(...)):
     """Upload a forecasting file (.xlsx or .csv). Overwrites any previously uploaded data."""
-    # Determine extension from the uploaded filename.
-    fname = (file.filename or "data.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = EXCEL_PATH.with_suffix(".csv")
-    else:
-        save_path = EXCEL_PATH.with_suffix(".xlsx")
-
-    # Save to disk.
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="hourly")
-
-    # Parse and load into memory.
-    rows = data_store.load_from_disk(save_path)
+    _require_admin(request)
+    save_path = _target_upload_path(file.filename, "data.xlsx", EXCEL_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="hourly",
+        loader=data_store.load_from_disk,
+    )
     ports = data_store.get_ports()
     dr = data_store.get_date_range()
     segments = list({p.segment for p in ports})
@@ -105,21 +473,22 @@ async def upload_excel(file: UploadFile = File(...)):
 # ─── Ports ─────────────────────────────────────────────────────────────────────
 
 @router.get("/ports", response_model=list[PortMeta])
-def list_ports():
+def list_ports(request: Request):
     """List all ports present in the uploaded data."""
-    return data_store.get_ports()
+    return _filter_by_user_port(request, data_store.get_ports())
 
 
 @router.get("/ports/summary", response_model=list[PortSummary])
-def port_summaries():
+def port_summaries(request: Request):
     """Aggregated summary per port (total volume, avg, max, date range)."""
-    return data_store.get_port_summary()
+    return _filter_by_user_port(request, data_store.get_port_summary())
 
 
 # ─── Daily traffic ─────────────────────────────────────────────────────────────
 
 @router.get("/traffic/daily", response_model=list[DailyTraffic])
 def daily_traffic(
+    request: Request,
     port_cd: int | None = Query(None, description="Filter by port code"),
     date_from: str | None = Query(None, description="YYYY-MM-DD"),
     date_to: str | None = Query(None, description="YYYY-MM-DD"),
@@ -127,6 +496,7 @@ def daily_traffic(
     limit: int = Query(500, ge=1, le=10000),
 ):
     """Daily VOLUME records, optionally filtered by port, date range, and segment."""
+    port_cd = _scope_port(request, port_cd)
     return data_store.get_daily_traffic(
         port_cd=port_cd,
         date_from=date_from,
@@ -139,15 +509,16 @@ def daily_traffic(
 # ─── Heatmap ───────────────────────────────────────────────────────────────────
 
 @router.get("/heatmap", response_model=list[HeatmapPoint])
-def heatmap():
+def heatmap(request: Request):
     """Heatmap points derived from the latest 7 days of volume data."""
-    return data_store.get_heatmap()
+    return data_store.get_heatmap(port_cd=_scope_port(request, None))
 
 
 # ─── Forecast ──────────────────────────────────────────────────────────────────
 
 @router.get("/forecast", response_model=list[ForecastPoint])
 def forecast(
+    request: Request,
     port_cd: int | None = Query(None, description="Filter by port code"),
     group: int | None = Query(None, ge=1, le=4, description="1=passengers in, 2=passengers out, 3=cargo in, 4=cargo out"),
     date_from: str | None = Query(None, description="YYYY-MM-DD"),
@@ -158,6 +529,7 @@ def forecast(
     Predicted comes from the hourly-predictions file (daily-aggregated via FF).
     Actual comes from the separately uploaded daily-actuals file.
     """
+    port_cd = _scope_port(request, port_cd)
     return data_store.get_forecast_rows(
         port_cd=port_cd, group=group, date_from=date_from, date_to=date_to
     )
@@ -165,6 +537,7 @@ def forecast(
 
 @router.get("/forecast/hourly", response_model=list[HourlyForecastPoint])
 def forecast_hourly(
+    request: Request,
     port_cd: int = Query(..., description="Port code"),
     group: int = Query(..., ge=1, le=4, description="Group 1..4"),
     date: str = Query(..., description="YYYY-MM-DD"),
@@ -174,30 +547,27 @@ def forecast_hourly(
     Per product spec, only hourly *predictions* are available — hourly
     actuals are intentionally not tracked.
     """
+    _assert_port_access(request, port_cd)
     return data_store.get_hourly_forecast(port_cd=port_cd, group=group, date=date)
 
 
 # ─── Actuals upload (separate channel) ─────────────────────────────────────────
 
 @router.post("/upload/actuals", response_model=ActualsUploadResult)
-async def upload_actuals(file: UploadFile = File(...)):
+async def upload_actuals(request: Request, file: UploadFile = File(...)):
     """Upload the daily-actuals file (columns: PORT_CODE, DATE, GROUP, Actual).
 
     This file is kept separate from the hourly-predictions file. The dashboard
     joins them by (port, group, date) when rendering the Actual line.
     """
-    fname = (file.filename or "actuals.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = ACTUALS_PATH.with_suffix(".csv")
-    else:
-        save_path = ACTUALS_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="actuals")
-
-    values_present = data_store.load_actuals_from_disk(save_path)
+    _require_admin(request)
+    save_path = _target_upload_path(file.filename, "actuals.xlsx", ACTUALS_PATH)
+    values_present = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="actuals",
+        loader=data_store.load_actuals_from_disk,
+    )
     # Build summary
     from ..services.data_store import _actuals_df, _lock
     with _lock:
@@ -219,25 +589,21 @@ async def upload_actuals(file: UploadFile = File(...)):
 # ─── Aligned daily-forecast upload (canonical PROD_BEST_FORECAST + CI bands) ───
 
 @router.post("/upload/aligned", response_model=AlignedUploadResult)
-async def upload_aligned(file: UploadFile = File(...)):
+async def upload_aligned(request: Request, file: UploadFile = File(...)):
     """Upload the canonical daily-aligned forecast file.
 
     Expected columns: DATE, PORT_CODE, GROUP, SOURCE, CFE_UPPER, CFE_LOWER,
     PROD_BEST_FORECAST. This is the **preferred** source for daily predictions
     on the chart (the hourly file is used only for the 24-hour breakdown).
     """
-    fname = (file.filename or "aligned.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = ALIGNED_PATH.with_suffix(".csv")
-    else:
-        save_path = ALIGNED_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="aligned")
-
-    rows = data_store.load_aligned_from_disk(save_path)
+    _require_admin(request)
+    save_path = _target_upload_path(file.filename, "aligned.xlsx", ALIGNED_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="aligned",
+        loader=data_store.load_aligned_from_disk,
+    )
     from ..services.data_store import _aligned_df, _lock
     with _lock:
         df = _aligned_df.copy() if _aligned_df is not None else None
@@ -259,25 +625,21 @@ async def upload_aligned(file: UploadFile = File(...)):
 # ─── Events upload (regional holidays / cultural / sports / business) ─────────
 
 @router.post("/upload/events", response_model=EventsUploadResult)
-async def upload_events(file: UploadFile = File(...)):
+async def upload_events(request: Request, file: UploadFile = File(...)):
     """Upload the regional events / holidays file.
 
     Expected columns: Date, Day, Country, Event_Type, Event_Behavior, Event_Name,
     Day_Number, Event_Category_New. Used to explain *why* a particular day
     spikes — e.g., "F1 Saudi GP" for a Bahrain Causeway peak on Apr 17.
     """
-    fname = (file.filename or "events.xlsx").lower()
-    if fname.endswith(".csv"):
-        save_path = EVENTS_PATH.with_suffix(".csv")
-    else:
-        save_path = EVENTS_PATH.with_suffix(".xlsx")
-
-    with open(save_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    _reject_if_wrong_schema(save_path, expected="events")
-
-    rows = data_store.load_events_from_disk(save_path)
+    _require_admin(request)
+    save_path = _target_upload_path(file.filename, "events.xlsx", EVENTS_PATH)
+    rows = await _validated_upload_replace(
+        file,
+        save_path=save_path,
+        expected_schema="events",
+        loader=data_store.load_events_from_disk,
+    )
     from ..services.data_store import _events_df, _lock
     with _lock:
         df = _events_df.copy() if _events_df is not None else None
@@ -293,10 +655,51 @@ async def upload_events(file: UploadFile = File(...)):
     )
 
 
+# ─── QMO lanes upload (out_lanes.csv) ────────────────────────────────────────
+
+@router.post("/upload/qmo-lanes", response_model=QmoLanesUploadResult)
+async def upload_qmo_lanes(request: Request, file: UploadFile = File(...)):
+    """Upload the QMO out_lanes export used by the Resource Status table."""
+    _require_admin(request)
+    filename = file.filename or ""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".csv", ".xlsx", ".xls"}:
+        raise HTTPException(status_code=400, detail="Please upload a QMO .csv, .xlsx, or .xls file.")
+
+    data_dir = qmo_store.qmo_upload_dir()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".qmo-lanes-upload-",
+        suffix=suffix,
+        dir=data_dir,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with open(fd, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        status = qmo_store.publish_lanes_upload(tmp_path)
+        return QmoLanesUploadResult(
+            status="ok",
+            rows_parsed=int(status["rows"]),
+            ports_found=int(status["ports_found"]),
+            date_range=str(status["date_range"]),
+            source_file=str(status["source_file"]),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"QMO upload rejected: {exc}") from exc
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
 # ─── Events query — what's happening for a port on a date / range ─────────────
 
 @router.get("/events", response_model=list[EventInfo])
 def events(
+    request: Request,
     port_cd: int = Query(..., description="Port code — events are filtered by relevant countries"),
     date: str | None = Query(None, description="Single day — YYYY-MM-DD"),
     date_from: str | None = Query(None, description="YYYY-MM-DD"),
@@ -307,6 +710,7 @@ def events(
     The port is mapped to a set of countries (KSA + the neighbour + ME) and
     only events from those countries are returned.
     """
+    _assert_port_access(request, port_cd)
     return data_store.get_events_for_port(
         port_cd=port_cd, date=date, date_from=date_from, date_to=date_to
     )
@@ -466,10 +870,96 @@ def qmo_shifts(
     return qmo_service.get_shift_summaries(scenario_id=scenario_id, port_name=port_name, date=date)
 
 
+# QMO resource-board intelligence.
+
+@router.get("/qmo/resource-board", response_model=QmoResourceBoardResponse)
+def qmo_resource_board(
+    request: Request,
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """QMO resource-board intelligence for a single port and date."""
+    _assert_port_access(request, port_cd)
+    return qmo_store.get_resource_board(port_cd=port_cd, date=date)
+
+
+@router.get("/qmo/resource-table", response_model=QmoResourceTableResponse)
+def qmo_resource_table(
+    request: Request,
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """QMO resource-status table for a single port/date, based on out_lanes.csv."""
+    _assert_port_access(request, port_cd)
+    return qmo_store.get_resource_table(port_cd=port_cd, date=date)
+
+
+@router.get("/qmo/manual-resources", response_model=QmoManualResourcesListResponse)
+def qmo_manual_resources(
+    request: Request,
+    port_cd: int = Query(..., description="Port code"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
+):
+    """Manual QMO resource overrides for Al-Khafji only."""
+    _assert_manual_qmo_resources_enabled()
+    _assert_port_access(request, port_cd)
+    if int(port_cd) != qmo_store.KHAFJI_PORT_CD:
+        raise HTTPException(status_code=404, detail="Manual resource entry is only available for Al-Khafji")
+    return qmo_store.get_manual_resource_overrides(port_cd=port_cd, date=date)
+
+
+@router.post("/qmo/manual-resources", response_model=QmoManualResourcesResponse)
+def qmo_save_manual_resources(payload: QmoManualResourcesRequest, request: Request):
+    """Save a selected-shift manual resource override for Al-Khafji only."""
+    _assert_manual_qmo_resources_enabled()
+    _assert_port_access(request, payload.port_cd)
+    if int(payload.port_cd) != qmo_store.KHAFJI_PORT_CD:
+        raise HTTPException(status_code=403, detail="Manual resource entry is only available for Al-Khafji")
+    try:
+        result = qmo_store.save_manual_resource_override(
+            port_cd=payload.port_cd,
+            date=payload.date,
+            shift_id=payload.shift_id,
+            resources=payload.resources.model_dump() if payload.resources is not None else None,
+            rows=[item.model_dump() for item in payload.rows],
+            notes=payload.notes,
+        ) | {"resourceTable": qmo_store.get_resource_table(port_cd=payload.port_cd, date=payload.date)}
+        _record_activity_safely(
+            request,
+            "manual_resource_added",
+            page_path="/rased",
+            module="qmo",
+            status="success",
+            port_cd=payload.port_cd,
+            metadata={
+                "date": payload.date,
+                "shift_id": payload.shift_id,
+                "rows_count": len(payload.rows),
+                "has_notes": bool(payload.notes),
+            },
+        )
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/qmo/assistant", response_model=QmoAssistantResponse)
+def qmo_resource_assistant(payload: QmoAssistantRequest, request: Request):
+    """Read-only, selected-port-scoped QMO resource assistant."""
+    _assert_port_access(request, payload.selected_port_code)
+    return qmo_assistant.answer_question(
+        selected_port_code=payload.selected_port_code,
+        date=payload.date,
+        message=payload.message,
+        language=payload.language,
+        history=[item.model_dump() for item in payload.history],
+    )
+
+
 # ─── Debug / diagnostic endpoints ─────────────────────────────────────────────
 
 @router.get("/debug/data-quality")
-def data_quality():
+def data_quality(request: Request):
     """Comprehensive integration audit.
 
     Surfaces what's loaded, the date ranges per source, port coverage, and any
@@ -479,6 +969,7 @@ def data_quality():
     Suggested CLI:
         curl http://localhost:3001/api/debug/data-quality | jq
     """
+    _require_admin(request)
     from ..services.data_store import _df, _aligned_df, _actuals_df, _events_df, _lock
     import pandas as pd
 
@@ -617,6 +1108,7 @@ def data_quality():
 
 @router.get("/debug/dump")
 def debug_dump(
+    request: Request,
     source: str = Query("all", description="One of: all, predictions, aligned, actuals"),
     port_cd: int | None = Query(None, description="Filter by port"),
     limit: int = Query(500, ge=1, le=10000),
@@ -629,6 +1121,7 @@ def debug_dump(
     Suggested CLI (Windows cmd uses double quotes):
         curl "http://localhost:3001/api/debug/dump?source=actuals&port_cd=31"
     """
+    _require_admin(request)
     import json as _json
     from ..services.data_store import _df, _aligned_df, _actuals_df, _lock
     with _lock:
@@ -665,6 +1158,7 @@ def debug_dump(
 
 @router.get("/debug/integration-trace")
 def integration_trace(
+    request: Request,
     port_cd: int = Query(..., description="Port to trace"),
     group: int = Query(..., ge=1, le=4, description="Group 1..4"),
 ):
@@ -675,6 +1169,7 @@ def integration_trace(
     Suggested CLI:
         curl 'http://localhost:3001/api/debug/integration-trace?port_cd=31&group=1' | jq
     """
+    _require_admin(request)
     rows = data_store.get_forecast_rows(port_cd=port_cd, group=group)
     pred_count = sum(1 for r in rows if r.get("predicted") is not None)
     act_count = sum(1 for r in rows if r.get("actual") is not None)

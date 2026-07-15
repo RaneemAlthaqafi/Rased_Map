@@ -1,20 +1,79 @@
 @import "leaflet/dist/leaflet.css";
 @import "../features/rased/styles/rased.css";
+@import "../features/rased/styles/login.css";
+@import "./monitoring/monitoring.css";
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Regular.otf?v=20260512") format("opentype");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Regular.otf?v=20260512") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Medium.otf?v=20260512") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-SemiBold.otf?v=20260512") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Bold.otf?v=20260512") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Somar";
+  src: url("/fonts/Somar-Bold.otf?v=20260512") format("opentype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Thmanyah is loaded via next/font/local (see src/app/fonts.ts) which emits
+   basePath-correct URLs and exposes these CSS variables:
+   --font-thmanyah-sans and --font-thmanyah-serif. */
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  /* Primary UI font. Kept local/system-only so Docker builds do not depend on
-     fetching Google Fonts during image creation. */
-  --font-plex: "IBM Plex Sans Arabic", Inter, "Segoe UI", system-ui, sans-serif;
-  --font-somar: var(--font-plex);
+  /* Primary UI font: Thmanyah Sans (Arabic-first), with Somar then system as
+     fallbacks so any unmapped glyph still renders and there's no hard FOIT. */
+  --font-plex: "Segoe UI", system-ui, sans-serif;
+  /* Thmanyah Sans (next/font) is primary; Somar then system are fallbacks. */
+  --font-somar: var(--font-thmanyah-sans), "Somar", "Somar Sans", var(--font-plex);
+  /* Large-heading display face (serif). Use sparingly. */
+  --font-display: var(--font-thmanyah-serif), var(--font-somar);
 }
 
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  min-height: 100%;
   /* Base: very dark teal derived from #007C8A (brand), with a subtle
      radial highlight so the glass panels above feel like they're floating. */
   background:
@@ -22,7 +81,7 @@ html, body {
     radial-gradient(900px 600px at 10% 110%, rgba(0, 124, 138, 0.14), transparent 60%),
     #04252a;
   color: #e7edf7;
-  font-family: var(--font-plex);
+  font-family: var(--font-somar);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

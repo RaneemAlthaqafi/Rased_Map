@@ -18,7 +18,9 @@ import {
   type HeatmapPoint,
   type PortSummary,
 } from "@/lib/api/rased-api";
+import { getRasedAuthUser } from "@/lib/auth/rased-auth";
 import { PORT_SEEDS, type PortSeed } from "../data/ports";
+import { congestionLevelFromScore, congestionScoreFromCapacityUtilization, congestionScoreFromDemand } from "../lib/congestion";
 import { snapshotsAll, generateRecentDailyCards, generateForecast30d, generateSnapshot, generateResourceAllocation } from "../sim/simulator";
 import type {
   CongestionLevel,
@@ -31,15 +33,13 @@ import type {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-function volumeToCongestion(vol: number, avgVol: number): { score: number; level: CongestionLevel } {
-  const ratio = avgVol > 0 ? vol / avgVol : 0;
-  const score = Math.min(100, Math.round(ratio * 50));
-  const level: CongestionLevel =
-    score >= 80 ? "severe" : score >= 60 ? "high" : score >= 35 ? "moderate" : "low";
+function volumeToCongestion(vol: number, avgVol: number, peakVol?: number | null): { score: number; level: CongestionLevel } {
+  const score = congestionScoreFromDemand(vol, avgVol, peakVol);
+  const level = congestionLevelFromScore(score);
   return { score, level };
 }
 
-function apiPortToSnapshot(ps: PortSummary, globalAvgVol: number): PortTrafficSnapshot {
+function apiPortToSnapshot(ps: PortSummary, globalAvgVol: number, congestionScoreOverride?: number): PortTrafficSnapshot {
   // Prefer today's predicted values (forecast schema). Fall back to averages,
   // then to legacy avg_daily_volume — never the 1.8×/0.3× multipliers anymore.
   const todayPax = ps.today_predicted_passenger ?? ps.passenger_avg_daily ?? 0;
@@ -57,7 +57,11 @@ function apiPortToSnapshot(ps: PortSummary, globalAvgVol: number): PortTrafficSn
   const inboundVehicles = Math.round(totalDaily * 0.48);
   const outboundVehicles = Math.round(totalDaily * 0.52);
 
-  const cong = volumeToCongestion(totalDaily, globalAvgVol);
+  const normalDaily = (ps.normal_daily_volume ?? ps.avg_daily_volume) || (totalDaily > 0 ? totalDaily : globalAvgVol);
+  const capacityDaily = ps.capacity_daily_volume ?? ps.max_daily_volume;
+  const capacityScore = congestionScoreFromCapacityUtilization(ps.capacity_utilization_pct);
+  const congestionScore = congestionScoreOverride ?? capacityScore ?? volumeToCongestion(totalDaily, normalDaily, capacityDaily).score;
+  const congestionLevel = congestionLevelFromScore(congestionScore);
   const maxVol = Math.max(...PORT_SEEDS.map((p) => p.historicalDailyBaseline), 1);
 
   return {
@@ -68,8 +72,8 @@ function apiPortToSnapshot(ps: PortSummary, globalAvgVol: number): PortTrafficSn
     passengers,
     cars: Math.round(passengers * 0.85),
     trucks,
-    congestionScore: cong.score,
-    congestionLevel: cong.level,
+    congestionScore,
+    congestionLevel,
     heatIntensity: Math.min(1, totalDaily / maxVol),
     activeVehicleVisuals: Math.min(6, Math.max(1, Math.round(totalDaily / 500))),
     lastUpdatedAt: new Date().toISOString(),
@@ -128,7 +132,15 @@ function apiDailyToForecast(d: DailyTraffic, avgVol: number): ForecastSeriesPoin
 
 // ── Exported hook ────────────────────────────────────────────────────────────
 
+function userAllowedPortSet(): Set<string> | null {
+  const user = getRasedAuthUser();
+  if (!user || user.role === "admin" || user.scope === "all") return null;
+  const allowed = user.allowed_port_cds ?? (user.port_cd != null ? [user.port_cd] : []);
+  return new Set(allowed.map((value) => String(value)));
+}
+
 export function useRealData() {
+  const [allowedPorts] = useState<Set<string> | null>(() => userAllowedPortSet());
   const [backendReady, setBackendReady] = useState(false);
   const [checking, setChecking] = useState(true);
   const [apiSnapshots, setApiSnapshots] = useState<PortTrafficSnapshot[] | null>(null);
@@ -162,7 +174,9 @@ export function useRealData() {
           const globalAvgVol = deduped.length > 0
             ? deduped.reduce((acc, s) => acc + s.avg_daily_volume, 0) / deduped.length
             : 1;
-          const snaps: PortTrafficSnapshot[] = deduped.map((s) => apiPortToSnapshot(s, globalAvgVol));
+          const snaps: PortTrafficSnapshot[] = deduped.map((s) =>
+            apiPortToSnapshot(s, globalAvgVol)
+          );
           if (!cancelled) setApiSnapshots(snaps);
 
           // Heatmap from API.
@@ -180,12 +194,15 @@ export function useRealData() {
 
   // Snapshots: real or simulated.
   const snapshots = useMemo(() => {
-    if (apiSnapshots && apiSnapshots.length > 0) return apiSnapshots;
-    return snapshotsAll();
-  }, [apiSnapshots]);
+    const base = apiSnapshots && apiSnapshots.length > 0 ? apiSnapshots : snapshotsAll();
+    return allowedPorts ? base.filter((snapshot) => allowedPorts.has(snapshot.portCd)) : base;
+  }, [allowedPorts, apiSnapshots]);
 
   // Ports: always from seed (coordinates are authoritative there).
-  const ports = PORT_SEEDS;
+  const ports = useMemo(
+    () => (allowedPorts ? PORT_SEEDS.filter((port) => allowedPorts.has(port.portCd)) : PORT_SEEDS),
+    [allowedPorts],
+  );
 
   // Build operational state: real daily traffic if backend ready, else simulation.
   const buildState = useCallback(
@@ -196,6 +213,7 @@ export function useRealData() {
     ): Promise<PortOperationalState | null> => {
       const port = PORT_SEEDS.find((p) => p.portCd === portCd);
       if (!port) return null;
+      if (allowedPorts && !allowedPorts.has(portCd)) return null;
 
       if (backendReady) {
         try {
@@ -249,7 +267,7 @@ export function useRealData() {
       const { buildOperationalState } = await import("../sim/simulator");
       return buildOperationalState(portCd, timeframe, selectedDate);
     },
-    [backendReady, portSummaryMap, apiSnapshots]
+    [allowedPorts, backendReady, portSummaryMap, apiSnapshots]
   );
 
   return {

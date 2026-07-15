@@ -1,0 +1,82 @@
+{
+  "app": { "name": "راصد", "tagline": "ذكاء حركة المنافذ البرية" },
+  "common": {
+    "retry": "إعادة المحاولة",
+    "loading": "جارٍ التحميل…",
+    "noData": "لا تتوفر بيانات",
+    "search": "بحث",
+    "close": "إغلاق",
+    "all": "الكل",
+    "today": "اليوم",
+    "passengers": "ركاب",
+    "cargo": "بضائع",
+    "inbound": "قادم",
+    "outbound": "مغادر",
+    "predicted": "متوقع",
+    "actual": "فعلي",
+    "language": "اللغة"
+  },
+  "auth": {
+    "title": "تسجيل الدخول إلى راصد",
+    "email": "البريد الإلكتروني",
+    "password": "كلمة المرور",
+    "signIn": "دخول",
+    "signingIn": "جارٍ الدخول…",
+    "biometricUnlock": "فتح بالبصمة / الوجه",
+    "invalidCredentials": "بيانات الدخول غير صحيحة",
+    "sessionExpired": "انتهت الجلسة، يرجى تسجيل الدخول مجددًا",
+    "signOut": "تسجيل الخروج"
+  },
+  "freshness": {
+    "lastUpdated": "آخر تحديث",
+    "live": "محدّث",
+    "stale": "بيانات قديمة",
+    "offline": "غير متصل",
+    "checking": "جارٍ التحقق…",
+    "neverLoaded": "لم تُحمّل البيانات بعد"
+  },
+  "overview": {
+    "title": "النظرة الوطنية",
+    "ports": "المنافذ",
+    "searchPorts": "ابحث عن منفذ",
+    "congestionFilter": "تصفية الازدحام",
+    "kpiTotalToday": "إجمالي اليوم",
+    "kpiBusiest": "الأكثر ازدحامًا",
+    "kpiPorts": "عدد المنافذ",
+    "kpiAvgUtilization": "متوسط الإشغال"
+  },
+  "congestion": {
+    "low": "انسيابية جيدة",
+    "moderate": "ازدحام متوسط",
+    "high": "ازدحام عالٍ",
+    "severe": "ازدحام شديد"
+  },
+  "port": {
+    "forecast": "التوقعات",
+    "recentDays": "الأيام الأخيرة",
+    "events": "الأحداث المؤثرة",
+    "capacityUtilization": "نسبة الإشغال",
+    "avgDaily": "المتوسط اليومي",
+    "viewDay": "تفاصيل اليوم",
+    "noActualYet": "لا توجد قراءة فعلية بعد",
+    "historyUnavailable": "لا يتوفر سجل تاريخي لهذا التاريخ",
+    "simulatedNotice": "قيم تقديرية — ليست بيانات فعلية"
+  },
+  "day": {
+    "title": "تفاصيل اليوم",
+    "hourly": "التوزيع الساعي",
+    "peakHours": "ساعات الذروة",
+    "group": "الفئة",
+    "predictionOnly": "توقّع (لم يُرصد بعد)"
+  },
+  "groups": {
+    "1": "ركاب قادمون",
+    "2": "ركاب مغادرون",
+    "3": "بضائع واردة",
+    "4": "بضائع صادرة"
+  },
+  "errors": {
+    "network": "تعذّر الاتصال بالخادم",
+    "generic": "حدث خطأ غير متوقع"
+  }
+}

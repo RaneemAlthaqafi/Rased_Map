@@ -2,6 +2,7 @@
  * Rased backend API client.
  * Talks to the FastAPI backend for Excel upload, port data, and daily traffic.
  */
+import { clearRasedAuth, rasedAuthHeaders, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 
 /**
  * API base URL.
@@ -14,7 +15,11 @@
  * Override via NEXT_PUBLIC_API_URL if you really do want to call a different
  * backend (e.g. local dev against a remote box).
  */
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
+const API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL ??
+  process.env.NEXT_PUBLIC_RASED_BASE_PATH ??
+  ""
+).replace(/\/+$/, "");
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -47,6 +52,10 @@ export interface PortSummary {
   total_volume: number;
   avg_daily_volume: number;
   max_daily_volume: number;
+  normal_daily_volume?: number | null;
+  capacity_daily_volume?: number | null;
+  capacity_utilization_pct?: number | null;
+  capacity_baseline_type?: "weekday" | "weekend" | string | null;
   days_count: number;
   date_min: string;
   date_max: string;
@@ -87,6 +96,30 @@ export interface HealthStatus {
   aligned_rows?: number;
   events_loaded?: boolean;
   events_rows?: number;
+  qmo_lanes_loaded?: boolean;
+  qmo_lanes_rows?: number;
+  qmo_lanes_date_range?: string;
+}
+
+export interface DataStatusChannel {
+  loaded: boolean;
+  rows: number;
+  last_modified: string | null; // ISO timestamp of the active uploaded file
+  source: string | null;
+  date_range?: string | null;
+}
+
+/**
+ * /api/data-status — public per-channel freshness contract. The dashboard is
+ * upload-based (no streaming feed), so this is the honest source for "how old
+ * is what you are looking at".
+ */
+export interface DataStatusResponse {
+  status: string;
+  data_version: string;
+  server_time: string;
+  any_loaded: boolean;
+  channels: Record<string, DataStatusChannel>;
 }
 
 export interface ActualsUploadResult {
@@ -113,6 +146,11 @@ export interface EventInfo {
   type?: string | null;       // Major / Event / Minor
   behavior?: string | null;   // Recurring / One-time / Seasonal
   category?: string | null;   // Religious / Sports / Cultural / ...
+  country_ar?: string | null;
+  name_ar?: string | null;
+  type_ar?: string | null;
+  behavior_ar?: string | null;
+  category_ar?: string | null;
 }
 
 export interface QmoResourcePayload {
@@ -240,6 +278,14 @@ export interface EventsUploadResult {
   date_range: string;
 }
 
+export interface QmoLanesUploadResult {
+  status: string;
+  rows_parsed: number;
+  ports_found: number;
+  date_range: string;
+  source_file: string;
+}
+
 export interface HourlyForecastPoint {
   port_cd: number;
   group: number;
@@ -266,31 +312,441 @@ export interface HeatmapPoint {
   intensity: number;
 }
 
+export type QmoApiRiskLevel = "unknown" | "low" | "medium" | "high" | string;
+
+export interface QmoShiftSummary {
+  shiftId: string;
+  shiftName: string;
+  shiftNameEn: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  totalEmployees?: number | null;
+  activeLanes?: number | null;
+  checkpointAllocation?: number | null;
+  xrayAllocation?: number | null;
+  utilizationPercent?: number | null;
+  operationalLoad?: number | null;
+  statusColor: "green" | "amber" | "red" | string;
+}
+
+export interface QmoStagePipelineItem {
+  stageName: string;
+  bottleneckType?: string | null;
+  currentLanes?: number | null;
+  neededLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
+  neededEmployees?: number | null;
+  extraEmployees?: number | null;
+  utilizationPct?: number | null;
+  waitP90Min?: number | null;
+  pctWithWait?: number | null;
+}
+
+export interface QmoRecommendation {
+  title: string;
+  action?: string | null;
+  priority?: string | null;
+  riskLevel: QmoApiRiskLevel;
+  stage?: string | null;
+  laneType?: string | null;
+  direction?: string | null;
+  shift?: string | null;
+  reason?: string | null;
+  impact?: string | null;
+  extraLanes?: number | null;
+  extraEmployees?: number | null;
+}
+
+export interface QmoResourceBoardResponse {
+  portName: string;
+  sourceFreshness: Record<string, string | null>;
+  hasQmoData: boolean;
+  readinessScore?: number | null;
+  riskLevel: QmoApiRiskLevel;
+  peakHour?: number | null;
+  peakLaneType?: string | null;
+  peakDirection?: string | null;
+  bottleneckStage?: string | null;
+  bottleneckType?: string | null;
+  currentLanes?: number | null;
+  neededLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
+  neededEmployees?: number | null;
+  extraEmployees?: number | null;
+  utilizationPct?: number | null;
+  waitP90Min?: number | null;
+  pctWithWait?: number | null;
+  shiftSummary: QmoShiftSummary[];
+  stagePipeline: QmoStagePipelineItem[];
+  topRecommendations: QmoRecommendation[];
+}
+
+export interface QmoResourceShiftCell {
+  shiftId: string;
+  shiftName: string;
+  shiftNameEn: string;
+  timeRange: string;
+  hour?: number | null;
+  currentLanes?: number | null;
+  recommendedLanes?: number | null;
+  extraLanes?: number | null;
+  currentEmployees?: number | null;
+  recommendedEmployees?: number | null;
+  extraEmployees?: number | null;
+  utilizationPct?: number | null;
+  status?: string | null;
+}
+
+export interface QmoResourceTableRow {
+  rowId?: string | null;
+  hour?: number | null;
+  direction: string;
+  directionAr: string;
+  procedure: string;
+  procedureAr: string;
+  laneType?: string | null;
+  shifts: QmoResourceShiftCell[];
+}
+
+export interface QmoResourceTableResponse {
+  portName: string;
+  sourceFreshness: Record<string, string | null>;
+  hasQmoData: boolean;
+  date: string;
+  rows: QmoResourceTableRow[];
+}
+
+export interface QmoManualResourceValues {
+  passports: number;
+  vehicles: number;
+  inspection: number;
+  cargo: number;
+}
+
+export interface QmoManualResourceOverride {
+  port_cd: number;
+  date: string;
+  shift_id: string;
+  resources?: QmoManualResourceValues | null;
+  rows?: QmoManualResourceRowOverride[];
+  notes?: string | null;
+  updated_at: string;
+}
+
+export interface QmoManualResourceRowOverride {
+  rowId: string;
+  shiftId: string;
+  recommendedEmployees: number;
+  recommendedLanes?: number | null;
+}
+
+export interface QmoManualResourcesListResponse {
+  port_cd: number;
+  date: string;
+  overrides: QmoManualResourceOverride[];
+}
+
+export interface QmoManualResourcesRequest {
+  port_cd: number;
+  date: string;
+  shift_id?: string | null;
+  resources?: QmoManualResourceValues | null;
+  rows?: QmoManualResourceRowOverride[];
+  notes?: string | null;
+}
+
+export interface QmoManualResourcesResponse {
+  success: boolean;
+  message: string;
+  override: QmoManualResourceOverride;
+  resourceTable?: QmoResourceTableResponse | null;
+}
+
+export interface QmoAssistantEvidenceRow {
+  portName: string;
+  portCode: number;
+  date: string;
+  direction?: string | null;
+  procedure?: string | null;
+  laneType?: string | null;
+  shift?: string | null;
+  currentLanes?: number | null;
+  recommendedLanes?: number | null;
+  extraLanesNeeded?: number | null;
+  currentEmployees?: number | null;
+  recommendedEmployees?: number | null;
+  extraEmployeesNeeded?: number | null;
+  status?: string | null;
+  attentionFlag?: string | null;
+}
+
+export interface QmoAssistantResponse {
+  assistantName: string;
+  subtitle: string;
+  language: "ar" | "en" | string;
+  portName?: string | null;
+  portCode?: number | null;
+  date?: string | null;
+  answer: string;
+  recommendation?: string | null;
+  usedNumbers: boolean;
+  evidence: QmoAssistantEvidenceRow[];
+  refused: boolean;
+  unavailable: boolean;
+  source: string;
+}
+
+export interface ActivityTrackPayload {
+  event_type: string;
+  page_path?: string;
+  module?: string;
+  status?: string;
+  port_cd?: number | null;
+  session_id?: string;
+  duration_ms?: number | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ActivityEventUser {
+  id: string;
+  email: string;
+  username: string;
+  name: string;
+  role: string;
+  port_cd?: number | null;
+  country?: string;
+}
+
+export interface ActivityEventResponse {
+  id: string;
+  occurred_at: string;
+  user: ActivityEventUser;
+  event_type: string;
+  event_label: string;
+  status: string;
+  page_path: string;
+  module: string;
+  session_id: string;
+  duration_ms?: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface ActivityListResponse {
+  items: ActivityEventResponse[];
+  next_cursor?: string | null;
+}
+
+export interface ActivityMonitoringParams {
+  date_from?: string;
+  date_to?: string;
+  port_cd?: number | string;
+  role?: string;
+  event_type?: string;
+  user?: string;
+}
+
+export interface ActivityKpis {
+  users_online: number;
+  active_sessions: number;
+  idle_users: number;
+  offline_users: number;
+  ports_currently_active: number;
+  total_events_today: number;
+}
+
+export interface ActivityUserSummary {
+  user_id: string;
+  email: string;
+  username: string;
+  name: string;
+  role: string;
+  port_cd?: number | null;
+  country?: string;
+  status: "active" | "idle" | "offline" | "inactive" | string;
+  last_activity?: string | null;
+  minutes_since_last_activity?: number | null;
+  session_duration_minutes: number;
+  pages_visited: number;
+  events_today: number;
+  interaction_score: number;
+}
+
+export interface ActivityPortSummary {
+  port_cd: number;
+  last_activity?: string | null;
+  minutes_since_last_activity?: number | null;
+  events_today: number;
+  online_users: number;
+  users_count: number;
+  health: "active" | "quiet" | string;
+}
+
+export interface ActivityEventTypeSummary {
+  event_type: string;
+  event_label: string;
+  count: number;
+}
+
+export interface ActivityHeatmapCell {
+  weekday: string | number;
+  hour: string | number;
+  count: number;
+}
+
+export interface ActivityInsight {
+  severity: "success" | "warning" | "notice" | "neutral" | string;
+  title: string;
+  body: string;
+}
+
+export interface ActivityMonitoringResponse {
+  generated_at: string;
+  config: Record<string, number>;
+  kpis: ActivityKpis;
+  users: ActivityUserSummary[];
+  ports: ActivityPortSummary[];
+  event_types: ActivityEventTypeSummary[];
+  heatmap: ActivityHeatmapCell[];
+  recent_events: ActivityEventResponse[];
+  next_cursor?: string | null;
+  insights: ActivityInsight[];
+}
+
 // ── API Functions ────────────────────────────────────────────────────────────
 
+function handleUnauthorized(): void {
+  clearRasedAuth();
+  redirectToRasedLogin();
+}
+
+async function rasedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const authHeaders = rasedAuthHeaders();
+  for (const [key, value] of Object.entries(authHeaders)) {
+    headers.set(key, value);
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401) handleUnauthorized();
+  return res;
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+  const res = await rasedFetch(url);
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${res.status}: ${body}`);
+    throw new Error(await apiErrorMessage(res, "API"));
   }
   return res.json();
+}
+
+type CachedJsonEntry = {
+  expiresAt: number;
+  promise: Promise<unknown>;
+};
+
+const READ_CACHE_TTL_MS = 60_000;
+// QMO reads can use a longer TTL because uploadQmoLanes() busts this cache
+// explicitly; week/month views fetch up to 31 per-day tables and would churn
+// on a very short TTL.
+const QMO_READ_CACHE_TTL_MS = 45_000;
+const READ_CACHE_MAX = 420;
+const _readCache = new Map<string, CachedJsonEntry>();
+
+function setCachedJson(url: string, entry: CachedJsonEntry): void {
+  if (_readCache.size >= READ_CACHE_MAX) {
+    const oldest = _readCache.keys().next().value;
+    if (oldest) _readCache.delete(oldest);
+  }
+  _readCache.set(url, entry);
+}
+
+function clearCachedJsonMatching(match: (url: string) => boolean): void {
+  for (const url of _readCache.keys()) {
+    if (match(url)) _readCache.delete(url);
+  }
+}
+
+function clearQmoResourceCache(): void {
+  clearCachedJsonMatching((url) => url.includes("/api/qmo/resource-"));
+}
+
+async function fetchJsonCached<T>(url: string, ttlMs = READ_CACHE_TTL_MS): Promise<T> {
+  const now = Date.now();
+  const hit = _readCache.get(url);
+  if (hit && hit.expiresAt > now) return hit.promise as Promise<T>;
+
+  const promise = fetchJson<T>(url).catch((error) => {
+    const current = _readCache.get(url);
+    if (current?.promise === promise) _readCache.delete(url);
+    throw error;
+  });
+  setCachedJson(url, { expiresAt: now + ttlMs, promise });
+  return promise;
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await rasedFetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(await apiErrorMessage(res, "API"));
+  }
+  return res.json();
+}
+
+function formatApiDetail(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((item) => formatApiDetail(item) ?? JSON.stringify(item)).join("; ");
+  if (detail && typeof detail === "object") {
+    const record = detail as Record<string, unknown>;
+    if (typeof record.msg === "string") return record.msg;
+    if (typeof record.message === "string") return record.message;
+    return JSON.stringify(detail);
+  }
+  return null;
+}
+
+async function apiErrorMessage(res: Response, label: string): Promise<string> {
+  const body = await res.text().catch(() => res.statusText);
+  if (body) {
+    try {
+      const parsed = JSON.parse(body) as { detail?: unknown };
+      const detail = formatApiDetail(parsed.detail);
+      if (detail) return `${label} (${res.status}): ${detail}`;
+    } catch {
+      // Fall through to raw body.
+    }
+  }
+  return `${label} (${res.status}): ${body || res.statusText}`;
 }
 
 export async function checkHealth(): Promise<HealthStatus> {
   return fetchJson<HealthStatus>(`${API_BASE}/api/health`);
 }
 
+/**
+ * Public freshness endpoint — intentionally fetched WITHOUT auth headers so a
+ * stale/invalid token can never bounce the whole app to /login just because
+ * the freshness strip polled in the background.
+ */
+export async function fetchDataStatus(): Promise<DataStatusResponse> {
+  const res = await fetch(`${API_BASE}/api/data-status`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`data-status (${res.status})`);
+  return res.json();
+}
+
 export async function uploadExcel(file: File): Promise<UploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload`, {
     method: "POST",
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Upload failed"));
   }
   return res.json();
 }
@@ -336,7 +792,95 @@ export async function fetchForecast(params?: {
   if (params?.date_from) sp.set("date_from", params.date_from);
   if (params?.date_to) sp.set("date_to", params.date_to);
   const qs = sp.toString();
-  return fetchJson<ForecastPoint[]>(`${API_BASE}/api/forecast${qs ? `?${qs}` : ""}`);
+  return fetchJsonCached<ForecastPoint[]>(`${API_BASE}/api/forecast${qs ? `?${qs}` : ""}`);
+}
+
+export async function fetchQmoResourceBoard(params: {
+  port_cd: number;
+  date?: string;
+}): Promise<QmoResourceBoardResponse> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
+  if (params.date) sp.set("date", params.date);
+  return fetchJsonCached<QmoResourceBoardResponse>(
+    `${API_BASE}/api/qmo/resource-board?${sp.toString()}`,
+    QMO_READ_CACHE_TTL_MS,
+  );
+}
+
+export async function fetchQmoResourceTable(params: {
+  port_cd: number;
+  date?: string;
+}): Promise<QmoResourceTableResponse> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd) });
+  if (params.date) sp.set("date", params.date);
+  return fetchJsonCached<QmoResourceTableResponse>(
+    `${API_BASE}/api/qmo/resource-table?${sp.toString()}`,
+    QMO_READ_CACHE_TTL_MS,
+  );
+}
+
+export async function fetchQmoManualResources(params: {
+  port_cd: number;
+  date: string;
+}): Promise<QmoManualResourcesListResponse> {
+  const sp = new URLSearchParams({ port_cd: String(params.port_cd), date: params.date });
+  return fetchJson<QmoManualResourcesListResponse>(
+    `${API_BASE}/api/qmo/manual-resources?${sp.toString()}`,
+  );
+}
+
+export async function saveQmoManualResources(
+  payload: QmoManualResourcesRequest,
+): Promise<QmoManualResourcesResponse> {
+  const response = await postJson<QmoManualResourcesResponse>(
+    `${API_BASE}/api/qmo/manual-resources`,
+    payload,
+  );
+  clearQmoResourceCache();
+  return response;
+}
+
+export async function askQmoAssistant(params: {
+  selected_port_code: number;
+  date: string;
+  message: string;
+  language?: "ar" | "en";
+  history?: Array<{ role: "assistant" | "user"; content: string }>;
+}): Promise<QmoAssistantResponse> {
+  return postJson<QmoAssistantResponse>(`${API_BASE}/api/qmo/assistant`, params);
+}
+
+function activityParams(params: ActivityMonitoringParams = {}): URLSearchParams {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    sp.set(key, String(value));
+  }
+  return sp;
+}
+
+export async function trackActivity(payload: ActivityTrackPayload): Promise<ActivityEventResponse> {
+  return postJson<ActivityEventResponse>(`${API_BASE}/api/activity/events`, payload);
+}
+
+export async function fetchActivityMonitoring(
+  params: ActivityMonitoringParams = {},
+): Promise<ActivityMonitoringResponse> {
+  const sp = activityParams(params);
+  const qs = sp.toString();
+  return fetchJson<ActivityMonitoringResponse>(
+    `${API_BASE}/api/activity/monitoring${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export async function fetchActivityEvents(
+  params: ActivityMonitoringParams & { cursor?: string; limit?: number } = {},
+): Promise<ActivityListResponse> {
+  const sp = activityParams(params);
+  const qs = sp.toString();
+  return fetchJson<ActivityListResponse>(
+    `${API_BASE}/api/activity/events${qs ? `?${qs}` : ""}`,
+  );
 }
 
 // Tiny in-flight cache for hourly forecasts. Multiple components (the segment
@@ -373,13 +917,12 @@ export async function fetchHourlyForecast(params: {
 export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/actuals`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/actuals`, {
     method: "POST",
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Actuals upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Actuals upload failed"));
   }
   return res.json();
 }
@@ -387,13 +930,12 @@ export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
 export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/aligned`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/aligned`, {
     method: "POST",
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Aligned upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Aligned upload failed"));
   }
   return res.json();
 }
@@ -401,15 +943,27 @@ export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
 export async function uploadEvents(file: File): Promise<EventsUploadResult> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/api/upload/events`, {
+  const res = await rasedFetch(`${API_BASE}/api/upload/events`, {
     method: "POST",
     body: form,
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => res.statusText);
-    throw new Error(`Events upload failed (${res.status}): ${body}`);
+    throw new Error(await apiErrorMessage(res, "Events upload failed"));
   }
   return res.json();
+}
+
+export async function uploadQmoLanes(file: File): Promise<QmoLanesUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await rasedFetch(`${API_BASE}/api/upload/qmo-lanes`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO upload failed"));
+  const result = (await res.json()) as QmoLanesUploadResult;
+  clearQmoResourceCache();
+  return result;
 }
 
 export async function fetchEvents(params: {
@@ -422,7 +976,7 @@ export async function fetchEvents(params: {
   if (params.date) sp.set("date", params.date);
   if (params.date_from) sp.set("date_from", params.date_from);
   if (params.date_to) sp.set("date_to", params.date_to);
-  return fetchJson<EventInfo[]>(`${API_BASE}/api/events?${sp.toString()}`);
+  return fetchJsonCached<EventInfo[]>(`${API_BASE}/api/events?${sp.toString()}`);
 }
 
 // Diagnostic — returns the integration audit (sources, coverage, gaps).

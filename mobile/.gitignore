@@ -1,0 +1,27 @@
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts.bak
+
+# Native
+ios/
+android/
+*.orig.*
+
+# Metro
+.metro-health-check*
+
+# Env — only .env.example is committed
+.env
+.env.local
+.env.staging
+.env.production
+
+# Misc
+*.log
+.DS_Store
+coverage/

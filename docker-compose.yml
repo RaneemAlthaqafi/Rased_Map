@@ -1,28 +1,71 @@
 services:
+  data-permissions:
+    image: raneemalan/rased-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    user: "0:0"
+    entrypoint: ["/bin/sh"]
+    command: ["-lc", "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"]
+    volumes:
+      - rased-data:/app/data
+    networks:
+      - rased-network
+    restart: "no"
+
   backend:
+    image: raneemalan/rased-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: rased-backend
     ports:
-      - "3001:8000"
+      - "3000:8000"
     environment:
       - PYTHONUNBUFFERED=1
       - RASED_DATA_DIR=/app/data
       - RASED_CORS_ORIGINS=*
+      - RASED_ADMIN_EMAIL=${RASED_ADMIN_EMAIL:-admin@rasid.com}
+      - RASED_ADMIN_PASSWORD=${RASED_ADMIN_PASSWORD:-Admin@123}
+      - RASED_AUTH_SECRET=${RASED_AUTH_SECRET:-rased-local-auth-secret-change-me}
+      - RASED_AUTH_HOURS=${RASED_AUTH_HOURS:-24}
+      - RASED_AUTH_USERS_FILE=${RASED_AUTH_USERS_FILE:-/app/data/auth_users.json}
+      # Mu'een v2 assistant — tool-first; LLM is an optional language layer.
+      - QMO_ASSISTANT_ENABLED=${QMO_ASSISTANT_ENABLED:-true}
+      - QMO_LLM_ENABLED=${QMO_LLM_ENABLED:-false}
+      - QMO_LLM_PROVIDER=${QMO_LLM_PROVIDER:-vllm}
+      - QMO_LLM_BASE_URL=${QMO_LLM_BASE_URL:-http://<on-prem-llm-host>:8000/v1}
+      - QMO_LLM_MODEL=${QMO_LLM_MODEL:-Qwen/Qwen3-32B}
+      # Pin the exact Hugging Face snapshot revision before deployment. Empty
+      # string here means "not pinned" — staging deploys MUST set this from
+      # the model card so the audit log records the served snapshot.
+      - QMO_LLM_MODEL_REVISION=${QMO_LLM_MODEL_REVISION:-}
+      - QMO_LLM_FALLBACK_MODEL=${QMO_LLM_FALLBACK_MODEL:-Qwen/Qwen3-14B}
+      - QMO_LLM_API_KEY=${QMO_LLM_API_KEY:-}
+      - QMO_LLM_TIMEOUT_SECONDS=${QMO_LLM_TIMEOUT_SECONDS:-20}
+      - QMO_LLM_MAX_TOKENS=${QMO_LLM_MAX_TOKENS:-700}
+      - QMO_LLM_TEMPERATURE=${QMO_LLM_TEMPERATURE:-0.2}
+      - QMO_RAG_ENABLED=${QMO_RAG_ENABLED:-false}
+      - QMO_VECTOR_STORE=${QMO_VECTOR_STORE:-qdrant}
+      - QMO_EMBEDDING_MODEL=${QMO_EMBEDDING_MODEL:-qwen3-embedding}
+      - QMO_RERANKER_MODEL=${QMO_RERANKER_MODEL:-qwen3-reranker}
     volumes:
       - rased-data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=10)"]
       interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 15s
+      timeout: 30s
+      retries: 20
+      start_period: 240s
     networks:
       - rased-network
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
     restart: always
 
   frontend:
+    image: raneemalan/rased-frontend:latest
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -31,11 +74,13 @@ services:
       - "8080:3000"
     environment:
       - NODE_ENV=production
+      - HOSTNAME=0.0.0.0
+      - PORT=3000
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/build-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 30s
-      timeout: 10s
-      retries: 5
+      timeout: 30s
+      retries: 20
       start_period: 30s
     networks:
       - rased-network
@@ -43,6 +88,61 @@ services:
       backend:
         condition: service_healthy
     restart: always
+
+  ingestor:
+    image: raneemalan/rased-ingestor:latest
+    build:
+      context: ./ingestor
+      dockerfile: Dockerfile
+    profiles: ["ingestor"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - rased-network
+    volumes:
+      - D:/rasid-drop/incoming:/app/incoming
+      - D:/rasid-drop/processing:/app/processing
+      - D:/rasid-drop/archive:/app/archive
+      - D:/rasid-drop/rejected:/app/rejected
+      - D:/rasid-drop/logs:/app/logs
+    environment:
+      RASED_API_BASE: http://backend:8000
+      RASED_TIMEZONE: Asia/Riyadh
+
+  rpa-browser:
+    image: selenium/standalone-chrome:4.27.0
+    profiles: ["rpa"]
+    shm_size: "2gb"
+    ports:
+      - "4444:4444"
+      - "7900:7900"
+    networks:
+      - rased-network
+    volumes:
+      - D:/rasid-drop/incoming:/home/seluser/Downloads
+    environment:
+      SE_VNC_NO_PASSWORD: "false"
+      SE_NODE_SESSION_TIMEOUT: "3600"
+
+  rpa-exporter:
+    image: raneemalan/rased-rpa-exporter:latest
+    build:
+      context: ./rpa_exporter
+      dockerfile: Dockerfile
+    profiles: ["rpa"]
+    depends_on:
+      - rpa-browser
+    networks:
+      - rased-network
+    volumes:
+      - D:/rasid-drop/incoming:/app/incoming
+      - D:/rasid-drop/logs:/app/logs
+    env_file:
+      - .env.rpa
+    environment:
+      RPA_INCOMING_DIR: /app/incoming
+      RPA_WEBDRIVER_URL: http://rpa-browser:4444/wd/hub
 
 networks:
   rased-network:

@@ -4,7 +4,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import type { PortSeed } from "../data/ports";
 import type { CongestionFilter, PortTrafficSnapshot } from "../types";
+import { congestionFilterMatches } from "../lib/congestion";
 import { congestionColor, congestionText } from "../lib/format";
+import { buildRasedVehicleHtml } from "../lib/rasedVehicleDesign";
+import { buildTrafficScenes, vehiclePixelSize, type TrafficVehicle } from "../lib/rasedTrafficScene";
 
 interface RasedMapProps {
   ports: PortSeed[];
@@ -17,6 +20,15 @@ interface RasedMapProps {
   resetToken?: number;
   /** Called whenever the map theme toggles so the shell can sync. */
   onThemeChange?: (theme: "dark" | "light") => void;
+  /** When set, the map's theme is controlled by the shell instead of its own
+      internal toggle — used by embedded instances (e.g. the day-mode dashboard
+      cell) so they never drift from the shell theme. Hides the in-map toggle. */
+  themeOverride?: "dark" | "light";
+  /** "focus" disables the background-click deselect so an embedded map can't
+      tear down the dashboard that hosts it. Defaults to "full". */
+  interactionMode?: "full" | "focus";
+  /** Optional selected-port zoom floor for embedded focus maps. */
+  focusZoom?: number;
 }
 
 type BasemapTheme = "dark" | "light";
@@ -25,11 +37,87 @@ type MarkerEntry = {
   marker: any;
   hoverCleanup?: () => void;
 };
+type MapPaddingOptions = {
+  paddingTopLeft: [number, number];
+  paddingBottomRight: [number, number];
+};
+type NationalFrameMode = "fit" | "fly";
+
+// Temporary switch: hide the moving traffic vehicles + lanes on the map while
+// keeping the heatmap and port markers. Set to true to bring traffic back.
+const TRAFFIC_VEHICLES_ENABLED = false;
 
 const SA_CENTER: [number, number] = [24.5, 45.5];
-/** Default zoom — wide enough to fit all 11 border ports (Yemen south to
- *  Jordan north) with margin so markers don't hug the viewport edges. */
+/** Fallback only; normal national framing uses live operational port bounds. */
 const SA_ZOOM = 5.2;
+const NATIONAL_BOUNDS_PAD_RATIO = 0.045;
+const MAP_TOP_PADDING = 58;
+const MAP_BOTTOM_PADDING = 92;
+const MAP_DEFAULT_SIDE_PADDING = 54;
+const MAP_CONTROL_SIDE_PADDING = 88;
+const MAP_EDGE_GUTTER = 24;
+const SIDE_PANEL_SELECTOR = ".rased-panel-slot, .rased-context-left-rail";
+
+let didPatchHeatCanvasReadback = false;
+
+function ensureHeatCanvasReadbackHint() {
+  if (didPatchHeatCanvasReadback || typeof window === "undefined" || typeof HTMLCanvasElement === "undefined") return;
+  didPatchHeatCanvasReadback = true;
+  const proto = HTMLCanvasElement.prototype;
+  const originalGetContext = proto.getContext;
+  if (!originalGetContext) return;
+
+  // leaflet.heat reads pixels repeatedly while drawing the heat kernel. Passing
+  // this hint at context creation avoids Chrome's noisy readback warning.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (proto as any).getContext = function patchedRasedGetContext(type: string, options?: unknown) {
+    if (type !== "2d") {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (originalGetContext as any).call(this, type, options);
+    }
+    const opts =
+      options && typeof options === "object"
+        ? { willReadFrequently: true, ...(options as Record<string, unknown>) }
+        : { willReadFrequently: true };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (originalGetContext as any).call(this, type, opts);
+  };
+}
+
+function isWideFrame(width: number, height: number): boolean {
+  return (width >= 2400 && height >= 900) || width * height >= 2_700_000;
+}
+
+function isExecutiveFrame(width: number, height: number): boolean {
+  return height >= 1500 && (width >= 3300 || width * height >= 5_200_000);
+}
+
+function nationalMaxZoomForSize(width: number, height: number): number {
+  if (isExecutiveFrame(width, height)) return 7.05;
+  if (isWideFrame(width, height)) return 6.95;
+  if (width >= 1800 && height >= 900) return 6.7;
+  return 6.45;
+}
+
+function nationalMinZoomForSize(width: number, height: number): number {
+  if (isExecutiveFrame(width, height)) return 5.75;
+  if (isWideFrame(width, height)) return 5.58;
+  if (width >= 1800 && height >= 900) return 5.35;
+  return 5.05;
+}
+
+function selectedPortMinZoomForSize(width: number, height: number): number {
+  if (isExecutiveFrame(width, height)) return 6.55;
+  if (isWideFrame(width, height)) return 6.4;
+  if (width >= 2100 && height >= 1000) return 6.2;
+  return 5.95;
+}
+
+function selectedPortMaxZoomForSize(width: number, height: number): number {
+  if (isWideFrame(width, height)) return 7.35;
+  if (width >= 2100 && height >= 1000) return 7.15;
+  return 7;
+}
 
 const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribution: string }> = {
   dark: {
@@ -46,21 +134,29 @@ const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribut
   },
 };
 
+// Calm, theme-matched ramp (no loud orange): teal (low) → cyan (medium) →
+// purple (elevated) → red (high) → small white-hot core (severe). Severe shows
+// only as a tight bright core, not a giant red blob.
+// Classic congestion ramp, wide-gap for at-a-glance reading: faint teal (low,
+// lets the basemap through) → amber (moderate) → orange → red (high+severe,
+// close) → white-hot core. Distinct low/moderate, warm high+severe.
+// More opaque/vivid than before so the colour itself reads clearly (esp. red),
+// while the transparent tail keeps the basemap visible around the edges.
 const HEAT_GRADIENT_DARK = {
   0.0: "rgba(79, 187, 189, 0.0)",
-  0.25: "rgba(79, 187, 189, 0.55)",
-  0.5: "rgba(9, 150, 212, 0.75)",
-  0.7: "rgba(250, 187, 51, 0.85)",
-  0.9: "rgba(232, 74, 65, 0.95)",
-  1.0: "rgba(232, 74, 65, 1)",
+  0.32: "rgba(79, 187, 189, 0.55)", // low — teal (clearly visible)
+  0.52: "rgba(244, 182, 60, 0.84)", // moderate — amber
+  0.72: "rgba(244, 113, 58, 0.95)", // high — orange
+  0.88: "rgba(234, 58, 78, 1.0)",   // severe — solid red
+  1.0: "rgba(255, 255, 255, 1.0)",  // hottest — white core
 };
 const HEAT_GRADIENT_LIGHT = {
   0.0: "rgba(79, 187, 189, 0.0)",
-  0.25: "rgba(79, 187, 189, 0.45)",
-  0.5: "rgba(9, 150, 212, 0.65)",
-  0.7: "rgba(250, 187, 51, 0.80)",
-  0.9: "rgba(232, 74, 65, 0.90)",
-  1.0: "rgba(232, 74, 65, 1)",
+  0.32: "rgba(79, 187, 189, 0.5)",
+  0.52: "rgba(244, 182, 60, 0.78)",
+  0.72: "rgba(244, 113, 58, 0.9)",
+  0.88: "rgba(234, 58, 78, 0.98)",
+  1.0: "rgba(255, 255, 255, 1.0)",
 };
 
 const CUSTOM_LABELS: Array<{ lat: number; lng: number; ar: string; en: string; size?: number; faint?: boolean }> = [
@@ -88,95 +184,65 @@ function heatSpreadKm(
   priority: PortSeed["baselinePriority"],
   level: PortTrafficSnapshot["congestionLevel"]
 ): number {
-  const base = priority === "tier1" ? 28 : priority === "tier2" ? 22 : 16;
+  const base = priority === "tier1" ? 26 : priority === "tier2" ? 20 : 15;
+  // Size scales hard with congestion ("the more congested, the bigger").
   const factor =
-    level === "severe" ? 1.55 :
-    level === "high" ? 1.3 :
-    level === "moderate" ? 1.1 : 0.92;
+    level === "severe" ? 1.9 :
+    level === "high" ? 1.42 :
+    level === "moderate" ? 1.02 : 0.7;
   return base * factor;
+}
+
+/**
+ * Heat intensity = operational pressure, NOT raw size. The old value
+ * (`heatIntensity` = totalDaily / maxVolume) made big-but-flowing ports look
+ * hot. Lead with the congestion score so a congested crossing runs hot and a
+ * large free-flowing one stays cool; volume only nudges it.
+ */
+function computeHeatIntensity(snap: PortTrafficSnapshot | undefined): number {
+  if (!snap) return 0.22;
+  const congestion = clamp01(snap.congestionScore / 100);
+  const volume = clamp01(snap.heatIntensity);
+  // Span the FULL ramp by congestion so the colour itself reads the load:
+  // a calm port lands in clear teal (~0.4) and a severe one reaches red/white
+  // (~1.0). Volume only nudges. The floor keeps calm ports visible under the
+  // bigger, softer blob (more blur dilutes a single point more).
+  return clamp01(0.32 + congestion * 0.82 + volume * 0.05);
 }
 
 function buildHeatPoints(
   port: PortSeed,
-  snap: PortTrafficSnapshot | undefined
+  snap: PortTrafficSnapshot | undefined,
+  intensity: number,
 ): [number, number, number][] {
-  const intensity = snap ? snap.heatIntensity : 0.26;
   const level = snap?.congestionLevel ?? "low";
-  const spreadKm = heatSpreadKm(port.baselinePriority, level);
   const kmLat = 1 / 111;
   const kmLng = 1 / (111 * Math.max(0.35, Math.cos((port.latitude * Math.PI) / 180)));
-  const spreadLat = spreadKm * kmLat;
-  const spreadLng = spreadKm * kmLng;
 
-  const halo: Array<[number, number, number]> = [
-    [0, 0, 1.0],
-    [0.95, 0, 0.84],
-    [-0.95, 0, 0.8],
-    [0, 0.95, 0.74],
-    [0, -0.95, 0.74],
-    [0.7, 0.7, 0.6],
-    [-0.7, 0.7, 0.56],
-    [0.7, -0.7, 0.56],
-    [-0.7, -0.7, 0.52],
-  ];
+  // ONE strong centre point per port → the colour maps cleanly to the port's
+  // intensity (low = teal … severe = red/white) with no halo over-accumulation
+  // washing it out.
+  const pts: Array<[number, number, number]> = [[port.latitude, port.longitude, intensity]];
 
-  return halo.map(([latMul, lngMul, weight]) => [
-    port.latitude + spreadLat * latMul,
-    port.longitude + spreadLng * lngMul,
-    Math.min(1, intensity * weight),
-  ]);
-}
-
-function vehicleVisualCap(priority: PortSeed["baselinePriority"]): number {
-  switch (priority) {
-    case "tier1": return 14;
-    case "tier2": return 10;
-    case "tier3": return 7;
+  // Busier ports get a ring at the SAME intensity, which saturates to the same
+  // colour over a wider area → a bigger blob of that colour (not a faint halo).
+  // Calm ports stay a single small dot. This is what makes congested ports read
+  // as bigger AND redder at a glance.
+  const ringN = level === "severe" ? 8 : level === "high" ? 6 : level === "moderate" ? 4 : 0;
+  if (ringN > 0) {
+    const spread = heatSpreadKm(port.baselinePriority, level);
+    const ringKm = spread * (level === "severe" ? 0.62 : level === "high" ? 0.52 : 0.4);
+    const offset = ringN === 4 ? Math.PI / 4 : 0;
+    for (let i = 0; i < ringN; i++) {
+      const a = (i / ringN) * Math.PI * 2 + offset;
+      pts.push([
+        port.latitude + ringKm * kmLat * Math.sin(a),
+        port.longitude + ringKm * kmLng * Math.cos(a),
+        intensity,
+      ]);
+    }
   }
-}
-
-function vehicleTargetCount(port: PortSeed, snap: PortTrafficSnapshot): number {
-  const totalFlow = snap.inboundVehicles + snap.outboundVehicles;
-  // Trucks are temporarily off, so bump car counts ~40% to keep roads lively.
-  const base = port.baselinePriority === "tier1" ? 4 : port.baselinePriority === "tier2" ? 3 : 2;
-  const levelBoost =
-    snap.congestionLevel === "severe" ? 8 :
-    snap.congestionLevel === "high" ? 6 :
-    snap.congestionLevel === "moderate" ? 3 : 1;
-  const flowBoost = Math.min(
-    port.baselinePriority === "tier1" ? 7 : port.baselinePriority === "tier2" ? 5 : 4,
-    Math.round(totalFlow / (port.baselinePriority === "tier1" ? 260 : 180))
-  );
-
-  return Math.min(
-    vehicleVisualCap(port.baselinePriority) + 2,
-    Math.max(snap.activeVehicleVisuals, base + levelBoost + flowBoost)
-  );
-}
-
-function vehicleGlow(level: PortTrafficSnapshot["congestionLevel"], theme: BasemapTheme): string {
-  if (level === "severe") return theme === "dark" ? "rgba(232, 74, 65, 0.74)" : "rgba(232, 74, 65, 0.38)";
-  if (level === "high") return theme === "dark" ? "rgba(250, 187, 51, 0.72)" : "rgba(250, 187, 51, 0.34)";
-  if (level === "moderate") return theme === "dark" ? "rgba(9, 150, 212, 0.68)" : "rgba(9, 150, 212, 0.3)";
-  return theme === "dark" ? "rgba(79, 187, 189, 0.66)" : "rgba(79, 187, 189, 0.28)";
-}
-
-function vehicleScale(kind: "car" | "truck", level: PortTrafficSnapshot["congestionLevel"]): number {
-  const base = kind === "truck" ? 1.06 : 0.96;
-  const boost =
-    level === "severe" ? 0.22 :
-    level === "high" ? 0.16 :
-    level === "moderate" ? 0.08 : 0;
-  return base + boost;
-}
-
-function moveByKm(lat: number, lng: number, bearing: number, km: number): [number, number] {
-  const kmLat = 1 / 111;
-  const kmLng = 1 / (111 * Math.max(0.35, Math.cos((lat * Math.PI) / 180)));
-  return [
-    lat + Math.cos(bearing) * km * kmLat,
-    lng + Math.sin(bearing) * km * kmLng,
-  ];
+  return pts;
 }
 
 function clamp01(value: number): number {
@@ -187,39 +253,23 @@ function lerp(from: number, to: number, progress: number): number {
   return from + (to - from) * progress;
 }
 
+
 function zoomVisualProgress(zoom: number): number {
   return clamp01((zoom - 5.6) / 2.8);
 }
 
 function heatVisualsForZoom(zoom: number): { radius: number; blur: number; minOpacity: number } {
   const progress = zoomVisualProgress(zoom);
+  // Tighter radius + less blur than before → defined concentrations with a
+  // readable hot core, rather than a soft wash that hides the basemap. Lower
+  // minOpacity keeps the map visible under low/medium heat.
+  // Big, soft blobs (the look that read better) — the clean single-point colour
+  // mapping below keeps each blob the colour of its port's congestion, so big
+  // no longer means a washed-out teal blanket.
   return {
-    radius: Math.round(lerp(82, 40, progress)),
-    blur: Math.round(lerp(62, 24, progress)),
-    minOpacity: lerp(0.34, 0.66, progress),
-  };
-}
-
-function trafficVisualsForZoom(zoom: number): {
-  countScale: number;
-  laneSpreadScale: number;
-  lengthScale: number;
-  lineWeightScale: number;
-  lineOpacityBoost: number;
-  maxLanesPerDirection: number;
-  iconSizeCar: number;
-  iconSizeTruck: number;
-} {
-  const progress = zoomVisualProgress(zoom);
-  return {
-    countScale: lerp(0.34, 0.96, progress),
-    laneSpreadScale: lerp(1.18, 0.98, progress),
-    lengthScale: lerp(2.7, 0.92, progress),
-    lineWeightScale: lerp(0.94, 1.04, progress),
-    lineOpacityBoost: lerp(0.92, 1.0, progress),
-    maxLanesPerDirection: zoom >= 8 ? 3 : zoom >= 6.6 ? 2 : 1,
-    iconSizeCar: Math.round(lerp(40, 23, progress)),
-    iconSizeTruck: Math.round(lerp(36, 30, progress)),
+    radius: Math.round(lerp(74, 42, progress)),
+    blur: Math.round(lerp(36, 17, progress)),
+    minOpacity: lerp(0.12, 0.3, progress),
   };
 }
 
@@ -240,6 +290,7 @@ function buildPortMarkerHtml(
   const c = noData
     ? { bg: "#7a8597", fg: "#fff", ring: "rgba(122,133,151,0.35)" }
     : congestionColor((snap as PortTrafficSnapshot).congestionLevel);
+  const level = noData ? "nodata" : (snap as PortTrafficSnapshot).congestionLevel;
   const t = tierSize(port.baselinePriority);
   const coreSize = isSelected ? t.core + 2 : t.core;
   const ringSize = isSelected ? t.ring + 4 : t.ring;
@@ -250,7 +301,8 @@ function buildPortMarkerHtml(
   const name = lang === "ar" ? port.nameAr : port.nameEn;
 
   return `
-    <div class="rased-port ${isSelected ? "is-selected" : ""}" data-theme="${theme}">
+    <div class="rased-port lvl-${level} ${isSelected ? "is-selected" : ""}" data-theme="${theme}">
+      <span class="rased-port-pulse" style="--c:${c.bg}"></span>
       <div class="rased-port-ring" style="--ring:${c.bg};--size:${ringSize}px"></div>
       <div class="rased-port-core" style="--core:${c.bg};--size:${coreSize}px;--shadow:${c.ring}"></div>
       <div class="rased-port-label" style="background:${labelBg};border-color:${labelBorder};color:${labelColor};text-shadow:${labelShadow}" dir="${lang === "ar" ? "rtl" : "ltr"}">${name}</div>
@@ -275,8 +327,8 @@ function buildHoverHtml(
   }
   const c = congestionColor(snap.congestionLevel);
   const label = congestionText(snap.congestionLevel, lang);
-  const locale = isAr ? "ar-SA" : "en-US";
-  const fmt = (n: number) => n.toLocaleString(locale);
+  // Numbers use Latin digits + comma platform-wide, regardless of language.
+  const fmt = (n: number) => n.toLocaleString("en-US");
 
   // Labels
   const lblPredicted = isAr ? "متوقّع" : "Predicted";
@@ -329,19 +381,7 @@ function buildHoverHtml(
   `;
 }
 
-/** Compass bearing (radians; 0 = north) from port to Riyadh. Used so the
- *  animated vehicles appear to travel along an inland-facing corridor. */
-function bearingToRiyadh(port: PortSeed): number {
-  const RIYADH = { lat: 24.7, lng: 46.6 };
-  const φ1 = (port.latitude * Math.PI) / 180;
-  const φ2 = (RIYADH.lat * Math.PI) / 180;
-  const Δλ = ((RIYADH.lng - port.longitude) * Math.PI) / 180;
-  const y = Math.sin(Δλ) * Math.cos(φ2);
-  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
-  return Math.atan2(y, x);
-}
-
-function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congestionFilter, resetToken, onThemeChange }: RasedMapProps) {
+function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congestionFilter, resetToken, onThemeChange, themeOverride, interactionMode = "full", focusZoom }: RasedMapProps) {
   const { lang } = useI18n();
   const wrapRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -355,16 +395,38 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const heatLayerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const glowLayerRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const markersRef = useRef<Map<string, MarkerEntry>>(new Map());
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const laneLayerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const vehicleLayerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const labelLayerRef = useRef<any>(null);
   const selectedRef = useRef<string | null>(null);
   const rafRef = useRef<number | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const vehicleAnimRef = useRef<{ vehicles: Array<{ data: TrafficVehicle; marker: any }>; last: number } | null>(null);
+  const invalidateFrameRef = useRef<number | null>(null);
+  const invalidateTimerRefs = useRef<number[]>([]);
+  const nationalFrameRef = useRef<number | null>(null);
+  const nationalFrameTimerRefs = useRef<number[]>([]);
+  const didInitialNationalFrameRef = useRef(false);
+  const selectedFocusTimerRef = useRef<number | null>(null);
+  const heatLayoutTimerRefs = useRef<number[]>([]);
   const [ready, setReady] = useState(false);
-  const [theme, setTheme] = useState<BasemapTheme>("dark");
+  const [internalTheme, setInternalTheme] = useState<BasemapTheme>("dark");
+  // Controlled when `themeOverride` is supplied (embedded instances), otherwise
+  // the map owns its own theme via the in-map toggle. Every downstream read of
+  // `theme` (basemap, markers, glow, wrap class) uses this effective value.
+  const theme: BasemapTheme = themeOverride ?? internalTheme;
+  // Read inside the once-registered map click handler so changing the prop
+  // never re-creates the map. "focus" suppresses background-click deselect.
+  const interactionModeRef = useRef(interactionMode);
+  interactionModeRef.current = interactionMode;
   const [currentZoom, setCurrentZoom] = useState(SA_ZOOM);
+  const [heatLayoutToken, setHeatLayoutToken] = useState(0);
   const heatVisibilityFrameRef = useRef<number | null>(null);
   const heatDetachedDuringMoveRef = useRef(false);
 
@@ -414,6 +476,97 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     canvas.style.display = visible ? "block" : "none";
   }, []);
 
+  const mapHasDrawableSize = useCallback(() => {
+    const map = mapRef.current;
+    const el = containerRef.current;
+    const mapSize = map?.getSize?.();
+    const rect = el?.getBoundingClientRect?.();
+    const width = Math.max(Number(mapSize?.x ?? 0), Number(rect?.width ?? 0));
+    const height = Math.max(Number(mapSize?.y ?? 0), Number(rect?.height ?? 0));
+    return width > 0 && height > 0;
+  }, []);
+
+  const queueHeatLayoutRetry = useCallback(() => {
+    if (typeof window === "undefined") return;
+    heatLayoutTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+    heatLayoutTimerRefs.current = [80, 220, 520].map((delay) =>
+      window.setTimeout(() => {
+        mapRef.current?.invalidateSize?.({ pan: false, debounceMoveend: true });
+        setHeatLayoutToken((token) => token + 1);
+      }, delay),
+    );
+  }, []);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const hardenHeatLayer = useCallback((heat: any) => {
+    if (!heat || heat.__rasedHardened) return heat;
+    heat.__rasedHardened = true;
+
+    const originalRedraw = typeof heat.redraw === "function" ? heat.redraw.bind(heat) : null;
+    const originalReset = typeof heat._reset === "function" ? heat._reset.bind(heat) : null;
+    const originalInternalRedraw = typeof heat._redraw === "function" ? heat._redraw.bind(heat) : null;
+    const originalOnRemove = typeof heat.onRemove === "function" ? heat.onRemove.bind(heat) : null;
+
+    const cancelPendingFrame = () => {
+      if (typeof window === "undefined" || !heat._frame) return;
+      window.cancelAnimationFrame(heat._frame);
+      heat._frame = null;
+    };
+
+    const isLive = () => {
+      const map = mapRef.current;
+      return !!heat._map && !!map && heat._map === map && mapHasDrawableSize();
+    };
+
+    heat.redraw = (...args: unknown[]) => {
+      if (!isLive()) {
+        cancelPendingFrame();
+        return heat;
+      }
+      try {
+        return originalRedraw?.(...args) ?? heat;
+      } catch {
+        cancelPendingFrame();
+        return heat;
+      }
+    };
+
+    heat._reset = (...args: unknown[]) => {
+      if (!isLive()) {
+        cancelPendingFrame();
+        return;
+      }
+      try {
+        return originalReset?.(...args);
+      } catch {
+        cancelPendingFrame();
+      }
+    };
+
+    heat._redraw = (...args: unknown[]) => {
+      if (!isLive()) {
+        cancelPendingFrame();
+        return;
+      }
+      try {
+        return originalInternalRedraw?.(...args);
+      } catch {
+        cancelPendingFrame();
+      }
+    };
+
+    heat.onRemove = (...args: unknown[]) => {
+      cancelPendingFrame();
+      try {
+        return originalOnRemove?.(...args);
+      } catch {
+        return undefined;
+      }
+    };
+
+    return heat;
+  }, [mapHasDrawableSize]);
+
   const detachHeatLayer = useCallback(() => {
     const heat = heatLayerRef.current;
     const map = mapRef.current;
@@ -432,14 +585,232 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const heat = heatLayerRef.current;
     const map = mapRef.current;
     if (!heat || !map) return;
-    if (heatDetachedDuringMoveRef.current && !map.hasLayer(heat)) {
-      heat.addTo(map);
-      heatDetachedDuringMoveRef.current = false;
+    if (!mapHasDrawableSize()) {
+      setHeatCanvasVisible(false);
+      queueHeatLayoutRetry();
+      return;
     }
-    heat._reset?.();
-    heat.redraw?.();
-    setHeatCanvasVisible(true);
-  }, [setHeatCanvasVisible]);
+    try {
+      if (heatDetachedDuringMoveRef.current && !map.hasLayer(heat)) {
+        heat.addTo(map);
+        heatDetachedDuringMoveRef.current = false;
+      }
+      heat._reset?.();
+      heat.redraw?.();
+      setHeatCanvasVisible(true);
+    } catch {
+      try {
+        if (map.hasLayer(heat)) map.removeLayer(heat);
+      } catch { /* ignore */ }
+      heatDetachedDuringMoveRef.current = true;
+      setHeatCanvasVisible(false);
+      queueHeatLayoutRetry();
+    }
+  }, [mapHasDrawableSize, queueHeatLayoutRetry, setHeatCanvasVisible]);
+
+  const clearInvalidatePasses = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (invalidateFrameRef.current !== null) {
+      window.cancelAnimationFrame(invalidateFrameRef.current);
+      invalidateFrameRef.current = null;
+    }
+    invalidateTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+    invalidateTimerRefs.current = [];
+  }, []);
+
+  const scheduleInvalidate = useCallback((includeSettlingPasses = false) => {
+    if (typeof window === "undefined") return;
+
+    const run = () => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.invalidateSize({ pan: false, debounceMoveend: true });
+      if (mapHasDrawableSize()) {
+        refreshHeatCanvas();
+      } else {
+        setHeatCanvasVisible(false);
+        queueHeatLayoutRetry();
+      }
+    };
+
+    if (invalidateFrameRef.current !== null) {
+      window.cancelAnimationFrame(invalidateFrameRef.current);
+    }
+    invalidateFrameRef.current = window.requestAnimationFrame(() => {
+      run();
+      invalidateFrameRef.current = null;
+    });
+
+    invalidateTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+    invalidateTimerRefs.current = includeSettlingPasses
+      ? [140, 340].map((delay) => window.setTimeout(run, delay))
+      : [];
+  }, [mapHasDrawableSize, queueHeatLayoutRetry, refreshHeatCanvas, setHeatCanvasVisible]);
+
+  const measureMapPadding = useCallback((): MapPaddingOptions => {
+    const controlsOnLeft = lang === "ar";
+    let left = controlsOnLeft ? MAP_CONTROL_SIDE_PADDING : MAP_DEFAULT_SIDE_PADDING;
+    let right = controlsOnLeft ? MAP_DEFAULT_SIDE_PADDING : MAP_CONTROL_SIDE_PADDING;
+    let top = MAP_TOP_PADDING;
+    let bottom = MAP_BOTTOM_PADDING;
+
+    const containerEl = containerRef.current;
+    const rootEl = wrapRef.current?.parentElement ?? wrapRef.current;
+    if (!containerEl || !rootEl || typeof window === "undefined") {
+      return {
+        paddingTopLeft: [left, top],
+        paddingBottomRight: [right, bottom],
+      };
+    }
+
+    const mapRect = containerEl.getBoundingClientRect();
+    const maxHorizontalPadding = Math.max(MAP_EDGE_GUTTER, mapRect.width * 0.44);
+    const maxVerticalPadding = Math.max(MAP_EDGE_GUTTER, mapRect.height * 0.42);
+
+    rootEl.querySelectorAll<HTMLElement>(SIDE_PANEL_SELECTOR).forEach((panelEl) => {
+      const style = window.getComputedStyle(panelEl);
+      if (style.display === "none" || style.visibility === "hidden") return;
+
+      const panelRect = panelEl.getBoundingClientRect();
+      const overlapWidth = Math.min(panelRect.right, mapRect.right) - Math.max(panelRect.left, mapRect.left);
+      const overlapHeight = Math.min(panelRect.bottom, mapRect.bottom) - Math.max(panelRect.top, mapRect.top);
+      if (overlapWidth <= 4 || overlapHeight <= 4) return;
+
+      const panelCenterX = panelRect.left + panelRect.width / 2;
+      const mapCenterX = mapRect.left + mapRect.width / 2;
+      if (panelCenterX < mapCenterX) {
+        left = Math.max(left, panelRect.right - mapRect.left + MAP_EDGE_GUTTER);
+      } else {
+        right = Math.max(right, mapRect.right - panelRect.left + MAP_EDGE_GUTTER);
+      }
+
+      if (overlapWidth > mapRect.width * 0.55) {
+        if (panelRect.top <= mapRect.top + MAP_EDGE_GUTTER) {
+          top = Math.max(top, panelRect.bottom - mapRect.top + MAP_EDGE_GUTTER);
+        }
+        if (panelRect.bottom >= mapRect.bottom - MAP_EDGE_GUTTER) {
+          bottom = Math.max(bottom, mapRect.bottom - panelRect.top + MAP_EDGE_GUTTER);
+        }
+      }
+    });
+
+    left = Math.min(left, maxHorizontalPadding);
+    right = Math.min(right, maxHorizontalPadding);
+    top = Math.min(top, maxVerticalPadding);
+    bottom = Math.min(bottom, maxVerticalPadding);
+
+    return {
+      paddingTopLeft: [Math.round(left), Math.round(top)],
+      paddingBottomRight: [Math.round(right), Math.round(bottom)],
+    };
+  }, [lang]);
+
+  const getOperationalPortBounds = useCallback(() => {
+    const L = leafletRef.current;
+    if (!L) return null;
+
+    const points = ports
+      .filter((port) => Number.isFinite(port.latitude) && Number.isFinite(port.longitude))
+      .map((port) => [port.latitude, port.longitude] as [number, number]);
+
+    if (points.length === 0) return null;
+    const bounds = L.latLngBounds(points);
+    return points.length > 1 ? bounds.pad(NATIONAL_BOUNDS_PAD_RATIO) : bounds;
+  }, [ports]);
+
+  const frameNationalView = useCallback((mode: NationalFrameMode = "fit") => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    scheduleInvalidate(mode === "fly");
+    map.stop?.();
+
+    const mapRect = containerRef.current?.getBoundingClientRect();
+    const maxZoom = mapRect ? nationalMaxZoomForSize(mapRect.width, mapRect.height) : 6.7;
+    const minVisualZoom = mapRect ? nationalMinZoomForSize(mapRect.width, mapRect.height) : 5.2;
+    const bounds = getOperationalPortBounds();
+
+    if (!bounds) {
+      if (mode === "fly") {
+        map.flyTo(SA_CENTER, SA_ZOOM, { duration: 0.5, easeLinearity: 0.35 });
+      } else {
+        map.setView(SA_CENTER, SA_ZOOM);
+      }
+      return;
+    }
+
+    const padding = measureMapPadding();
+    if (mode === "fly" && typeof map.flyToBounds === "function") {
+      map.flyToBounds(bounds, {
+        ...padding,
+        maxZoom,
+        duration: 0.55,
+        easeLinearity: 0.35,
+      });
+      return;
+    }
+
+    map.fitBounds(bounds, {
+      ...padding,
+      maxZoom,
+      animate: false,
+    });
+
+    // fitBounds is excellent for keeping all ports visible, but on wide
+    // executive screens it can settle too far out and make the dashboard feel
+    // tiny. Keep a modest visual zoom floor, then pan back toward the port
+    // bounds so the national view stays operational rather than decorative.
+    const currentZoom = map.getZoom();
+    const targetZoom = Math.min(maxZoom, Math.max(currentZoom, minVisualZoom));
+    if (targetZoom > currentZoom + 0.02) {
+      map.setView(bounds.getCenter(), targetZoom, { animate: false });
+      if (typeof map.panInsideBounds === "function") {
+        map.panInsideBounds(bounds, {
+          ...padding,
+          animate: false,
+        });
+      }
+    }
+  }, [getOperationalPortBounds, measureMapPadding, scheduleInvalidate]);
+
+  const clearNationalFramePasses = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (nationalFrameRef.current !== null) {
+      window.cancelAnimationFrame(nationalFrameRef.current);
+      nationalFrameRef.current = null;
+    }
+    nationalFrameTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+    nationalFrameTimerRefs.current = [];
+  }, []);
+
+  const queueNationalFrame = useCallback((mode: NationalFrameMode = "fit", includeSettlingPasses = false) => {
+    if (typeof window === "undefined") {
+      frameNationalView(mode);
+      return;
+    }
+
+    clearNationalFramePasses();
+    nationalFrameRef.current = window.requestAnimationFrame(() => {
+      frameNationalView(mode);
+      nationalFrameRef.current = null;
+    });
+
+    nationalFrameTimerRefs.current = includeSettlingPasses
+      ? (mode === "fly" ? [660] : [180, 420]).map((delay) =>
+          window.setTimeout(() => frameNationalView("fit"), delay)
+        )
+      : [];
+  }, [clearNationalFramePasses, frameNationalView]);
+
+  const keepLatLngVisible = useCallback((latlng: [number, number], animate = false) => {
+    const map = mapRef.current;
+    if (!map || typeof map.panInside !== "function") return;
+    map.panInside(latlng, {
+      ...measureMapPadding(),
+      animate,
+      duration: animate ? 0.24 : undefined,
+    });
+  }, [measureMapPadding]);
 
   useEffect(() => {
     selectedRef.current = selectedPortCd;
@@ -448,6 +819,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
   useEffect(() => {
     if (typeof window === "undefined") return;
     (async () => {
+      ensureHeatCanvasReadbackHint();
       const L = await import("leaflet");
       await import("leaflet.heat");
       leafletRef.current = L.default || L;
@@ -462,6 +834,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const map = L.map(containerRef.current, {
       center: SA_CENTER,
       zoom: SA_ZOOM,
+      zoomSnap: 0.1,
+      zoomDelta: 0.5,
       zoomControl: false,
       attributionControl: false,
       preferCanvas: true,
@@ -486,12 +860,31 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     // sides based on RTL/LTR and stay clear of the panel + bottom strip.
     L.control.attribution({ position: "bottomleft", prefix: false }).addTo(map).addAttribution(base.attribution);
 
+    // Congestion glow pane — soft per-port colour glows that ARE the heatmap
+    // (replaces leaflet.heat, which can't render sparse points cleanly). Sits
+    // just above the tiles, below everything else, and ignores pointer events.
+    const glowPane = map.createPane("rased-heat-glow");
+    glowPane.style.zIndex = "350";
+    glowPane.style.pointerEvents = "none";
+    glowLayerRef.current = L.layerGroup().addTo(map);
+
+    // Dedicated traffic panes: lanes sit just above the heat overlay (z 400),
+    // vehicles above the lanes but below port markers (z 600) and country labels
+    // (z 460) so port markers + labels always stay readable on top.
+    const lanePane = map.createPane("rased-traffic-lanes");
+    lanePane.style.zIndex = "410";
+    lanePane.style.pointerEvents = "none";
+    const vehiclePane = map.createPane("rased-traffic-vehicles");
+    vehiclePane.style.zIndex = "455";
+    vehiclePane.style.pointerEvents = "none";
+
     // Country labels are rebuilt by a dedicated lang-aware effect below.
     const countryLabelPane = map.createPane("rased-country-labels");
     countryLabelPane.style.zIndex = "460";
     countryLabelPane.style.pointerEvents = "none";
     labelLayerRef.current = L.layerGroup().addTo(map);
 
+    laneLayerRef.current = L.layerGroup().addTo(map);
     vehicleLayerRef.current = L.layerGroup().addTo(map);
 
     mapRef.current = map;
@@ -499,6 +892,9 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
 
     map.on("click", () => {
       hideHoverTooltip();
+      // Embedded "focus" maps must not deselect the port — that would tear down
+      // the dashboard hosting them.
+      if (interactionModeRef.current === "focus") return;
       onPortSelect(null);
     });
     map.on("zoomend", () => {
@@ -516,30 +912,126 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
       });
     });
 
-    setTimeout(() => map.invalidateSize(), 120);
+    scheduleInvalidate(true);
 
     let ro: ResizeObserver | null = null;
     if (containerRef.current && typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+      ro = new ResizeObserver(() => scheduleInvalidate(false));
       ro.observe(containerRef.current);
     }
 
     return () => {
       ro?.disconnect();
+      clearInvalidatePasses();
+      clearNationalFramePasses();
+      heatLayoutTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
+      heatLayoutTimerRefs.current = [];
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (heatVisibilityFrameRef.current) cancelAnimationFrame(heatVisibilityFrameRef.current);
+      if (selectedFocusTimerRef.current !== null) {
+        window.clearTimeout(selectedFocusTimerRef.current);
+        selectedFocusTimerRef.current = null;
+      }
       hideHoverTooltip();
+      const heat = heatLayerRef.current;
+      if (heat) {
+        try { heat.remove?.(); } catch { /* ignore */ }
+      }
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
       heatLayerRef.current = null;
+      laneLayerRef.current = null;
       vehicleLayerRef.current = null;
+      glowLayerRef.current = null;
+      vehicleAnimRef.current = null;
       labelLayerRef.current = null;
       markersRef.current.forEach((entry) => entry.hoverCleanup?.());
       markersRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, detachHeatLayer, refreshHeatCanvas]);
+  }, [ready, detachHeatLayer, refreshHeatCanvas, scheduleInvalidate, clearInvalidatePasses, clearNationalFramePasses]);
+
+  useEffect(() => {
+    if (!ready || didInitialNationalFrameRef.current || ports.length === 0 || !mapRef.current) return;
+    didInitialNationalFrameRef.current = true;
+    queueNationalFrame("fit", true);
+  }, [ready, ports.length, queueNationalFrame]);
+
+  useEffect(() => {
+    if (!ready || !mapRef.current) return;
+    scheduleInvalidate(true);
+  }, [ready, scheduleInvalidate]);
+
+  useEffect(() => {
+    if (!ready || typeof window === "undefined") return;
+    const rootEl = wrapRef.current?.parentElement;
+    if (!rootEl) return;
+
+    let panelResizeObserver: ResizeObserver | null = null;
+    let selectedNudgeTimer: number | null = null;
+
+    const queueSelectedNudge = () => {
+      const selected = selectedRef.current;
+      if (!selected) return;
+      const port = ports.find((p) => p.portCd === selected);
+      if (!port) return;
+
+      if (selectedNudgeTimer !== null) {
+        window.clearTimeout(selectedNudgeTimer);
+      }
+      selectedNudgeTimer = window.setTimeout(() => {
+        keepLatLngVisible([port.latitude, port.longitude], true);
+        selectedNudgeTimer = null;
+      }, 360);
+    };
+
+    const observePanels = () => {
+      panelResizeObserver?.disconnect();
+      panelResizeObserver = null;
+      if (typeof ResizeObserver === "undefined") return;
+
+      panelResizeObserver = new ResizeObserver(() => {
+        scheduleInvalidate(true);
+        queueSelectedNudge();
+      });
+      rootEl.querySelectorAll<HTMLElement>(SIDE_PANEL_SELECTOR).forEach((panelEl) => {
+        panelResizeObserver?.observe(panelEl);
+      });
+    };
+
+    const handlePanelLayoutChange = () => {
+      observePanels();
+      scheduleInvalidate(true);
+      queueSelectedNudge();
+    };
+
+    const mutationObserver = new MutationObserver((mutations) => {
+      const changedPanelishLayout = mutations.some((mutation) => {
+        const target = mutation.target;
+        if (!(target instanceof Element)) return target === rootEl;
+        if (mutation.type === "childList" && target === rootEl) return true;
+        return Boolean(target.closest(SIDE_PANEL_SELECTOR));
+      });
+      if (changedPanelishLayout) handlePanelLayoutChange();
+    });
+
+    mutationObserver.observe(rootEl, {
+      attributes: true,
+      attributeFilter: ["class", "style", "dir"],
+      childList: true,
+      subtree: true,
+    });
+    rootEl.addEventListener("transitionend", handlePanelLayoutChange, true);
+    observePanels();
+
+    return () => {
+      mutationObserver.disconnect();
+      panelResizeObserver?.disconnect();
+      rootEl.removeEventListener("transitionend", handlePanelLayoutChange, true);
+      if (selectedNudgeTimer !== null) window.clearTimeout(selectedNudgeTimer);
+    };
+  }, [ready, ports, keepLatLngVisible, scheduleInvalidate]);
 
   // Swap basemap tiles on theme change — keep everything else alive
   useEffect(() => {
@@ -557,7 +1049,8 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     }).addTo(map);
     tile.bringToBack();
     tileLayerRef.current = tile;
-  }, [theme]);
+    scheduleInvalidate(true);
+  }, [theme, scheduleInvalidate]);
 
   // Country labels — rebuild on lang change so EN/AR text matches the UI.
   useEffect(() => {
@@ -588,57 +1081,47 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     return m;
   }, [snapshots]);
 
-  // Heatmap
+  // Congestion glow "heatmap" — one soft radial glow per port, coloured by its
+  // congestion level and sized by it. Deterministic, unlike leaflet.heat (which
+  // either over-accumulated to a wash or diluted to nothing with 11 sparse
+  // points): a congested port is a big vivid red/orange glow, a calm one a small
+  // soft teal glow — readable from the glow alone. Glows pan/zoom natively (DOM
+  // markers), so no detach/redraw juggling.
   useEffect(() => {
     const L = leafletRef.current;
     const map = mapRef.current;
-    if (!L || !map) return;
-    const heatVisuals = heatVisualsForZoom(currentZoom);
-    const points: [number, number, number][] = ports.flatMap((p) => {
-      const s = snapByPort.get(p.portCd);
-      // When a congestion filter is active, drop non-matching ports from the heatmap.
-      if (congestionFilter !== "all" && s && s.congestionLevel !== congestionFilter) return [];
-      return buildHeatPoints(p, s);
+    const glowLayer = glowLayerRef.current;
+    if (!L || !map || !glowLayer) return;
+    glowLayer.clearLayers();
+
+    const zp = clamp01((currentZoom - 5.2) / 3.0);
+    const sizeMul = 0.85 + zp * 1.15; // grows as you zoom in
+
+    ports.forEach((port) => {
+      const snap = snapByPort.get(port.portCd);
+      if (!congestionFilterMatches(congestionFilter, snap)) return;
+      if (!snap || snap.isReal !== true) return; // no glow for no-data ports
+      const level = snap.congestionLevel;
+      // Hotter congestion → bigger thermal blob. The thermal ramp itself
+      // (red→…→teal) is in CSS per level, so the core temperature reads the
+      // congestion and the blob fades through cooler bands like a real heatmap.
+      const base =
+        level === "severe" ? 230 : level === "high" ? 178 : level === "moderate" ? 138 : 102;
+      const size = Math.round(base * sizeMul);
+      const icon = L.divIcon({
+        className: "rased-heat-glow-wrap",
+        html: `<div class="rased-heat-glow lvl-${level}" style="width:${size}px;height:${size}px"></div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+      });
+      L.marker([port.latitude, port.longitude], {
+        icon,
+        pane: "rased-heat-glow",
+        interactive: false,
+        keyboard: false,
+      }).addTo(glowLayer);
     });
-    const gradient = theme === "dark" ? HEAT_GRADIENT_DARK : HEAT_GRADIENT_LIGHT;
-    const heatOpts = {
-      radius: heatVisuals.radius,
-      blur: heatVisuals.blur,
-      max: 1.0,
-      minOpacity: heatVisuals.minOpacity,
-      maxZoom: 12,
-      gradient,
-    };
-
-    // Guard: a previous ref may point to a heat layer whose internal _map got
-    // detached (common with leaflet.heat after basemap swap or re-init).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const existing: any = heatLayerRef.current;
-    const stillAttached = existing && existing._map && map.hasLayer(existing);
-
-    if (!stillAttached) {
-      if (existing) {
-        try { existing.remove(); } catch { /* ignore */ }
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const heat = (L as any).heatLayer(points, heatOpts);
-      heat.addTo(map);
-      heatLayerRef.current = heat;
-      return;
-    }
-
-    try {
-      existing.setLatLngs(points);
-      existing.setOptions(heatOpts);
-    } catch {
-      // Last-resort fallback: recreate the layer from scratch.
-      try { existing.remove(); } catch { /* ignore */ }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const heat = (L as any).heatLayer(points, heatOpts);
-      heat.addTo(map);
-      heatLayerRef.current = heat;
-    }
-  }, [ports, snapByPort, ready, theme, currentZoom, congestionFilter]);
+  }, [ports, snapByPort, congestionFilter, currentZoom, ready]);
 
   // Port markers
   useEffect(() => {
@@ -660,8 +1143,7 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     ports.forEach((port) => {
       const snap = snapByPort.get(port.portCd);
       const isSel = port.portCd === selectedRef.current;
-      const filteredOut =
-        congestionFilter !== "all" && snap ? snap.congestionLevel !== congestionFilter : false;
+      const filteredOut = !congestionFilterMatches(congestionFilter, snap);
       const markerHtml = buildPortMarkerHtml(port, snap, isSel, theme, lang);
       const hoverHtml = buildHoverHtml(port, snap, lang);
       const icon = L.divIcon({
@@ -715,195 +1197,127 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     });
   }, [ports, snapByPort, lang, selectedPortCd, ready, theme, onPortSelect, hideHoverTooltip, placeHoverTooltip, detachHeatLayer, congestionFilter]);
 
-  // Animated vehicles temporarily disabled until vehicle icons are finalised.
-  // Flip this to `false` to re-enable the full corridor animation below.
-  const VEHICLES_DISABLED = true;
-
-  // Moving car/truck icons along a short inland-facing corridor per port.
+  // Premium traffic simulation — deterministic, seeded vehicle scene arranged
+  // around each port by congestion / flow / vehicle mix. Lanes + vehicles live
+  // on dedicated panes; vehicles animate with a delta-time rAF loop.
   useEffect(() => {
-    const vl = vehicleLayerRef.current;
-    if (vl) vl.clearLayers();
-    if (VEHICLES_DISABLED) return;
     const L = leafletRef.current;
     const map = mapRef.current;
-    if (!L || !map || !vl) return;
+    const laneLayer = laneLayerRef.current;
+    const vehicleLayer = vehicleLayerRef.current;
 
-    vl.clearLayers();
+    // Always stop any prior animation + clear before (re)building.
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    vehicleAnimRef.current = null;
+    if (laneLayer) laneLayer.clearLayers();
+    if (vehicleLayer) vehicleLayer.clearLayers();
+    if (!L || !map || !laneLayer || !vehicleLayer) return;
+    // Traffic simulation temporarily hidden (heatmap + port markers stay).
+    // Flip TRAFFIC_VEHICLES_ENABLED back to true to restore it.
+    if (!TRAFFIC_VEHICLES_ENABLED) return;
 
-    type Vehicle = {
-      port: PortSeed;
-      kind: "car" | "truck";
-      progress: number;
-      speed: number;
-      from: [number, number];
-      to: [number, number];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      marker: any;
-    };
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const vehicles: Vehicle[] = [];
-    const zoomVisuals = trafficVisualsForZoom(currentZoom);
-    const overviewMode = currentZoom < 6.6;
+    const { scenes } = buildTrafficScenes(ports, snapByPort, {
+      zoom: currentZoom,
+      isMobile,
+      theme,
+      selectedPortCd,
+      reducedMotion,
+      passesFilter: (snap) => congestionFilterMatches(congestionFilter, snap),
+    });
 
-    ports.forEach((port) => {
-      const snap = snapByPort.get(port.portCd);
-      if (!snap) return;
-      // Skip ports that don't match the active congestion filter.
-      if (congestionFilter !== "all" && snap.congestionLevel !== congestionFilter) return;
-      const desiredCount = Math.max(1, Math.round(vehicleTargetCount(port, snap) * zoomVisuals.countScale));
-      // Show busy multi-lane traffic at all zooms — at far zoom the longer
-      // corridor gives room for many cars; close-zoom keeps realistic count.
-      const overviewCount =
-        snap.congestionLevel === "severe"
-          ? 3
-          : snap.congestionLevel === "high"
-            ? 2
-            : 1;
-      const detailMinCount = currentZoom < 7.2 ? 2 : 1;
-      const detailCap = vehicleVisualCap(port.baselinePriority) + 1;
-      const count = overviewMode
-        ? Math.min(overviewCount, Math.max(1, desiredCount))
-        : Math.min(detailCap, Math.max(detailMinCount, desiredCount));
-      const routeBearing = (port.corridorBearingDeg * Math.PI) / 180;
-      const laneBearing = routeBearing + Math.PI / 2;
-      const glow = vehicleGlow(snap.congestionLevel, theme);
-      const laneLengthKm =
-        (snap.congestionLevel === "severe" ? 14 :
-        snap.congestionLevel === "high" ? 11.5 :
-        snap.congestionLevel === "moderate" ? 8.6 : 6.8) * zoomVisuals.lengthScale * (overviewMode ? 1.28 : 1.14);
-      const desiredLanesPerDirection =
-        overviewMode ? 1 :
-        snap.congestionLevel === "severe" ? 3 :
-        snap.congestionLevel === "high" ? 2 :
-        snap.congestionLevel === "moderate" ? 2 : 1;
-      const lanesPerDirection = Math.min(desiredLanesPerDirection, zoomVisuals.maxLanesPerDirection);
-      const bandOffsetKm = overviewMode ? 0.18 : 1.04 * zoomVisuals.laneSpreadScale;
-      const laneGapKm = overviewMode ? 0 : 0.7 * zoomVisuals.laneSpreadScale;
-      const totalFlow = Math.max(1, snap.inboundVehicles + snap.outboundVehicles);
-      const outboundShare = snap.outboundVehicles / totalFlow;
-      const overviewDirection: "forward" | "reverse" = outboundShare >= 0.5 ? "forward" : "reverse";
-      const activeDirections: Array<"forward" | "reverse"> = overviewMode ? [overviewDirection] : ["forward", "reverse"];
-      // Trucks temporarily disabled — only cars shown until a better
-      // truck icon is available. Re-enable by restoring truckShare.
-      const laneDefs: Array<{ from: [number, number]; to: [number, number]; direction: "forward" | "reverse"; rotationDeg: number; laneKey: string; }> = [];
+    if (scenes.length === 0) return;
 
-      for (const direction of activeDirections) {
-        const bandSign = direction === "forward" ? 1 : -1;
-        for (let laneIndex = 0; laneIndex < lanesPerDirection; laneIndex++) {
-          const laneDelta = (laneIndex - (lanesPerDirection - 1) / 2) * laneGapKm;
-          const laneOffsetKm = bandSign * bandOffsetKm + laneDelta;
-          const [laneCenterLat, laneCenterLng] = moveByKm(port.latitude, port.longitude, laneBearing, laneOffsetKm);
-          const trackStart = moveByKm(laneCenterLat, laneCenterLng, routeBearing, -laneLengthKm / 2);
-          const trackEnd = moveByKm(laneCenterLat, laneCenterLng, routeBearing, laneLengthKm / 2);
-          const from: [number, number] = direction === "forward" ? trackStart : trackEnd;
-          const to: [number, number] = direction === "forward" ? trackEnd : trackStart;
-          const rotationDeg = (((direction === "forward" ? routeBearing : routeBearing + Math.PI) * 180) / Math.PI);
+    const iconSize = vehiclePixelSize(currentZoom);
+    const anyPortSelected = !!selectedPortCd;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const animated: Array<{ data: TrafficVehicle; marker: any }> = [];
 
-          L.polyline([trackStart, trackEnd], {
-            color: glow,
-            weight:
-              (snap.congestionLevel === "severe"
-                ? 2.8
-                : snap.congestionLevel === "high"
-                  ? 2.4
-                  : 2.1) * zoomVisuals.lineWeightScale,
-            opacity:
-              (snap.congestionLevel === "severe"
-                ? 0.34
-                : snap.congestionLevel === "high"
-                  ? 0.28
-                  : 0.2) * zoomVisuals.lineOpacityBoost,
-            lineCap: "round",
-            dashArray: overviewMode ? undefined : direction === "forward" ? "14 12" : "9 11",
-            interactive: false,
-          }).addTo(vl);
-
-          laneDefs.push({
-            from,
-            to,
-            direction,
-            rotationDeg,
-            laneKey: `${direction}-${laneIndex}`,
-          });
-        }
+    for (const scene of scenes) {
+      // Lanes — congestion-tinted, on the lanes pane (below vehicles + markers).
+      for (const lane of scene.lanes) {
+        L.polyline([lane.from, lane.to], {
+          pane: "rased-traffic-lanes",
+          color: lane.color,
+          weight: lane.weight,
+          opacity: lane.opacity,
+          lineCap: "round",
+          dashArray: lane.dashArray,
+          interactive: false,
+        }).addTo(laneLayer);
       }
 
-      const laneVehicleCounts = new Map<string, number>();
-      laneDefs.forEach((lane) => laneVehicleCounts.set(lane.laneKey, 0));
-
-      for (let i = 0; i < count; i++) {
-        const directionPick: "forward" | "reverse" = overviewMode
-          ? overviewDirection
-          : i < Math.round(count * outboundShare)
-            ? "forward"
-            : "reverse";
-        const directionLanes = laneDefs.filter((lane) => lane.direction === directionPick);
-        const lane = directionLanes[i % directionLanes.length];
-        const slot = laneVehicleCounts.get(lane.laneKey) ?? 0;
-        laneVehicleCounts.set(lane.laneKey, slot + 1);
-
-        const lanePopulation = Math.max(1, Math.ceil(count / laneDefs.length));
-        const spreadPadding = overviewMode ? 0.17 : 0.14;
-        const usableSpan = 1 - spreadPadding * 2;
-        const slotProgress = lanePopulation === 1 ? 0.5 : (slot + 0.5) / lanePopulation;
-        const jitter = (i % 2 === 0 ? -1 : 1) * (overviewMode ? 0.014 : 0.01);
-        const progress = clamp01(spreadPadding + slotProgress * usableSpan + jitter);
-        const kind = "car" as const;
-        const scale = vehicleScale(kind, snap.congestionLevel) + (overviewMode ? 0.06 : 0);
-        const pulseDelay = `${((i % 7) * 0.14).toFixed(2)}s`;
-        const iconFrameSize = overviewMode ? zoomVisuals.iconSizeCar + 2 : zoomVisuals.iconSizeCar;
-        const html = `
-          <div
-            class="rased-vehicle-icon ${kind}${overviewMode ? " is-overview" : ""}"
-            data-theme="${theme}"
-            style="--rotation:${lane.rotationDeg}deg;--vehicle-glow:${glow};--vehicle-scale:${scale};--pulse-delay:${pulseDelay}"
-          >
-            <img class="rased-vehicle-img" src="/icons/car.svg" alt="" draggable="false" aria-hidden="true" />
-          </div>
-        `;
+      // Vehicles — sprite markers on the vehicles pane.
+      for (const v of scene.vehicles) {
+        // When a port is selected, other ports' vehicles are muted to cut
+        // unrelated clutter and keep the selected corridor readable.
+        const muted = anyPortSelected && !v.selected;
+        const html = buildRasedVehicleHtml({
+          kind: v.kind,
+          rotationDeg: v.headingDeg,
+          scale: v.scale,
+          glow: v.glow,
+          theme,
+          congestionLevel: snapByPort.get(v.portCd)?.congestionLevel ?? "low",
+          selected: v.selected,
+          muted,
+          queued: v.queued,
+        });
         const icon = L.divIcon({
           className: "rased-vehicle-wrap",
           html,
-          iconSize: [iconFrameSize, iconFrameSize],
-          iconAnchor: [iconFrameSize / 2, iconFrameSize / 2],
+          iconSize: [iconSize, iconSize],
+          iconAnchor: [iconSize / 2, iconSize / 2],
         });
-        const startLat = lane.from[0] + (lane.to[0] - lane.from[0]) * progress;
-        const startLng = lane.from[1] + (lane.to[1] - lane.from[1]) * progress;
-        const m = L.marker([startLat, startLng], { icon, interactive: false, keyboard: false }).addTo(vl);
-
-        vehicles.push({
-          port,
-          kind,
-          progress,
-          speed:
-            (((0.00138 +
-              (snap.congestionLevel === "severe" ? 0.00028 : snap.congestionLevel === "high" ? 0.00018 : 0.00008)) *
-              (overviewMode ? 1.18 : 1)) +
-              Math.random() * 0.00012),
-          from: lane.from,
-          to: lane.to,
-          marker: m,
-        });
-      }
-    });
-
-    const tick = () => {
-      for (const v of vehicles) {
-        v.progress = (v.progress + v.speed) % 1;
         const lat = v.from[0] + (v.to[0] - v.from[0]) * v.progress;
         const lng = v.from[1] + (v.to[1] - v.from[1]) * v.progress;
+        const marker = L.marker([lat, lng], {
+          icon,
+          pane: "rased-traffic-vehicles",
+          interactive: false,
+          keyboard: false,
+        }).addTo(vehicleLayer);
+        animated.push({ data: { ...v }, marker });
+      }
+    }
+
+    // prefers-reduced-motion → render the arranged scene statically, no rAF.
+    if (reducedMotion || animated.length === 0) return;
+
+    vehicleAnimRef.current = { vehicles: animated, last: 0 };
+    const tick = (ts: number) => {
+      const state = vehicleAnimRef.current;
+      if (!state) return;
+      // Delta-time so motion is frame-rate independent; clamp to avoid a jump
+      // after the tab was backgrounded.
+      const dt = state.last ? Math.min(0.1, (ts - state.last) / 1000) : 0;
+      state.last = ts;
+      for (const v of state.vehicles) {
+        v.data.progress = (v.data.progress + v.data.speed * dt) % 1;
+        const lat = v.data.from[0] + (v.data.to[0] - v.data.from[0]) * v.data.progress;
+        const lng = v.data.from[1] + (v.data.to[1] - v.data.from[1]) * v.data.progress;
         v.marker.setLatLng([lat, lng]);
       }
       rafRef.current = requestAnimationFrame(tick);
     };
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(tick);
 
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      vehicleAnimRef.current = null;
     };
-  }, [ports, snapByPort, ready, theme, currentZoom, congestionFilter]);
+  }, [ports, snapByPort, ready, theme, currentZoom, congestionFilter, selectedPortCd]);
 
   // Gentle pan when a port is selected — don't fly in aggressively.
   useEffect(() => {
@@ -912,22 +1326,46 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const p = ports.find((x) => x.portCd === selectedPortCd);
     if (!p) return;
     detachHeatLayer();
-    // Keep the current zoom unless user is way out (<5.8). Never exceed 7.
+    scheduleInvalidate(true);
+    // Keep the user's current zoom unless it is too far out for the current
+    // display density. Large executive monitors and zoomed-out browser sessions
+    // otherwise make the selected-port experience look like a tiny overview.
     const currentZoom = map.getZoom();
-    const targetZoom = Math.min(Math.max(currentZoom, 5.8), 7);
-    map.flyTo([p.latitude, p.longitude], targetZoom, {
+    const mapRect = containerRef.current?.getBoundingClientRect();
+    const baseMinZoom = mapRect ? selectedPortMinZoomForSize(mapRect.width, mapRect.height) : 6.05;
+    const baseMaxZoom = mapRect ? selectedPortMaxZoomForSize(mapRect.width, mapRect.height) : 7;
+    const minZoom = interactionMode === "focus" ? Math.max(baseMinZoom, focusZoom ?? 7.25) : baseMinZoom;
+    const maxZoom = interactionMode === "focus" ? Math.max(baseMaxZoom, minZoom + 0.25) : baseMaxZoom;
+    const targetZoom = Math.min(Math.max(currentZoom, minZoom), maxZoom);
+    const selectedLatLng: [number, number] = [p.latitude, p.longitude];
+    map.flyTo(selectedLatLng, targetZoom, {
       duration: 0.4,
       easeLinearity: 0.35,
     });
-  }, [selectedPortCd, ports, detachHeatLayer]);
+    if (typeof window !== "undefined") {
+      if (selectedFocusTimerRef.current !== null) {
+        window.clearTimeout(selectedFocusTimerRef.current);
+      }
+      selectedFocusTimerRef.current = window.setTimeout(() => {
+        keepLatLngVisible(selectedLatLng, true);
+        selectedFocusTimerRef.current = null;
+      }, 460);
+    }
+    return () => {
+      if (typeof window !== "undefined" && selectedFocusTimerRef.current !== null) {
+        window.clearTimeout(selectedFocusTimerRef.current);
+        selectedFocusTimerRef.current = null;
+      }
+    };
+  }, [selectedPortCd, ports, detachHeatLayer, keepLatLngVisible, scheduleInvalidate, interactionMode, focusZoom]);
 
   const reset = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
     detachHeatLayer();
     onPortSelect(null);
-    map.flyTo(SA_CENTER, SA_ZOOM, { duration: 0.5 });
-  }, [onPortSelect, detachHeatLayer]);
+    queueNationalFrame("fly", true);
+  }, [onPortSelect, detachHeatLayer, queueNationalFrame]);
 
   // External reset trigger (e.g. from the panel's reset button).
   const initialResetTokenRef = useRef(resetToken);
@@ -937,11 +1375,11 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     const map = mapRef.current;
     if (!map) return;
     detachHeatLayer();
-    map.flyTo(SA_CENTER, SA_ZOOM, { duration: 0.5 });
-  }, [resetToken, detachHeatLayer]);
+    queueNationalFrame("fly", true);
+  }, [resetToken, detachHeatLayer, queueNationalFrame]);
 
   const toggleTheme = useCallback(() => {
-    setTheme((t) => {
+    setInternalTheme((t) => {
       const next = t === "dark" ? "light" : "dark";
       onThemeChange?.(next);
       return next;
@@ -959,26 +1397,30 @@ function RasedMapInner({ ports, snapshots, selectedPortCd, onPortSelect, congest
     <div ref={wrapRef} className={`rased-map-wrap rased-theme-${theme}`}>
       <div ref={containerRef} className="rased-map" />
       <div ref={hoverTooltipRef} className="rased-cursor-tooltip" aria-hidden="true" />
-      <div className="rased-map-controls">
-        <button type="button" className="rased-map-btn" onClick={toggleTheme} title={lang === "ar" ? "تبديل السمة" : "Toggle theme"}>
-          {theme === "dark" ? (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-            </svg>
-          ) : (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
+      {interactionMode !== "focus" && (
+        <div className="rased-map-controls">
+          {themeOverride == null && (
+            <button type="button" className="rased-map-btn" onClick={toggleTheme} title={lang === "ar" ? "تبديل السمة" : "Toggle theme"}>
+              {theme === "dark" ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
           )}
-        </button>
-        <button type="button" className="rased-map-btn" onClick={reset} title={lang === "ar" ? "إعادة العرض" : "Reset view"}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
-        </button>
-      </div>
-      <MapClockWidget lang={lang === "ar" ? "ar" : "en"} />
+          <button type="button" className="rased-map-btn" onClick={reset} title={lang === "ar" ? "إعادة العرض" : "Reset view"}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </button>
+        </div>
+      )}
+      {interactionMode !== "focus" && <MapClockWidget lang={lang === "ar" ? "ar" : "en"} />}
 
       {/* Zoom controls: bottom-left in RTL (Arabic), bottom-right in LTR.
           Sits above the bottom strip so it never overlaps content. */}
@@ -1017,9 +1459,9 @@ function MapClockWidget({ lang }: { lang: "ar" | "en" }) {
     return () => clearInterval(id);
   }, []);
   const isAr = lang === "ar";
-  const timeStr = now.toLocaleTimeString(isAr ? "ar-SA" : "en-US", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = now.toLocaleTimeString(isAr ? "ar-SA-u-nu-latn" : "en-US", { hour: "2-digit", minute: "2-digit" });
   const dayStr = isAr ? AR_WEEKDAY_LONG[now.getDay()] : EN_WEEKDAY_LONG[now.getDay()];
-  const dateStr = now.toLocaleDateString(isAr ? "ar-SA-u-ca-gregory" : "en-US", {
+  const dateStr = now.toLocaleDateString(isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US", {
     day: "numeric", month: "long", year: "numeric",
   });
   return (

@@ -1,24 +1,52 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { EventInfo } from "@/lib/api/rased-api";
 import type { ForecastSeriesPoint } from "../types";
-import { formatNum } from "../lib/format";
+import { RasedLightningChart } from "./charts/RasedLightningChart";
+import { CHART_PALETTE } from "./charts/chartTheme";
+import { weekdayLabel, dayMonthLabel } from "./charts/chartFormat";
+import {
+  AR,
+  chartText,
+  flowUnit,
+  periodTitle,
+  xAxisTitle,
+  yAxisTitle,
+  type FlowType,
+  type RasedChartSeries,
+} from "./charts/chartTypes";
+import { selectPeakEventAnnotations } from "../lib/peaks";
+import { eventDisplayName } from "../lib/eventLabels";
 
 interface Props {
   series: ForecastSeriesPoint[];
   lang: "ar" | "en";
   compact?: boolean;
   metric?: "vehicles" | "passengers" | "trucks";
+  /** "week" → weekday labels; "month" → day/month labels. */
+  period?: "week" | "month";
   accent?: string;
+  eventsByDate?: Map<string, EventInfo[]>;
+  mode?: "dark" | "light";
   /** Called with the YYYY-MM-DD date when the user clicks a point on the chart. */
   onPointClick?: (date: string) => void;
+  /** Plot height in px (viewport-derived by the dashboard). */
+  height?: number;
 }
 
-const AR_WEEKDAY = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
-const EN_WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", accent = "#F08C3A", onPointClick }: Props) {
-  const isAr = lang === "ar";
+export function ForecastMiniChart({
+  series,
+  lang,
+  compact,
+  metric = "vehicles",
+  period = "week",
+  accent = "#F08C3A",
+  mode = "dark",
+  eventsByDate,
+  onPointClick,
+  height = 300,
+}: Props) {
   if (!series.length) return null;
 
   const pickPredicted = (s: ForecastSeriesPoint): number =>
@@ -28,11 +56,8 @@ export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", 
 
   const pickActual = (s: ForecastSeriesPoint): number | null => {
     if (s.actualVehicles == null) return null;
-    // For historical dates that pre-date the forecast horizon, predictedVehicles
-    // can be 0 (no prediction available for that date). The legacy scaling
-    // `actual × pickPredicted / base` would collapse those to 0 and flatten the
-    // Actual line. Return the raw actual instead — the merge already projects
-    // it onto the requested metric column.
+    // Historical dates can have predictedVehicles=0; scaling by pred/base would
+    // collapse the actual line to 0. Return the raw actual in that case.
     const base = s.predictedVehicles;
     if (!base || base <= 0) return s.actualVehicles;
     const pred = pickPredicted(s);
@@ -52,305 +77,101 @@ export function ForecastMiniChart({ series, lang, compact, metric = "vehicles", 
       series={series}
       pickPredicted={pickPredicted}
       pickActual={pickActual}
-      accent={accent}
-      todayIdx={todayIdx}
-      isAr={isAr}
+      period={period}
+      metric={metric}
       lang={lang}
+      mode={mode}
+      eventsByDate={eventsByDate}
       onPointClick={onPointClick}
+      height={height}
     />
   );
 }
 
-/* ── Single merged chart with actual + predicted overlaid ─────────────────── */
+/* ── Unified week/month chart (actual + expected + last-year) ──────────────── */
 function MergedChart({
-  series, pickPredicted, pickActual, accent, todayIdx, isAr, lang, onPointClick,
+  series, pickPredicted, pickActual, period, metric, lang, mode, eventsByDate, onPointClick, height = 300,
 }: {
   series: ForecastSeriesPoint[];
   pickPredicted: (s: ForecastSeriesPoint) => number;
   pickActual: (s: ForecastSeriesPoint) => number | null;
-  accent: string;
-  todayIdx: number;
-  isAr: boolean;
+  period: "week" | "month";
+  metric: "vehicles" | "passengers" | "trucks";
   lang: "ar" | "en";
+  mode: "dark" | "light";
+  eventsByDate?: Map<string, EventInfo[]>;
   onPointClick?: (date: string) => void;
+  height?: number;
 }) {
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  // YoY comparison is opt-in to keep the chart uncluttered. The chip in the
-  // legend acts as the toggle and only appears when last-year data is
-  // available for the current window.
-  const [showPrev, setShowPrev] = useState(false);
-  const W = 320; const H = 90; const padX = 6; const padY = 10;
+  const [showLastYear, setShowLastYear] = useState(false);
+  const flow: FlowType = metric === "trucks" ? "trucks" : "passengers";
+  const unit = flowUnit(flow, lang);
+  const isAr = lang === "ar";
 
-  // Treat 0 (or absent) as "no prediction for this date" — the merged series
-  // sets predictedVehicles=0 when a date is actuals-only, and we don't want
-  // that to draw a flat line at the chart baseline.
-  const predVals = series.map((s) => {
-    const v = pickPredicted(s);
-    return v > 0 ? v : null;
-  });
-  const actVals = series.map(pickActual);
-  const prevVals = series.map((s) => (s.prevYearActual != null && s.prevYearActual > 0) ? s.prevYearActual : null);
-  const hasPrevYear = prevVals.some((v) => v != null);
-  const allNums = [
-    ...predVals.filter((v): v is number => v != null),
-    ...actVals.filter((v): v is number => v != null),
-    ...prevVals.filter((v): v is number => v != null),
-  ];
-  const max = Math.max(1, ...allNums);
+  const labelFor = (s: ForecastSeriesPoint): string =>
+    period === "month" ? dayMonthLabel(s.date, lang) : weekdayLabel(s.date, lang);
+  const hoverLabelFor = (s: ForecastSeriesPoint): string =>
+    lang === "ar"
+      ? `${dayMonthLabel(s.date, lang)} · ${weekdayLabel(s.date, lang)}`
+      : `${dayMonthLabel(s.date, lang)} · ${weekdayLabel(s.date, lang)}`;
 
-  const xAt = (i: number) => padX + (i / Math.max(1, series.length - 1)) * (W - padX * 2);
-  const yAt = (v: number) => padY + (1 - v / max) * (H - padY * 2);
+  const { chartSeries, hasPrevYear, eventMarkers } = useMemo(() => {
+    const actual = series.map((s, i) => {
+      const v = pickActual(s);
+      return { x: i, labelAr: labelFor(s), hoverLabelAr: hoverLabelFor(s), value: v != null ? Math.round(v) : null, unitAr: unit, rawDate: s.date };
+    });
+    const expected = series.map((s, i) => {
+      const v = pickPredicted(s);
+      return { x: i, labelAr: labelFor(s), hoverLabelAr: hoverLabelFor(s), value: v > 0 ? Math.round(v) : null, unitAr: unit, rawDate: s.date };
+    });
+    const lastYear = series.map((s, i) => ({
+      x: i,
+      labelAr: labelFor(s),
+      hoverLabelAr: hoverLabelFor(s),
+      value: s.prevYearActual != null && s.prevYearActual > 0 ? Math.round(s.prevYearActual) : null,
+      unitAr: unit,
+      rawDate: s.date,
+    }));
+    const out: RasedChartSeries[] = [
+      { key: "actual", labelAr: chartText(AR.actual, lang), color: CHART_PALETTE.actual, points: actual },
+      { key: "expected", labelAr: chartText(AR.expected, lang), color: CHART_PALETTE.expected, dash: true, points: expected },
+      { key: "lastYear", labelAr: chartText(AR.lastYear, lang), color: CHART_PALETTE.lastYear, dash: true, points: lastYear },
+    ];
+    // Top-3 peak events to annotate on the curve (one per top peak window).
+    const predValues = series.map((s) => {
+      const v = pickPredicted(s);
+      return v > 0 ? v : null;
+    });
+    const eventMarkers = selectPeakEventAnnotations(series, predValues, eventsByDate, 3).map((a) => ({
+      x: a.index,
+      labelAr: eventDisplayName(a.event, lang),
+    }));
 
-  // Predicted: dashed orange — breaks where null (no prediction available)
-  const predSegs: string[] = [];
-  let predCur: string[] = [];
-  let firstPredIdx = -1;
-  let lastPredIdx = -1;
-  predVals.forEach((v, i) => {
-    if (v == null) {
-      if (predCur.length > 1) predSegs.push(`M ${predCur.join(" L ")}`);
-      predCur = [];
-    } else {
-      if (firstPredIdx < 0) firstPredIdx = i;
-      lastPredIdx = i;
-      predCur.push(`${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`);
-    }
-  });
-  if (predCur.length > 1) predSegs.push(`M ${predCur.join(" L ")}`);
-  const predPath = predSegs.join(" ");
-  // Area fill spans only the prediction range (not the whole chart width).
-  const predAreaPath = predPath && firstPredIdx >= 0 && lastPredIdx > firstPredIdx
-    ? `${predPath} L ${xAt(lastPredIdx).toFixed(1)},${(H - padY).toFixed(1)} L ${xAt(firstPredIdx).toFixed(1)},${(H - padY).toFixed(1)} Z`
-    : "";
-
-  // Actual: solid teal — breaks where null
-  const actSegs: string[] = [];
-  let cur: string[] = [];
-  actVals.forEach((v, i) => {
-    if (v == null) { if (cur.length > 1) actSegs.push(`M ${cur.join(" L ")}`); cur = []; }
-    else cur.push(`${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`);
-  });
-  if (cur.length > 1) actSegs.push(`M ${cur.join(" L ")}`);
-  const actPath = actSegs.join(" ");
-
-  // Year-over-year ghost line: same calendar day a year ago. Subtle slate
-  // grey so it sits behind the current curves without competing with them.
-  const prevSegs: string[] = [];
-  let prevCur: string[] = [];
-  prevVals.forEach((v, i) => {
-    if (v == null) { if (prevCur.length > 1) prevSegs.push(`M ${prevCur.join(" L ")}`); prevCur = []; }
-    else prevCur.push(`${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`);
-  });
-  if (prevCur.length > 1) prevSegs.push(`M ${prevCur.join(" L ")}`);
-  const prevPath = prevSegs.join(" ");
-
-  const hasActual = actVals.some((v) => v != null);
-
-  const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width) return;
-    setHoverIdx(Math.round(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * (series.length - 1)));
-  };
-
-  const hovered = hoverIdx != null ? series[hoverIdx] : null;
-  const hovPredRaw = hovered ? pickPredicted(hovered) : null;
-  const hovPred = hovPredRaw != null && hovPredRaw > 0 ? hovPredRaw : null;
-  const hovAct = hovered ? pickActual(hovered) : null;
-  const hovPrev = (hovered && hovered.prevYearActual != null && hovered.prevYearActual > 0)
-    ? hovered.prevYearActual : null;
-  const hovDow = hovered ? new Date(hovered.date + "T00:00:00Z").getUTCDay() : 0;
-  const hovDay = hovered ? (isAr ? AR_WEEKDAY[hovDow] : EN_WEEKDAY[hovDow]) : "";
-  const hovDate = hovered
-    ? new Date(hovered.date + "T00:00:00Z").toLocaleDateString(
-        isAr ? "ar-SA-u-ca-gregory" : "en-US",
-        { month: "short", day: "numeric", year: "numeric" }
-      )
-    : "";
-  const hoverPct = hoverIdx != null ? (hoverIdx / Math.max(1, series.length - 1)) * 100 : 0;
+    return { chartSeries: out, hasPrevYear: lastYear.some((p) => p.value != null), eventMarkers };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [series, period, metric, lang, eventsByDate]);
 
   return (
-    <div className="rased-merged-chart">
-      {/* Header row: legend + hover values */}
-      <div className="rased-merged-header">
-        <div className="rased-merged-legend">
-          <span>
-            <span className="rased-merged-legend-line" style={{ background: "#4FBBBD" }} />
-            {isAr ? "الفعلي" : "Actual"}
-          </span>
-          <span>
-            <span className="rased-merged-legend-dash" style={{ borderColor: accent }} />
-            {isAr ? "التنبؤ" : "Predicted"}
-          </span>
-          {todayIdx >= 0 && (
-            <span>
-              <span className="rased-dot" style={{ background: "#FABB33", boxShadow: "0 0 4px rgba(250,187,51,0.7)" }} />
-              {isAr ? "اليوم" : "Today"}
-            </span>
-          )}
-          <button
-            type="button"
-            className={`rased-merged-legend-toggle ${showPrev ? "is-on" : ""} ${hasPrevYear ? "" : "is-empty"}`}
-            onClick={() => setShowPrev((v) => !v)}
-            aria-pressed={showPrev ? "true" : "false"}
-            title={
-              hasPrevYear
-                ? (isAr ? "عرض/إخفاء بيانات العام الماضي" : "Toggle last-year line")
-                : (isAr
-                    ? "لا توجد قراءات للعام السابق في الملف الحالي"
-                    : "No previous-year actuals are present in the uploaded file")
-            }
-          >
-            <span className="rased-merged-legend-line" style={{ background: "#9bb5cc" }} />
-            {isAr ? "العام الماضي" : "Last year"}
-            {!hasPrevYear && (
-              <span className="rased-merged-legend-toggle-hint">
-                {isAr ? "(لا بيانات)" : "(no data)"}
-              </span>
-            )}
-          </button>
-        </div>
-        {hovered ? (
-          <div className="rased-merged-hover-vals">
-            {hovAct != null && (
-              <span style={{ color: "#4FBBBD" }}>{formatNum(hovAct, lang)}</span>
-            )}
-            {hovPred != null && (
-              <span style={{ color: accent }}>{formatNum(hovPred, lang)}</span>
-            )}
-            {showPrev && hovPrev != null && (
-              <span style={{ color: "#9bb5cc" }}>{formatNum(hovPrev, lang)}</span>
-            )}
-          </div>
-        ) : null}
-      </div>
-
-      {/* Chart SVG */}
-      <div className="rased-merged-svg-wrap">
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          width="100%"
-          height={H}
-          preserveAspectRatio="none"
-          onPointerMove={onMove}
-          onPointerLeave={() => setHoverIdx(null)}
-          onClick={(e) => {
-            if (!onPointClick) return;
-            const rect = e.currentTarget.getBoundingClientRect();
-            if (!rect.width) return;
-            const idx = Math.round(
-              Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * (series.length - 1)
-            );
-            const point = series[idx];
-            if (point) onPointClick(point.date);
-          }}
-          style={{ cursor: onPointClick ? "pointer" : "crosshair" }}
-          aria-hidden
-        >
-          {/* Subtle area fill under predicted */}
-          {predAreaPath && (
-            <path d={predAreaPath} fill={accent} fillOpacity="0.07" />
-          )}
-
-          {/* Year-over-year ghost line — opt-in via the legend toggle.
-              Drawn first so the current curves sit on top, not the other way. */}
-          {showPrev && prevPath && (
-            <path
-              d={prevPath}
-              fill="none"
-              stroke="#9bb5cc"
-              strokeWidth="1.4"
-              strokeOpacity="0.55"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-
-          {/* Predicted line — dashed orange */}
-          {predPath && (
-            <path
-              d={predPath}
-              fill="none"
-              stroke={accent}
-              strokeWidth="1.6"
-              strokeDasharray="5 3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-
-          {/* Actual line — solid teal */}
-          {actPath && (
-            <path
-              d={actPath}
-              fill="none"
-              stroke="#4FBBBD"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-
-          {/* No-actual hint */}
-          {!hasActual && (
-            <text x={W / 2} y={H / 2 + 4} textAnchor="middle" fill="#6b8a9a" fontSize="9.5" opacity="0.75">
-              {isAr ? "لا توجد بيانات فعلية بعد" : "No actual data yet"}
-            </text>
-          )}
-
-          {/* Today vertical marker */}
-          {todayIdx >= 0 && (
-            <line
-              x1={xAt(todayIdx)} x2={xAt(todayIdx)}
-              y1={padY - 2} y2={H - padY}
-              stroke="#FABB33" strokeDasharray="3 3" strokeWidth="1" opacity="0.7"
-            />
-          )}
-
-          {/* Hover cursor + dots */}
-          {hoverIdx != null && (
-            <>
-              <line
-                x1={xAt(hoverIdx)} x2={xAt(hoverIdx)}
-                y1={padY} y2={H - padY}
-                stroke="#f4f7fd" strokeWidth="0.6" opacity="0.4"
-              />
-              {hovPred != null && (
-                <circle cx={xAt(hoverIdx)} cy={yAt(hovPred)} r="3" fill={accent} stroke="#04252a" strokeWidth="1" />
-              )}
-              {hovAct != null && (
-                <circle cx={xAt(hoverIdx)} cy={yAt(hovAct)} r="3" fill="#4FBBBD" stroke="#04252a" strokeWidth="1" />
-              )}
-              {showPrev && hovPrev != null && (
-                <circle cx={xAt(hoverIdx)} cy={yAt(hovPrev)} r="2.5" fill="#9bb5cc" stroke="#04252a" strokeWidth="0.8" opacity="0.85" />
-              )}
-            </>
-          )}
-        </svg>
-
-        {/* Hover date tooltip — `left` (not insetInlineStart) so RTL doesn't
-            mirror the position relative to the visually unmirrored SVG. */}
-        {hovered && (
-          <div
-            className={`rased-dual-tooltip ${hoverPct > 70 ? "flip" : ""}`}
-            style={{ left: `${Math.max(4, Math.min(96, hoverPct))}%` }}
-          >
-            <span className="rased-dual-tip-day">{hovDay}</span>
-            <span className="rased-dual-tip-date">{hovDate}</span>
-          </div>
-        )}
-      </div>
-
-      {/* X-axis labels */}
-      <div className="rased-mini-chart-axis" dir="ltr">
-        <span>{isAr ? "−١٠ يوم" : "−10d"}</span>
-        <span>{isAr ? "اليوم" : "Today"}</span>
-        <span>{isAr ? "+٢٠ يوم" : "+20d"}</span>
-      </div>
-    </div>
+    <RasedLightningChart
+      period={period}
+      flowType={flow}
+      titleAr={periodTitle(period, lang)}
+      xAxisTitleAr={xAxisTitle(period, lang)}
+      yAxisTitleAr={yAxisTitle(flow, lang)}
+      series={chartSeries}
+      eventMarkers={eventMarkers}
+      showLastYear={showLastYear && hasPrevYear}
+      onToggleLastYear={() => setShowLastYear((v) => !v)}
+      lastYearDisabledHintAr={hasPrevYear ? undefined : (isAr ? "لا تتوفر بيانات العام الماضي" : "No last-year data")}
+      onSelectIndex={onPointClick ? (i) => { const p = series[i]; if (p) onPointClick(p.date); } : undefined}
+      mode={mode}
+      lang={lang}
+      height={height}
+    />
   );
 }
 
-/* ── Compact sparkline ───────────────────────────────────────────────────── */
+/* ── Compact sparkline (unchanged tiny inline SVG) ─────────────────────────── */
 function CompactSparkline({ series, getValue, accent, todayIdx }: {
   series: ForecastSeriesPoint[];
   getValue: (s: ForecastSeriesPoint) => number;

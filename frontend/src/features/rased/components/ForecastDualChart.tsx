@@ -106,8 +106,8 @@ function GroupCard({
           rows={rows}
           metric="predicted"
           accent={accent}
-          titleAr="التنبؤ"
-          titleEn="Predicted"
+          titleAr="متوقّع"
+          titleEn="Expected"
           isAr={isAr}
           lang={lang}
           dashed
@@ -187,7 +187,7 @@ function MiniLineChart({
   const hoveredDay = hovered ? (isAr ? AR_WEEKDAY[hoveredDow] : EN_WEEKDAY[hoveredDow]) : "";
   const hoveredDate = hovered
     ? new Date(hovered.date + "T00:00:00Z").toLocaleDateString(
-        isAr ? "ar-SA-u-ca-gregory" : "en-US",
+        isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US",
         { month: "short", day: "numeric", year: "numeric" }
       )
     : "";

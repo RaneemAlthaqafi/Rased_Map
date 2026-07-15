@@ -1,0 +1,329 @@
+services:
+  production-data-permissions:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_PRODUCTION_IMAGE_TAG:-production}
+    container_name: rased-production-data-permissions
+    user: "0:0"
+    entrypoint: ["/bin/sh"]
+    command: ["-lc", "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"]
+    volumes:
+      - rased-prod-data:/app/data
+    networks:
+      - production-internal
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  production-backend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_PRODUCTION_IMAGE_TAG:-production}
+    container_name: rased-production-backend
+    environment:
+      PYTHONUNBUFFERED: "1"
+      RASED_DATA_DIR: /app/data
+      RASED_CORS_ORIGINS: ${RASED_CORS_ORIGINS:-*}
+      QMO_ASSISTANT_ENABLED: ${QMO_ASSISTANT_ENABLED:-true}
+      QMO_LLM_BASE_URL: ${QMO_LLM_BASE_URL:-http://<on-prem-llm-host>:8000/v1}
+      QMO_LLM_MODEL: ${QMO_LLM_MODEL:-qwen3-32b}
+      QMO_LLM_API_KEY: ${QMO_LLM_API_KEY:-}
+      QMO_LLM_TIMEOUT_SECONDS: ${QMO_LLM_TIMEOUT_SECONDS:-8}
+    volumes:
+      - rased-prod-data:/app/data
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=10)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      production-internal:
+        aliases:
+          - backend
+    depends_on:
+      production-data-permissions:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  production-frontend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-frontend:${RASED_PRODUCTION_FRONTEND_TAG:-production}
+    container_name: rased-production-frontend
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      RASED_BACKEND_URL: http://production-backend:8000
+    expose:
+      - "3000"
+    depends_on:
+      production-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/build-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      production-internal:
+      edge:
+        aliases:
+          - rased-production-frontend
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  staging-data-permissions:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_STAGING_IMAGE_TAG:-staging}
+    container_name: rased-staging-data-permissions
+    user: "0:0"
+    entrypoint: ["/bin/sh"]
+    command: ["-lc", "mkdir -p /app/data/qmo-data /app/qmo-data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data && (chown -R 10001:10001 /app/qmo-data && chmod -R u+rwX,g+rwX /app/qmo-data || true)"]
+    volumes:
+      - rased-staging-data:/app/data
+      - type: volume
+        source: rased-staging-qmo-data
+        target: /app/qmo-data
+    networks:
+      - staging-internal
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  staging-backend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_STAGING_IMAGE_TAG:-staging}
+    container_name: rased-staging-backend
+    environment:
+      PYTHONUNBUFFERED: "1"
+      RASED_DATA_DIR: /app/data
+      RASED_CORS_ORIGINS: ${RASED_CORS_ORIGINS:-*}
+      RASED_ADMIN_EMAIL: ${RASED_ADMIN_EMAIL:-admin@rasid.com}
+      RASED_ADMIN_PASSWORD: ${RASED_ADMIN_PASSWORD:-Admin@123}
+      RASED_AUTH_SECRET: ${RASED_AUTH_SECRET:-rased-staging-auth-secret-change-me}
+      RASED_AUTH_HOURS: ${RASED_AUTH_HOURS:-8}
+      RASED_QMO_DATA_DIR: /app/qmo-data
+      RASED_QMO_UPLOAD_DIR: /app/data/qmo-data
+      QMO_ASSISTANT_ENABLED: ${QMO_ASSISTANT_ENABLED:-true}
+      QMO_LLM_ENABLED: ${QMO_LLM_ENABLED:-false}
+      QMO_LLM_PROVIDER: ${QMO_LLM_PROVIDER:-vllm}
+      QMO_LLM_BASE_URL: ${QMO_LLM_BASE_URL:-http://staging-vllm:8000/v1}
+      QMO_LLM_MODEL: ${QMO_LLM_MODEL:-Qwen/Qwen3-32B-AWQ}
+      QMO_LLM_MODEL_REVISION: ${QMO_LLM_MODEL_REVISION:-}
+      QMO_LLM_FALLBACK_MODEL: ${QMO_LLM_FALLBACK_MODEL:-Qwen/Qwen3-14B-AWQ}
+      QMO_LLM_API_KEY: ${QMO_LLM_API_KEY:-}
+      QMO_LLM_TIMEOUT_SECONDS: ${QMO_LLM_TIMEOUT_SECONDS:-20}
+      QMO_LLM_MAX_TOKENS: ${QMO_LLM_MAX_TOKENS:-700}
+      QMO_LLM_TEMPERATURE: ${QMO_LLM_TEMPERATURE:-0.2}
+      QMO_RAG_ENABLED: ${QMO_RAG_ENABLED:-false}
+      QMO_VECTOR_STORE: ${QMO_VECTOR_STORE:-qdrant}
+      QMO_EMBEDDING_MODEL: ${QMO_EMBEDDING_MODEL:-qwen3-embedding}
+      QMO_RERANKER_MODEL: ${QMO_RERANKER_MODEL:-qwen3-reranker}
+    volumes:
+      - rased-staging-data:/app/data
+      - type: volume
+        source: rased-staging-qmo-data
+        target: /app/qmo-data
+    expose:
+      - "8000"
+    # Direct staging access (in addition to edge routing): host 13000 -> 8000.
+    ports:
+      - "${RASED_STAGING_BACKEND_PORT:-13000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=10)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      staging-internal:
+        aliases:
+          - backend
+    depends_on:
+      staging-data-permissions:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  staging-vllm:
+    profiles: ["qmo-llm"]
+    image: ${QMO_VLLM_IMAGE:-raneemalan/rased-vllm-qwen:staging}
+    container_name: rased-staging-vllm
+    command:
+      - --model
+      - ${QMO_VLLM_MODEL_PATH:-/models/Qwen3-32B-AWQ}
+      - --served-model-name
+      - ${QMO_VLLM_SERVED_MODEL_NAME:-Qwen/Qwen3-32B-AWQ}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --trust-remote-code
+      - --dtype
+      - auto
+      - --max-model-len
+      - ${QMO_VLLM_MAX_MODEL_LEN:-8192}
+      - --gpu-memory-utilization
+      - ${QMO_VLLM_GPU_MEMORY_UTILIZATION:-0.90}
+    expose:
+      - "8000"
+    ipc: host
+    networks:
+      - staging-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/models', timeout=10)\""]
+      interval: 30s
+      timeout: 15s
+      retries: 20
+      start_period: 600s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  staging-frontend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-frontend:${RASED_STAGING_FRONTEND_TAG:-staging}
+    container_name: rased-staging-frontend
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      RASED_BACKEND_URL: http://staging-backend:8000
+    expose:
+      - "3000"
+    # Direct staging access (in addition to edge routing): host 18080 -> 3000.
+    ports:
+      - "${RASED_STAGING_FRONTEND_PORT:-18080}:3000"
+    depends_on:
+      staging-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/staging/api/build-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      staging-internal:
+      edge:
+        aliases:
+          - rased-staging-frontend
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # ── raased v0.2 (isolated) ──────────────────────────────────────────────────
+  # Independent test deployment of the v0.2 redesign. Separate image tag,
+  # container and host port; served at ROOT (no basePath). Talks to the existing
+  # staging backend, and is NOT wired into the edge — so the live staging stays
+  # untouched. Test at http://<host>:18090/rased
+  staging-v02-frontend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-frontend:${RASED_V02_FRONTEND_TAG:-stagingv0.2}
+    container_name: rased-staging-v02-frontend
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      RASED_BACKEND_URL: http://staging-backend:8000
+    expose:
+      - "3000"
+    ports:
+      - "${RASED_V02_FRONTEND_PORT:-18090}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/build-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - staging-internal
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  edge:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-edge:${RASED_EDGE_IMAGE_TAG:-latest}
+    container_name: rased-edge
+    ports:
+      - "${RASED_GATEWAY_PORT:-8080}:80"
+    depends_on:
+      production-frontend:
+        condition: service_healthy
+      staging-frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/build-version >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    networks:
+      - edge
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  production-internal:
+    driver: bridge
+  staging-internal:
+    driver: bridge
+  edge:
+    driver: bridge
+
+volumes:
+  rased-prod-data:
+    name: rased-prod-data
+  rased-staging-data:
+    name: rased-staging-data
+  rased-staging-qmo-data:
+    name: ${RASED_QMO_VOLUME_NAME:-rased-staging-qmo-empty}
+    external: ${RASED_QMO_VOLUME_EXTERNAL:-false}

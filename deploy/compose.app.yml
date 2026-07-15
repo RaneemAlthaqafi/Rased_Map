@@ -1,0 +1,89 @@
+services:
+  data-permissions:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_IMAGE_TAG:-latest}
+    user: "0:0"
+    entrypoint: ["/bin/sh"]
+    command: ["-lc", "mkdir -p /app/data && chown -R 10001:10001 /app/data && chmod -R u+rwX,g+rwX /app/data"]
+    volumes:
+      - rased-prod-data:/app/data
+    networks:
+      - internal
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  backend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-backend:${RASED_IMAGE_TAG:-latest}
+    environment:
+      PYTHONUNBUFFERED: "1"
+      RASED_DATA_DIR: /app/data
+      RASED_CORS_ORIGINS: ${RASED_CORS_ORIGINS:-*}
+    volumes:
+      - rased-prod-data:/app/data
+    ports:
+      - "${RASED_BACKEND_PORT:-13001}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=10)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      - internal
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  frontend:
+    image: ${RASED_IMAGE_NAMESPACE:-raneemalan}/rased-frontend:${RASED_IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      RASED_BACKEND_URL: http://backend:8000
+    ports:
+      - "${RASED_FRONTEND_PORT:-18081}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/build-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      internal:
+      edge:
+        aliases:
+          - rased-${RASED_SLOT:-blue}-frontend
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  internal:
+    driver: bridge
+  edge:
+    external: true
+    name: rased-edge
+
+volumes:
+  rased-prod-data:
+    name: rased-prod-data

@@ -28,7 +28,7 @@ export function DailyCardItem({ card, lang, selected, onSelect }: Props) {
   const secondaryLabel = card.bucket && card.bucket !== "day"
     ? (isAr ? card.bucketLabelAr : card.bucketLabelEn)
     : new Date(card.date + "T00:00:00Z").toLocaleDateString(
-        isAr ? "ar-SA-u-ca-gregory" : "en-US",
+        isAr ? "ar-SA-u-ca-gregory-nu-latn" : "en-US",
         { month: "short", day: "numeric", year: "numeric" }
       );
 
