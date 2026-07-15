@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api.router import router
 from .config import ACTUALS_PATH, ALIGNED_PATH, CORS_ORIGINS, EVENTS_PATH, EXCEL_PATH
-from .services import auth_store, data_store
+from .services import activity_store, auth_store, data_store
 
 
 @asynccontextmanager
@@ -21,6 +21,12 @@ async def lifespan(app: FastAPI):
         print("[rased] Auth store ready")
     except Exception as e:
         print(f"[rased] Could not initialize auth store: {e}")
+        raise
+    try:
+        activity_store.init_activity_store()
+        print("[rased] Activity monitoring store ready")
+    except Exception as e:
+        print(f"[rased] Could not initialize activity monitoring store: {e}")
         raise
 
     # Load the most recent predictions file (.xlsx or .csv).

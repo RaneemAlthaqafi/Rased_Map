@@ -380,6 +380,122 @@ export interface QmoAssistantResponse {
   source: string;
 }
 
+export interface ActivityTrackPayload {
+  event_type: string;
+  page_path?: string;
+  module?: string;
+  status?: string;
+  port_cd?: number | null;
+  session_id?: string;
+  duration_ms?: number | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ActivityEventUser {
+  id: string;
+  email: string;
+  username: string;
+  name: string;
+  role: string;
+  port_cd?: number | null;
+  country?: string;
+}
+
+export interface ActivityEventResponse {
+  id: string;
+  occurred_at: string;
+  user: ActivityEventUser;
+  event_type: string;
+  event_label: string;
+  status: string;
+  page_path: string;
+  module: string;
+  session_id: string;
+  duration_ms?: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface ActivityListResponse {
+  items: ActivityEventResponse[];
+  next_cursor?: string | null;
+}
+
+export interface ActivityMonitoringParams {
+  date_from?: string;
+  date_to?: string;
+  port_cd?: number | string;
+  role?: string;
+  event_type?: string;
+  user?: string;
+}
+
+export interface ActivityKpis {
+  users_online: number;
+  active_sessions: number;
+  idle_users: number;
+  offline_users: number;
+  ports_currently_active: number;
+  total_events_today: number;
+}
+
+export interface ActivityUserSummary {
+  user_id: string;
+  email: string;
+  username: string;
+  name: string;
+  role: string;
+  port_cd?: number | null;
+  country?: string;
+  status: "active" | "idle" | "offline" | "inactive" | string;
+  last_activity?: string | null;
+  minutes_since_last_activity?: number | null;
+  session_duration_minutes: number;
+  pages_visited: number;
+  events_today: number;
+  interaction_score: number;
+}
+
+export interface ActivityPortSummary {
+  port_cd: number;
+  last_activity?: string | null;
+  minutes_since_last_activity?: number | null;
+  events_today: number;
+  online_users: number;
+  users_count: number;
+  health: "active" | "quiet" | string;
+}
+
+export interface ActivityEventTypeSummary {
+  event_type: string;
+  event_label: string;
+  count: number;
+}
+
+export interface ActivityHeatmapCell {
+  weekday: string | number;
+  hour: string | number;
+  count: number;
+}
+
+export interface ActivityInsight {
+  severity: "success" | "warning" | "notice" | "neutral" | string;
+  title: string;
+  body: string;
+}
+
+export interface ActivityMonitoringResponse {
+  generated_at: string;
+  config: Record<string, number>;
+  kpis: ActivityKpis;
+  users: ActivityUserSummary[];
+  ports: ActivityPortSummary[];
+  event_types: ActivityEventTypeSummary[];
+  heatmap: ActivityHeatmapCell[];
+  recent_events: ActivityEventResponse[];
+  next_cursor?: string | null;
+  insights: ActivityInsight[];
+}
+
 // ── API Functions ────────────────────────────────────────────────────────────
 
 function handleUnauthorized(): void {
@@ -614,6 +730,39 @@ export async function askQmoAssistant(params: {
   history?: Array<{ role: "assistant" | "user"; content: string }>;
 }): Promise<QmoAssistantResponse> {
   return postJson<QmoAssistantResponse>(`${API_BASE}/api/qmo/assistant`, params);
+}
+
+function activityParams(params: ActivityMonitoringParams = {}): URLSearchParams {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    sp.set(key, String(value));
+  }
+  return sp;
+}
+
+export async function trackActivity(payload: ActivityTrackPayload): Promise<ActivityEventResponse> {
+  return postJson<ActivityEventResponse>(`${API_BASE}/api/activity/events`, payload);
+}
+
+export async function fetchActivityMonitoring(
+  params: ActivityMonitoringParams = {},
+): Promise<ActivityMonitoringResponse> {
+  const sp = activityParams(params);
+  const qs = sp.toString();
+  return fetchJson<ActivityMonitoringResponse>(
+    `${API_BASE}/api/activity/monitoring${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export async function fetchActivityEvents(
+  params: ActivityMonitoringParams & { cursor?: string; limit?: number } = {},
+): Promise<ActivityListResponse> {
+  const sp = activityParams(params);
+  const qs = sp.toString();
+  return fetchJson<ActivityListResponse>(
+    `${API_BASE}/api/activity/events${qs ? `?${qs}` : ""}`,
+  );
 }
 
 // Tiny in-flight cache for hourly forecasts. Multiple components (the segment

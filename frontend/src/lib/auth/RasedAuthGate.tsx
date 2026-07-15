@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { trackCurrentRasedPageOnce } from "@/lib/activity/rased-activity";
 import { clearRasedAuth, fetchRasedMe, getRasedAuthToken, redirectToRasedLogin } from "./rased-auth";
 
 export function RasedAuthGate({ children }: { children: ReactNode }) {
@@ -17,7 +18,10 @@ export function RasedAuthGate({ children }: { children: ReactNode }) {
 
     fetchRasedMe()
       .then(() => {
-        if (!cancelled) setReady(true);
+        if (!cancelled) {
+          setReady(true);
+          trackCurrentRasedPageOnce();
+        }
       })
       .catch(() => {
         if (cancelled) return;

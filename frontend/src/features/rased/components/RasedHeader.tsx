@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { clearRasedActivitySession, trackRasedActivity } from "@/lib/activity/rased-activity";
 import { clearRasedAuth, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 
@@ -20,6 +21,13 @@ export function RasedHeader({ onBackToMap }: RasedHeaderProps = {}) {
   const backLabel = lang === "ar" ? "العودة للخريطة" : "Back to map";
 
   const handleLogout = () => {
+    trackRasedActivity({
+      event_type: "logout",
+      page_path: typeof window !== "undefined" ? window.location.pathname : "",
+      module: "auth",
+      status: "requested",
+    });
+    clearRasedActivitySession();
     clearRasedAuth();
     redirectToRasedLogin();
   };

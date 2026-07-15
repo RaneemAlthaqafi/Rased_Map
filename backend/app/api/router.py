@@ -19,6 +19,10 @@ from ..config import ACTUALS_PATH, ALIGNED_PATH, EVENTS_PATH, EXCEL_PATH
 from ..models.schemas import (
     ActualsUploadResult,
     AlignedUploadResult,
+    ActivityEventResponse,
+    ActivityListResponse,
+    ActivityMonitoringResponse,
+    ActivityTrackRequest,
     DailyTraffic,
     EventInfo,
     EventsUploadResult,
@@ -39,7 +43,7 @@ from ..models.schemas import (
     QmoResourceTableResponse,
     UploadResult,
 )
-from ..services import auth_store, data_store, qmo_assistant, qmo_store
+from ..services import activity_store, auth_store, data_store, qmo_assistant, qmo_store
 
 router = APIRouter(prefix="/api", tags=["rased"])
 
@@ -82,6 +86,43 @@ def _manual_qmo_resources_enabled() -> bool:
 def _assert_manual_qmo_resources_enabled() -> None:
     if not _manual_qmo_resources_enabled():
         raise HTTPException(status_code=404, detail="Manual QMO resource entry is only enabled on staging")
+
+
+def _activity_monitoring_enabled() -> bool:
+    image_tag = os.getenv("RASED_IMAGE_TAG", "").lower()
+    base_path = os.getenv("RASED_BASE_PATH", "").rstrip("/")
+    return (
+        os.getenv("RASED_ENABLE_ACTIVITY_MONITORING") == "1"
+        or image_tag == "local"
+        or "staging" in image_tag
+        or base_path == "/staging"
+    )
+
+
+def _assert_activity_monitoring_enabled() -> None:
+    if not _activity_monitoring_enabled():
+        raise HTTPException(status_code=404, detail="Activity monitoring is only enabled on staging")
+
+
+def _client_ip(request: Request) -> str:
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    return forwarded_for.split(",", 1)[0].strip() or (request.client.host if request.client else "")
+
+
+def _record_activity_safely(request: Request, event_type: str, **kwargs) -> None:
+    user = _current_user(request)
+    if user is None:
+        return
+    try:
+        activity_store.record_event(
+            user=user,
+            event_type=event_type,
+            ip=_client_ip(request),
+            user_agent=request.headers.get("User-Agent", ""),
+            **kwargs,
+        )
+    except Exception as exc:
+        print(f"[rased] activity event failed: {event_type}: {exc}", flush=True)
 
 
 def _filter_by_user_port(request: Request, items: list):
@@ -271,13 +312,24 @@ def data_status():
 
 @router.post("/auth/login", response_model=LoginResponse)
 def login(payload: LoginRequest, request: Request):
-    forwarded_for = request.headers.get("X-Forwarded-For", "")
-    login_ip = forwarded_for.split(",", 1)[0].strip() or (request.client.host if request.client else "")
+    login_ip = _client_ip(request)
     try:
         token, user = auth_store.authenticate(payload.email, payload.password, login_ip=login_ip)
     except auth_store.AuthError as exc:
         status = 400 if "required" in str(exc) else 401
         raise HTTPException(status_code=status, detail=str(exc)) from exc
+    try:
+        activity_store.record_event(
+            user=user,
+            event_type="login",
+            page_path="/login",
+            module="auth",
+            status="success",
+            ip=login_ip,
+            user_agent=request.headers.get("User-Agent", ""),
+        )
+    except Exception as exc:
+        print(f"[rased] login activity event failed: {exc}", flush=True)
     return {"token": token, "user": user.to_api()}
 
 
@@ -287,6 +339,113 @@ def current_user(request: Request):
     if user is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return user.to_api()
+
+
+# ─── Activity Monitoring ─────────────────────────────────────────────────────
+
+@router.post("/activity/events", response_model=ActivityEventResponse)
+def track_activity(payload: ActivityTrackRequest, request: Request):
+    """Record one meaningful user activity event.
+
+    This is operational telemetry for staging monitoring, not a security audit
+    trail. Keep payloads small and action-oriented.
+    """
+    _assert_activity_monitoring_enabled()
+    user = _current_user(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if payload.port_cd is not None:
+        _assert_port_access(request, payload.port_cd)
+    return activity_store.record_event(
+        user=user,
+        event_type=payload.event_type,
+        page_path=payload.page_path or "",
+        module=payload.module or "",
+        status=payload.status or "",
+        port_cd=payload.port_cd,
+        session_id=payload.session_id or "",
+        duration_ms=payload.duration_ms,
+        metadata=payload.metadata,
+        ip=_client_ip(request),
+        user_agent=request.headers.get("User-Agent", ""),
+    )
+
+
+def _activity_filters(
+    *,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    port_cd: int | None = None,
+    role: str | None = None,
+    event_type: str | None = None,
+    user: str | None = None,
+) -> dict:
+    filters: dict = {}
+    if date_from:
+        filters["date_from"] = date_from
+    if date_to:
+        filters["date_to"] = date_to
+    if port_cd is not None:
+        filters["port_cd"] = port_cd
+    if role:
+        filters["role"] = role
+    if event_type:
+        filters["event_type"] = event_type
+    if user:
+        filters["user"] = user
+    return filters
+
+
+@router.get("/activity/events", response_model=ActivityListResponse)
+def list_activity_events(
+    request: Request,
+    date_from: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date_to: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    port_cd: int | None = Query(default=None, ge=1),
+    role: str | None = Query(default=None, max_length=40),
+    event_type: str | None = Query(default=None, max_length=80),
+    user: str | None = Query(default=None, max_length=120),
+    cursor: str | None = Query(default=None, max_length=40),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    _assert_activity_monitoring_enabled()
+    _require_admin(request)
+    return activity_store.list_events(
+        limit=limit,
+        cursor=cursor,
+        filters=_activity_filters(
+            date_from=date_from,
+            date_to=date_to,
+            port_cd=port_cd,
+            role=role,
+            event_type=event_type,
+            user=user,
+        ),
+    )
+
+
+@router.get("/activity/monitoring", response_model=ActivityMonitoringResponse)
+def activity_monitoring_snapshot(
+    request: Request,
+    date_from: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date_to: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    port_cd: int | None = Query(default=None, ge=1),
+    role: str | None = Query(default=None, max_length=40),
+    event_type: str | None = Query(default=None, max_length=80),
+    user: str | None = Query(default=None, max_length=120),
+):
+    _assert_activity_monitoring_enabled()
+    _require_admin(request)
+    return activity_store.monitoring_snapshot(
+        filters=_activity_filters(
+            date_from=date_from,
+            date_to=date_to,
+            port_cd=port_cd,
+            role=role,
+            event_type=event_type,
+            user=user,
+        )
+    )
 
 
 # ─── Upload ────────────────────────────────────────────────────────────────────
@@ -609,7 +768,7 @@ def qmo_save_manual_resources(payload: QmoManualResourcesRequest, request: Reque
     if int(payload.port_cd) != qmo_store.KHAFJI_PORT_CD:
         raise HTTPException(status_code=403, detail="Manual resource entry is only available for Al-Khafji")
     try:
-        return qmo_store.save_manual_resource_override(
+        result = qmo_store.save_manual_resource_override(
             port_cd=payload.port_cd,
             date=payload.date,
             shift_id=payload.shift_id,
@@ -617,6 +776,21 @@ def qmo_save_manual_resources(payload: QmoManualResourcesRequest, request: Reque
             rows=[item.model_dump() for item in payload.rows],
             notes=payload.notes,
         ) | {"resourceTable": qmo_store.get_resource_table(port_cd=payload.port_cd, date=payload.date)}
+        _record_activity_safely(
+            request,
+            "manual_resource_added",
+            page_path="/rased",
+            module="qmo",
+            status="success",
+            port_cd=payload.port_cd,
+            metadata={
+                "date": payload.date,
+                "shift_id": payload.shift_id,
+                "rows_count": len(payload.rows),
+                "has_notes": bool(payload.notes),
+            },
+        )
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

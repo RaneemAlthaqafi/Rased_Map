@@ -4,6 +4,8 @@ Aligned with the Excel structure the forecasting team provides.
 """
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -370,6 +372,113 @@ class QmoAssistantResponse(BaseModel):
     refused: bool = False
     unavailable: bool = False
     source: str = "qmo_resource_tools"
+
+
+class ActivityTrackRequest(BaseModel):
+    event_type: str = Field(..., min_length=1, max_length=80)
+    page_path: str | None = Field(default="", max_length=240)
+    module: str | None = Field(default="", max_length=80)
+    status: str | None = Field(default="", max_length=40)
+    port_cd: int | None = Field(default=None, ge=1)
+    session_id: str | None = Field(default="", max_length=120)
+    duration_ms: int | None = Field(default=None, ge=0)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActivityEventUser(BaseModel):
+    id: str
+    email: str
+    username: str = ""
+    name: str = ""
+    role: str
+    port_cd: int | None = None
+    country: str = ""
+
+
+class ActivityEventResponse(BaseModel):
+    id: str
+    occurred_at: str
+    user: ActivityEventUser
+    event_type: str
+    event_label: str
+    status: str = ""
+    page_path: str = ""
+    module: str = ""
+    session_id: str = ""
+    duration_ms: int | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActivityListResponse(BaseModel):
+    items: list[ActivityEventResponse] = Field(default_factory=list)
+    next_cursor: str | None = None
+
+
+class ActivityKpis(BaseModel):
+    users_online: int = 0
+    active_sessions: int = 0
+    idle_users: int = 0
+    offline_users: int = 0
+    ports_currently_active: int = 0
+    total_events_today: int = 0
+
+
+class ActivityUserSummary(BaseModel):
+    user_id: str
+    email: str
+    username: str = ""
+    name: str = ""
+    role: str
+    port_cd: int | None = None
+    country: str = ""
+    status: str
+    last_activity: str | None = None
+    minutes_since_last_activity: int | None = None
+    session_duration_minutes: int = 0
+    pages_visited: int = 0
+    events_today: int = 0
+    interaction_score: int = 0
+
+
+class ActivityPortSummary(BaseModel):
+    port_cd: int
+    last_activity: str | None = None
+    minutes_since_last_activity: int | None = None
+    events_today: int = 0
+    online_users: int = 0
+    users_count: int = 0
+    health: str = "quiet"
+
+
+class ActivityEventTypeSummary(BaseModel):
+    event_type: str
+    event_label: str
+    count: int = 0
+
+
+class ActivityHeatmapCell(BaseModel):
+    weekday: str | int
+    hour: str | int
+    count: int = 0
+
+
+class ActivityInsight(BaseModel):
+    severity: str = "neutral"
+    title: str
+    body: str
+
+
+class ActivityMonitoringResponse(BaseModel):
+    generated_at: str
+    config: dict[str, int]
+    kpis: ActivityKpis
+    users: list[ActivityUserSummary] = Field(default_factory=list)
+    ports: list[ActivityPortSummary] = Field(default_factory=list)
+    event_types: list[ActivityEventTypeSummary] = Field(default_factory=list)
+    heatmap: list[ActivityHeatmapCell] = Field(default_factory=list)
+    recent_events: list[ActivityEventResponse] = Field(default_factory=list)
+    next_cursor: str | None = None
+    insights: list[ActivityInsight] = Field(default_factory=list)
 
 
 class LoginRequest(BaseModel):
