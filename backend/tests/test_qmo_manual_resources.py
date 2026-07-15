@@ -37,3 +37,48 @@ def test_manual_resource_override_is_scoped_to_khafji(monkeypatch, tmp_path):
             shift_id="1",
             resources={"passports": 1, "vehicles": 1, "inspection": 1, "cargo": 1},
         )
+
+
+def test_manual_employee_rows_update_resource_table(monkeypatch, tmp_path):
+    monkeypatch.setenv("RASED_QMO_MANUAL_RESOURCES_FILE", str(tmp_path / "manual-resources.json"))
+    date = "2026-04-08"
+
+    before = qmo_store.get_resource_table(qmo_store.KHAFJI_PORT_CD, date)
+    target_row = None
+    target_cell = None
+    for row in before["rows"]:
+        for cell in row["shifts"]:
+            if cell.get("recommendedEmployees") is not None:
+                target_row = row
+                target_cell = cell
+                break
+        if target_row and target_cell:
+            break
+
+    assert target_row is not None
+    assert target_cell is not None
+
+    saved = qmo_store.save_manual_resource_override(
+        port_cd=qmo_store.KHAFJI_PORT_CD,
+        date=date,
+        shift_id=target_cell["shiftId"],
+        rows=[
+            {
+                "rowId": target_row["rowId"],
+                "shiftId": target_cell["shiftId"],
+                "recommendedEmployees": 0,
+                "recommendedLanes": target_cell.get("recommendedLanes"),
+            }
+        ],
+        notes="manual employee row QA",
+    )
+
+    assert saved["success"] is True
+    assert saved["override"]["rows"][0]["recommendedEmployees"] == 0
+
+    after = qmo_store.get_resource_table(qmo_store.KHAFJI_PORT_CD, date)
+    updated_row = next(row for row in after["rows"] if row["rowId"] == target_row["rowId"])
+    updated_cell = next(cell for cell in updated_row["shifts"] if cell["shiftId"] == target_cell["shiftId"])
+
+    assert updated_cell["recommendedEmployees"] == 0
+    assert updated_cell["extraEmployees"] == 0

@@ -7807,7 +7807,7 @@
 
 .rased-manual-resource-modal {
   position: relative;
-  width: min(560px, 100%);
+  width: min(720px, 100%);
   max-height: min(760px, calc(100vh - 40px));
   overflow: auto;
   border: 1px solid rgba(79, 187, 189, 0.32);
@@ -7899,6 +7899,145 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.rased-manual-resource-rows {
+  display: grid;
+  gap: 8px;
+  max-height: min(360px, 42vh);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid rgba(130, 190, 210, 0.18);
+  border-radius: 14px;
+  background: rgba(1, 22, 28, 0.34);
+}
+
+.rased-shell-light .rased-manual-resource-rows {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(0, 124, 138, 0.16);
+}
+
+.rased-manual-resource-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 86px minmax(128px, 160px);
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 9px 10px;
+  border: 1px solid rgba(130, 190, 210, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.rased-shell-light .rased-manual-resource-row {
+  background: rgba(0, 124, 138, 0.045);
+  border-color: rgba(0, 124, 138, 0.12);
+}
+
+.rased-manual-resource-row.is-head {
+  min-height: auto;
+  padding-block: 8px;
+  background: rgba(34, 211, 197, 0.1);
+  color: #bffff7;
+  font-size: 12px;
+  font-weight: 950;
+}
+
+.rased-shell-light .rased-manual-resource-row.is-head {
+  color: #05606b;
+  background: rgba(0, 124, 138, 0.08);
+}
+
+.rased-manual-resource-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rased-manual-resource-row-copy strong {
+  color: #f4f7fd;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rased-shell-light .rased-manual-resource-row-copy strong { color: #09272e; }
+
+.rased-manual-resource-row-copy small {
+  color: #9eb5bf;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.rased-shell-light .rased-manual-resource-row-copy small { color: #526b76; }
+
+.rased-manual-resource-current {
+  justify-self: center;
+  min-width: 48px;
+  border-radius: 999px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e8f8fb;
+  font-size: 14px;
+  font-weight: 950;
+  text-align: center;
+}
+
+.rased-shell-light .rased-manual-resource-current {
+  background: rgba(0, 124, 138, 0.08);
+  color: #09272e;
+}
+
+.rased-manual-resource-input-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rased-manual-resource-input-cell input {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 11px;
+  border: 1px solid rgba(130, 190, 210, 0.24);
+  background: rgba(1, 22, 28, 0.72);
+  color: #f4f7fd;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 950;
+  text-align: center;
+}
+
+.rased-shell-light .rased-manual-resource-input-cell input {
+  background: rgba(255, 255, 255, 0.9);
+  color: #09272e;
+  border-color: rgba(0, 124, 138, 0.22);
+}
+
+.rased-manual-resource-input-cell input:focus {
+  outline: none;
+  border-color: rgba(34, 211, 197, 0.68);
+  box-shadow: 0 0 0 3px rgba(34, 211, 197, 0.16);
+}
+
+.rased-manual-resource-input-cell small {
+  color: #ffb5aa;
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.rased-manual-resource-empty {
+  border-radius: 12px;
+  padding: 16px;
+  background: rgba(244, 247, 253, 0.05);
+  color: #a9bdc7;
+  font-size: 13px;
+  font-weight: 850;
+  text-align: center;
 }
 
 .rased-manual-resource-field {
@@ -8019,6 +8158,17 @@
   .rased-manual-resource-backdrop { padding: 10px; }
   .rased-manual-resource-modal form { padding: 20px 16px; }
   .rased-manual-resource-grid { grid-template-columns: 1fr; }
+  .rased-manual-resource-row,
+  .rased-manual-resource-row.is-head {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+  .rased-manual-resource-row.is-head {
+    display: none;
+  }
+  .rased-manual-resource-current {
+    justify-self: stretch;
+  }
   .rased-manual-resource-actions { flex-direction: column-reverse; }
   .rased-manual-resource-actions button { width: 100%; }
 }

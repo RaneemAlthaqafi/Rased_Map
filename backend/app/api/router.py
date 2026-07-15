@@ -613,9 +613,10 @@ def qmo_save_manual_resources(payload: QmoManualResourcesRequest, request: Reque
             port_cd=payload.port_cd,
             date=payload.date,
             shift_id=payload.shift_id,
-            resources=payload.resources.model_dump(),
+            resources=payload.resources.model_dump() if payload.resources is not None else None,
+            rows=[item.model_dump() for item in payload.rows],
             notes=payload.notes,
-        )
+        ) | {"resourceTable": qmo_store.get_resource_table(port_cd=payload.port_cd, date=payload.date)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

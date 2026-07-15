@@ -380,29 +380,105 @@ def get_manual_resource_overrides(port_cd: int, date: str) -> dict:
     }
 
 
+def _clean_manual_resource_rows(rows: Iterable[dict]) -> list[dict]:
+    clean_rows: list[dict] = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        row_id = str(item.get("rowId") or item.get("row_id") or "").strip()
+        shift_id = _normalize_manual_shift_id(item.get("shiftId") or item.get("shift_id"))
+        if not row_id or shift_id not in {"1", "2", "3"}:
+            continue
+        raw_employees = item.get("recommendedEmployees")
+        if raw_employees is None:
+            raw_employees = item.get("recommended_employees")
+        raw_lanes = item.get("recommendedLanes")
+        if raw_lanes is None:
+            raw_lanes = item.get("recommended_lanes")
+        recommended_employees = _to_int(raw_employees)
+        recommended_lanes = _to_int(raw_lanes)
+        if recommended_employees is None:
+            continue
+        clean_rows.append(
+            {
+                "rowId": row_id,
+                "shiftId": shift_id,
+                "recommendedEmployees": max(0, int(recommended_employees)),
+                "recommendedLanes": max(0, int(recommended_lanes)) if recommended_lanes is not None else None,
+            }
+        )
+    return clean_rows
+
+
+def _manual_resource_row_map(port_cd: int, date: str) -> dict[tuple[str, str], dict]:
+    listed = get_manual_resource_overrides(port_cd=port_cd, date=date)
+    rows: dict[tuple[str, str], dict] = {}
+    for override in listed.get("overrides", []):
+        for item in override.get("rows") or []:
+            if not isinstance(item, dict):
+                continue
+            row_id = str(item.get("rowId") or "").strip()
+            shift_id = str(item.get("shiftId") or "").strip()
+            if row_id and shift_id:
+                rows[(row_id, shift_id)] = item
+    return rows
+
+
+def _apply_manual_resource_rows(table_rows: list[dict], port_cd: int, date: str) -> None:
+    overrides = _manual_resource_row_map(port_cd=port_cd, date=date)
+    if not overrides:
+        return
+    for row in table_rows:
+        row_id = str(row.get("rowId") or "")
+        for cell in row.get("shifts", []):
+            if not isinstance(cell, dict):
+                continue
+            override = overrides.get((row_id, str(cell.get("shiftId") or "")))
+            if not override:
+                continue
+            employees = _to_int(override.get("recommendedEmployees"))
+            if employees is not None:
+                cell["recommendedEmployees"] = max(0, employees)
+                current = _to_int(cell.get("currentEmployees"))
+                cell["extraEmployees"] = max(0, employees - current) if current is not None else None
+            lanes = _to_int(override.get("recommendedLanes"))
+            if lanes is not None:
+                cell["recommendedLanes"] = max(0, lanes)
+                current_lanes = _to_int(cell.get("currentLanes"))
+                cell["extraLanes"] = max(0, lanes - current_lanes) if current_lanes is not None else None
+
+
 def save_manual_resource_override(
     *,
     port_cd: int,
     date: str,
-    shift_id: str,
-    resources: dict[str, int],
+    shift_id: str | None = None,
+    resources: dict[str, int] | None = None,
+    rows: list[dict] | None = None,
     notes: str | None = None,
 ) -> dict:
     if int(port_cd) != KHAFJI_PORT_CD:
         raise ValueError("Manual resource entry is only enabled for Al-Khafji.")
 
-    clean_shift_id = _normalize_manual_shift_id(shift_id)
-    clean_resources = {
-        "passports": max(0, int(resources.get("passports", 0))),
-        "vehicles": max(0, int(resources.get("vehicles", 0))),
-        "inspection": max(0, int(resources.get("inspection", 0))),
-        "cargo": max(0, int(resources.get("cargo", 0))),
-    }
+    clean_rows = _clean_manual_resource_rows(rows or [])
+    clean_shift_id = _normalize_manual_shift_id(shift_id or (clean_rows[0]["shiftId"] if clean_rows else "1"))
+    clean_resources = None
+    if resources is not None:
+        clean_resources = {
+            "passports": max(0, int(resources.get("passports", 0))),
+            "vehicles": max(0, int(resources.get("vehicles", 0))),
+            "inspection": max(0, int(resources.get("inspection", 0))),
+            "cargo": max(0, int(resources.get("cargo", 0))),
+        }
+    if clean_resources is None and not clean_rows:
+        raise ValueError("At least one resource row is required.")
+
     record = {
         "port_cd": int(port_cd),
         "date": date,
         "shift_id": clean_shift_id,
         "resources": clean_resources,
+        "rows": clean_rows,
         "notes": (notes or "").strip() or None,
         "updated_at": _utc_timestamp(),
     }
@@ -504,6 +580,7 @@ def get_resource_table(port_cd: int, date: str) -> dict:
             int(item.get("rowId") or 0),
         )
     )
+    _apply_manual_resource_rows(table_rows, port_cd=port_cd, date=date)
     return {
         "portName": _port_name(lane_rows, port_cd),
         "sourceFreshness": freshness,

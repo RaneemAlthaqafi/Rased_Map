@@ -29,10 +29,7 @@ import { RasedMap } from "./RasedMap";
 import {
   fetchQmoResourceBoard,
   fetchQmoResourceTable,
-  fetchQmoManualResources,
   saveQmoManualResources,
-  type QmoManualResourceOverride,
-  type QmoManualResourceValues,
   type QmoResourceBoardResponse,
   type QmoResourceShiftCell,
   type QmoResourceTableResponse,
@@ -121,10 +118,10 @@ function resourceBucket(row: QmoResourceTableRow, flow: "passenger" | "cargo"): 
 }
 
 function cellResourceValue(cell: QmoResourceShiftCell, bucket: ResourceSegmentKey): number {
+  void bucket;
   const employees = cell.recommendedEmployees ?? cell.currentEmployees ?? 0;
   const lanes = cell.recommendedLanes ?? cell.currentLanes ?? 0;
-  const primary = bucket === "vehicles" || bucket === "cargo" ? lanes : employees;
-  return Math.max(0, Math.round(primary || employees || lanes || 0));
+  return Math.max(0, Math.round(employees || lanes || 0));
 }
 
 function buildDailyResourceStacks(table: QmoResourceTableResponse | null, activeGroup: TrafficGroup): ResourceShiftStack[] {
@@ -179,36 +176,6 @@ function buildResourceStacks(tables: QmoResourceTableResponse[], activeGroup: Tr
   });
 
   return Array.from(byShift.values()).sort((a, b) => Number(a.shiftId) - Number(b.shiftId));
-}
-
-function applyManualResourceOverrides(
-  shifts: ResourceShiftStack[],
-  overrides: QmoManualResourceOverride[],
-): ResourceShiftStack[] {
-  if (overrides.length === 0) return shifts;
-  const byShift = new Map(overrides.map((override) => [override.shift_id, override.resources]));
-  return shifts.map((shift) => {
-    const resources = byShift.get(shift.shiftId);
-    if (!resources) return shift;
-    return {
-      ...shift,
-      values: {
-        passports: resources.passports,
-        vehicles: resources.vehicles,
-        inspection: resources.inspection,
-        cargo: resources.cargo,
-      },
-    };
-  });
-}
-
-function mergeManualOverride(
-  overrides: QmoManualResourceOverride[],
-  next: QmoManualResourceOverride,
-): QmoManualResourceOverride[] {
-  const map = new Map(overrides.map((override) => [override.shift_id, override]));
-  map.set(next.shift_id, next);
-  return Array.from(map.values()).sort((a, b) => Number(a.shift_id) - Number(b.shift_id));
 }
 
 /**
@@ -269,21 +236,90 @@ async function fetchQmoTablesLimited(portCd: number, dates: string[], limit = 4)
   return results.filter(Boolean);
 }
 
-const MANUAL_RESOURCE_FIELDS: Array<{
-  key: ResourceSegmentKey;
-  labelAr: string;
-  labelEn: string;
-}> = [
-  { key: "passports", labelAr: "جوازات", labelEn: "Passports" },
-  { key: "vehicles", labelAr: "مركبات", labelEn: "Vehicles" },
-  { key: "inspection", labelAr: "تفتيش", labelEn: "Inspection" },
-  { key: "cargo", labelAr: "شحن", labelEn: "Cargo" },
-];
+type ManualEmployeeRow = {
+  key: string;
+  rowId: string;
+  shiftId: string;
+  direction: string;
+  procedure: string;
+  laneType: string;
+  currentEmployees: number | null;
+  recommendedEmployees: number;
+  recommendedLanes: number | null;
+};
+
+function tableText(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
+function manualDirectionLabel(row: QmoResourceTableRow, lang: "ar" | "en"): string {
+  const kind = tableDirectionKind(row);
+  const laneKind = tableLaneKind(row);
+  if (lang === "ar") {
+    if (laneKind === "cargo") return kind === "departure" ? "تصدير" : "استيراد";
+    return kind === "departure" ? "مغادرة" : "قدوم";
+  }
+  if (laneKind === "cargo") return kind === "departure" ? "Export" : "Import";
+  return kind === "departure" ? "Departure" : "Arrival";
+}
+
+function manualLaneTypeLabel(row: QmoResourceTableRow, lang: "ar" | "en"): string {
+  const laneKind = tableLaneKind(row);
+  if (lang === "ar") return laneKind === "cargo" ? "شاحنات" : "مسافرين";
+  return laneKind === "cargo" ? "Trucks" : "Passengers";
+}
+
+function manualProcedureLabel(row: QmoResourceTableRow, lang: "ar" | "en"): string {
+  const raw = lang === "ar" ? tableText(row.procedureAr) || tableText(row.procedure) : tableText(row.procedure);
+  const key = raw.toLowerCase();
+  if (lang === "ar") {
+    if (key.includes("registration") || key.includes("vehicle")) return "تسجيل مركبات";
+    if (key.includes("manual inspection")) return "تفتيش يدوي";
+    if (key.includes("x-ray") || key.includes("xray")) return "أشعة";
+    if (key.includes("clearance")) return "فسح";
+    if (key.includes("sorting")) return "فرز";
+  }
+  return raw || "-";
+}
+
+function manualRowsForShift(
+  table: QmoResourceTableResponse | null,
+  activeGroup: TrafficGroup,
+  shiftId: string,
+  lang: "ar" | "en",
+): ManualEmployeeRow[] {
+  if (!table?.hasQmoData) return [];
+  const flow = flowKindForGroup(activeGroup);
+  const direction = directionKindForGroup(activeGroup);
+  const rows: ManualEmployeeRow[] = [];
+  table.rows.forEach((row, index) => {
+    if (tableLaneKind(row) !== flow) return;
+    if (tableDirectionKind(row) !== direction) return;
+    const cell = row.shifts.find((item) => item.shiftId === shiftId);
+    if (!cell) return;
+    const recommended = cell.recommendedEmployees ?? cell.currentEmployees;
+    if (recommended == null) return;
+    rows.push({
+      key: `${row.rowId ?? index}|${shiftId}`,
+      rowId: row.rowId ?? String(index),
+      shiftId,
+      direction: manualDirectionLabel(row, lang),
+      procedure: manualProcedureLabel(row, lang),
+      laneType: manualLaneTypeLabel(row, lang),
+      currentEmployees: cell.currentEmployees ?? null,
+      recommendedEmployees: Math.max(0, Math.round(recommended)),
+      recommendedLanes: cell.recommendedLanes ?? null,
+    });
+  });
+  return rows;
+}
 
 function ManualResourcesModal({
   portCd,
   date,
+  table,
   shifts,
+  activeGroup,
   selectedShiftId,
   lang,
   onClose,
@@ -291,27 +327,37 @@ function ManualResourcesModal({
 }: {
   portCd: number;
   date: string;
+  table: QmoResourceTableResponse | null;
   shifts: ResourceShiftStack[];
+  activeGroup: TrafficGroup;
   selectedShiftId: string | null;
   lang: "ar" | "en";
   onClose: () => void;
-  onSaved: (override: QmoManualResourceOverride) => void;
+  onSaved: (table: QmoResourceTableResponse, shiftId: string) => void;
 }) {
   const isAr = lang === "ar";
   const defaultShift = shifts.find((shift) => shift.shiftId === selectedShiftId) ?? shifts[0];
   const [shiftId, setShiftId] = useState(defaultShift?.shiftId ?? "1");
-  const [values, setValues] = useState<Record<ResourceSegmentKey, string>>(() => ({
-    passports: String(defaultShift?.values.passports ?? 0),
-    vehicles: String(defaultShift?.values.vehicles ?? 0),
-    inspection: String(defaultShift?.values.inspection ?? 0),
-    cargo: String(defaultShift?.values.cargo ?? 0),
-  }));
+  const editableRows = useMemo(
+    () => manualRowsForShift(table, activeGroup, shiftId, lang),
+    [table, activeGroup, shiftId, lang],
+  );
+  const editableRowsKey = useMemo(
+    () => editableRows.map((row) => `${row.key}:${row.recommendedEmployees}`).join("|"),
+    [editableRows],
+  );
+  const [values, setValues] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
-  const [errors, setErrors] = useState<Partial<Record<ResourceSegmentKey, string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
   const [status, setStatus] = useState<"idle" | "saving" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const firstInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setValues(Object.fromEntries(editableRows.map((row) => [row.key, String(row.recommendedEmployees)])));
+    setErrors({});
+  }, [editableRowsKey]);
 
   useEffect(() => {
     const id = window.setTimeout(() => firstInputRef.current?.focus(), 0);
@@ -328,38 +374,49 @@ function ManualResourcesModal({
 
   const selectedShift = shifts.find((shift) => shift.shiftId === shiftId) ?? defaultShift;
 
-  function validate(): QmoManualResourceValues | null {
-    const nextErrors: Partial<Record<ResourceSegmentKey, string>> = {};
-    const parsed = {} as QmoManualResourceValues;
-    for (const field of MANUAL_RESOURCE_FIELDS) {
-      const raw = values[field.key]?.trim() ?? "";
+  function validate() {
+    const nextErrors: Partial<Record<string, string>> = {};
+    const parsed = [];
+    for (const row of editableRows) {
+      const raw = values[row.key]?.trim() ?? "";
       if (!raw) {
-        nextErrors[field.key] = isAr ? "هذا الحقل مطلوب" : "This field is required";
+        nextErrors[row.key] = isAr ? "هذا الحقل مطلوب" : "This field is required";
         continue;
       }
       const num = Number(raw);
       if (!Number.isFinite(num) || !Number.isInteger(num)) {
-        nextErrors[field.key] = isAr ? "الرجاء إدخال رقم صحيح" : "Enter a valid whole number";
+        nextErrors[row.key] = isAr ? "الرجاء إدخال رقم صحيح" : "Enter a valid whole number";
         continue;
       }
       if (num < 0) {
-        nextErrors[field.key] = isAr ? "لا يمكن أن يكون الرقم أقل من صفر" : "Value cannot be below zero";
+        nextErrors[row.key] = isAr ? "لا يمكن أن يكون الرقم أقل من صفر" : "Value cannot be below zero";
         continue;
       }
       if (num > 500) {
-        nextErrors[field.key] = isAr ? "الرقم المدخل أكبر من الحد المتوقع" : "Value is above the expected limit";
+        nextErrors[row.key] = isAr ? "الرقم المدخل أكبر من الحد المتوقع" : "Value is above the expected limit";
         continue;
       }
-      parsed[field.key] = num;
+      parsed.push({
+        rowId: row.rowId,
+        shiftId: row.shiftId,
+        recommendedEmployees: num,
+        recommendedLanes: row.recommendedLanes,
+      });
     }
     setErrors(nextErrors);
-    return Object.keys(nextErrors).length === 0 ? parsed : null;
+    if (Object.keys(nextErrors).length > 0) return null;
+    if (parsed.length === 0) {
+      setMessage(isAr ? "لا توجد صفوف قابلة للتعديل لهذه المناوبة" : "No editable rows for this shift");
+      setStatus("error");
+      return null;
+    }
+    return parsed;
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const resources = validate();
-    if (!resources) return;
+    const rows = validate();
+    if (!rows) return;
     setStatus("saving");
     setMessage("");
     try {
@@ -367,12 +424,12 @@ function ManualResourcesModal({
         port_cd: portCd,
         date,
         shift_id: shiftId,
-        resources,
+        rows,
         notes: notes.trim() || null,
       });
       setStatus("success");
       setMessage(response.message || (isAr ? "تم تحديث توزيع الموارد بنجاح" : "Resource distribution updated"));
-      onSaved(response.override);
+      if (response.resourceTable) onSaved(response.resourceTable, shiftId);
       window.setTimeout(onClose, 700);
     } catch (error) {
       setStatus("error");
@@ -421,12 +478,11 @@ function ManualResourcesModal({
         </button>
         <form onSubmit={handleSubmit}>
           <header className="rased-manual-resource-header">
-            <span>{isAr ? "منفذ الخفجي فقط" : "Al-Khafji only"}</span>
             <h3 id="manual-resource-title">{isAr ? "إضافة الموارد يدويًا" : "Manual resource entry"}</h3>
             <p>
               {isAr
-                ? "أدخل الأرقام الحالية للموارد وسيتم تحديث توزيع الموارد تلقائيًا."
-                : "Enter the current resource numbers and the distribution will update automatically."}
+                ? "عدّل أرقام الموظفين المقترحين في الجدول، وسيتم تحديث توزيع الموارد تلقائيًا."
+                : "Edit the recommended employee counts in the table, and the distribution will update automatically."}
             </p>
           </header>
 
@@ -441,31 +497,48 @@ function ManualResourcesModal({
             </select>
           </label>
 
-          <div className="rased-manual-resource-grid">
-            {MANUAL_RESOURCE_FIELDS.map((field, index) => (
-              <label key={field.key} className="rased-manual-resource-field">
-                <span>{isAr ? field.labelAr : field.labelEn}</span>
-                <input
-                  ref={index === 0 ? firstInputRef : undefined}
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={500}
-                  step={1}
-                  dir="ltr"
-                  value={values[field.key]}
-                  disabled={status === "saving"}
-                  onChange={(event) => {
-                    const next = event.target.value;
-                    setValues((current) => ({ ...current, [field.key]: next }));
-                    if (errors[field.key]) {
-                      setErrors((current) => ({ ...current, [field.key]: undefined }));
-                    }
-                  }}
-                />
-                {errors[field.key] ? <small role="alert">{errors[field.key]}</small> : null}
-              </label>
-            ))}
+          <div className="rased-manual-resource-rows" role="group" aria-label={isAr ? "جدول الموظفين" : "Employee table"}>
+            <div className="rased-manual-resource-row is-head">
+              <span>{isAr ? "الإجراء" : "Procedure"}</span>
+              <span>{isAr ? "الحالي" : "Current"}</span>
+              <span>{isAr ? "الموظفون المقترحون" : "Recommended staff"}</span>
+            </div>
+            {editableRows.length === 0 ? (
+              <div className="rased-manual-resource-empty">
+                {isAr ? "لا توجد صفوف موظفين لهذه المناوبة حسب الفلتر الحالي" : "No employee rows for this shift and filter"}
+              </div>
+            ) : (
+              editableRows.map((row, index) => (
+                <label key={row.key} className="rased-manual-resource-row">
+                  <span className="rased-manual-resource-row-copy">
+                    <strong>{row.procedure}</strong>
+                    <small>{row.direction} · {row.laneType}</small>
+                  </span>
+                  <span className="rased-manual-resource-current">{row.currentEmployees ?? "-"}</span>
+                  <span className="rased-manual-resource-input-cell">
+                    <input
+                      ref={index === 0 ? firstInputRef : undefined}
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={500}
+                      step={1}
+                      dir="ltr"
+                      value={values[row.key] ?? ""}
+                      disabled={status === "saving"}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        setValues((current) => ({ ...current, [row.key]: next }));
+                        if (errors[row.key]) {
+                          setErrors((current) => ({ ...current, [row.key]: undefined }));
+                        }
+                      }}
+                    />
+                    {errors[row.key] ? <small role="alert">{errors[row.key]}</small> : null}
+                  </span>
+                </label>
+              ))
+            )}
           </div>
 
           <label className="rased-manual-resource-field is-wide">
@@ -519,7 +592,6 @@ function ResourceReadinessStrip({
   const isAr = lang === "ar";
   const [board, setBoard] = useState<QmoResourceBoardResponse | null>(null);
   const [tables, setTables] = useState<QmoResourceTableResponse[]>([]);
-  const [manualOverrides, setManualOverrides] = useState<QmoManualResourceOverride[]>([]);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
   const [refreshing, setRefreshing] = useState(false);
@@ -548,20 +620,11 @@ function ResourceReadinessStrip({
     return () => { cancelled = true; };
   }, [portCd, qmoDates.length, qmoDatesKey]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setManualOverrides([]);
-    if (!MANUAL_RESOURCE_ENTRY_ENABLED || portCd !== KHAFJI_PORT_CD || qmoDates.length !== 1) return;
-    fetchQmoManualResources({ port_cd: portCd, date: qmoDates[0] })
-      .then((response) => { if (!cancelled) setManualOverrides(response.overrides); })
-      .catch(() => { if (!cancelled) setManualOverrides([]); });
-    return () => { cancelled = true; };
-  }, [portCd, qmoDates.length, qmoDatesKey]);
-
   const baseShifts = useMemo(() => buildResourceStacks(tables, activeGroup), [tables, activeGroup]);
-  const shifts = useMemo(
-    () => applyManualResourceOverrides(baseShifts, manualOverrides),
-    [baseShifts, manualOverrides],
+  const shifts = baseShifts;
+  const editableTable = useMemo(
+    () => tables.find((table) => table.date === qmoDates[0]) ?? tables[0] ?? null,
+    [tables, qmoDates],
   );
 
   const availableShiftIds = useMemo(
@@ -695,13 +758,21 @@ function ResourceReadinessStrip({
         <ManualResourcesModal
           portCd={portCd}
           date={qmoDates[0]}
+          table={editableTable}
           shifts={shifts}
+          activeGroup={activeGroup}
           selectedShiftId={selectedShiftId}
           lang={lang}
           onClose={() => setManualModalOpen(false)}
-          onSaved={(override) => {
-            setManualOverrides((current) => mergeManualOverride(current, override));
-            onShiftSelect(override.shift_id);
+          onSaved={(updatedTable, updatedShiftId) => {
+            setTables((current) => {
+              const existingIndex = current.findIndex((table) => table.date === updatedTable.date);
+              if (existingIndex === -1) return [updatedTable, ...current];
+              const next = [...current];
+              next[existingIndex] = updatedTable;
+              return next;
+            });
+            onShiftSelect(updatedShiftId);
           }}
         />
       ) : null}

@@ -279,11 +279,26 @@ class QmoManualResourceValues(BaseModel):
     cargo: int = Field(..., ge=0, le=500)
 
 
+class QmoManualResourceRowInput(BaseModel):
+    rowId: str = Field(..., min_length=1, max_length=80)
+    shiftId: str = Field(..., min_length=1, max_length=20)
+    recommendedEmployees: int = Field(..., ge=0, le=500)
+    recommendedLanes: int | None = Field(default=None, ge=0, le=500)
+
+
+class QmoManualResourceRowOverride(BaseModel):
+    rowId: str
+    shiftId: str
+    recommendedEmployees: int
+    recommendedLanes: int | None = None
+
+
 class QmoManualResourcesRequest(BaseModel):
     port_cd: int = Field(..., ge=1)
     date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
-    shift_id: str = Field(..., min_length=1, max_length=20)
-    resources: QmoManualResourceValues
+    shift_id: str | None = Field(default=None, min_length=1, max_length=20)
+    resources: QmoManualResourceValues | None = None
+    rows: list[QmoManualResourceRowInput] = Field(default_factory=list, max_length=120)
     notes: str | None = Field(default=None, max_length=500)
 
 
@@ -291,7 +306,8 @@ class QmoManualResourceOverride(BaseModel):
     port_cd: int
     date: str
     shift_id: str
-    resources: QmoManualResourceValues
+    resources: QmoManualResourceValues | None = None
+    rows: list[QmoManualResourceRowOverride] = Field(default_factory=list)
     notes: str | None = None
     updated_at: str
 
@@ -300,6 +316,7 @@ class QmoManualResourcesResponse(BaseModel):
     success: bool
     message: str
     override: QmoManualResourceOverride
+    resourceTable: QmoResourceTableResponse | None = None
 
 
 class QmoManualResourcesListResponse(BaseModel):

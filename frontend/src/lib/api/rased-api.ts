@@ -311,9 +311,17 @@ export interface QmoManualResourceOverride {
   port_cd: number;
   date: string;
   shift_id: string;
-  resources: QmoManualResourceValues;
+  resources?: QmoManualResourceValues | null;
+  rows?: QmoManualResourceRowOverride[];
   notes?: string | null;
   updated_at: string;
+}
+
+export interface QmoManualResourceRowOverride {
+  rowId: string;
+  shiftId: string;
+  recommendedEmployees: number;
+  recommendedLanes?: number | null;
 }
 
 export interface QmoManualResourcesListResponse {
@@ -325,8 +333,9 @@ export interface QmoManualResourcesListResponse {
 export interface QmoManualResourcesRequest {
   port_cd: number;
   date: string;
-  shift_id: string;
-  resources: QmoManualResourceValues;
+  shift_id?: string | null;
+  resources?: QmoManualResourceValues | null;
+  rows?: QmoManualResourceRowOverride[];
   notes?: string | null;
 }
 
@@ -334,6 +343,7 @@ export interface QmoManualResourcesResponse {
   success: boolean;
   message: string;
   override: QmoManualResourceOverride;
+  resourceTable?: QmoResourceTableResponse | null;
 }
 
 export interface QmoAssistantEvidenceRow {
