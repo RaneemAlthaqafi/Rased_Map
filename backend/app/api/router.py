@@ -89,14 +89,7 @@ def _assert_manual_qmo_resources_enabled() -> None:
 
 
 def _activity_monitoring_enabled() -> bool:
-    image_tag = os.getenv("RASED_IMAGE_TAG", "").lower()
-    base_path = os.getenv("RASED_BASE_PATH", "").rstrip("/")
-    return (
-        os.getenv("RASED_ENABLE_ACTIVITY_MONITORING") == "1"
-        or image_tag == "local"
-        or "staging" in image_tag
-        or base_path == "/staging"
-    )
+    return os.getenv("RASED_ENABLE_ACTIVITY_MONITORING", "1") != "0"
 
 
 def _assert_activity_monitoring_enabled() -> None:

@@ -17,11 +17,6 @@ import { PORT_SEEDS } from "@/features/rased/data/ports";
 type LoadState = "idle" | "loading" | "ready" | "error";
 
 const DAY_LABELS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
-const MONITORING_FRONTEND_ENABLED =
-  (process.env.NEXT_PUBLIC_RASED_ENABLE_ACTIVITY_MONITORING ?? "") === "1" ||
-  (process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ?? "").toLowerCase().includes("staging") ||
-  (process.env.NEXT_PUBLIC_RASED_IMAGE_TAG ?? "").toLowerCase() === "local" ||
-  (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "") === "/staging";
 const STATUS_LABELS: Record<string, string> = {
   active: "نشط",
   idle: "خامل",
@@ -101,19 +96,6 @@ export function ActivityMonitoringClient() {
 
   const user = getRasedAuthUser();
   const isAdmin = user?.role === "admin";
-
-  if (!MONITORING_FRONTEND_ENABLED) {
-    return (
-      <main className="monitoring-page" dir={lang === "ar" ? "rtl" : "ltr"}>
-        <RasedHeader />
-        <section className="monitoring-access-card">
-          <span>بيئة غير مفعلة</span>
-          <h1>مراقبة النشاط مفعلة على staging فقط</h1>
-          <p>يمكن تفعيلها لاحقًا في production بعد مراجعة الاعتماد والنشر.</p>
-        </section>
-      </main>
-    );
-  }
 
   const load = useCallback(async (nextFilters: ActivityMonitoringParams = filters) => {
     if (!isAdmin) return;

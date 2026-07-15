@@ -1,10 +1,62 @@
 .monitoring-page {
+  --rased-header-pad: 8px 18px;
+  --rased-header-logo-wrap-height: 40px;
+  --rased-header-logo-height: 34px;
+  --rased-header-logo-max-width: 110px;
+  --rased-lang-min-width: 56px;
+  --rased-lang-pad: 6px 10px;
+  --rased-lang-font-size: 13px;
+  --rased-logout-min-height: 34px;
+  --rased-logout-pad: 6px 10px;
+  --rased-logout-font-size: 13px;
   min-height: 100vh;
   color: #effcff;
   background:
     radial-gradient(circle at 18% 12%, rgba(37, 211, 197, 0.13), transparent 30%),
     linear-gradient(135deg, #03191d 0%, #062528 46%, #021015 100%);
   font-family: var(--font-thmanyah-sans), "IBM Plex Sans Arabic", "Noto Sans Arabic", system-ui, sans-serif;
+}
+
+.monitoring-page .rased-header {
+  min-height: 56px;
+}
+
+.monitoring-page .rased-header-inner {
+  min-height: 56px;
+  padding: var(--rased-header-pad);
+}
+
+.monitoring-page .rased-header-logo-wrap {
+  height: var(--rased-header-logo-wrap-height);
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.monitoring-page .rased-header-logo {
+  height: var(--rased-header-logo-height);
+  max-width: var(--rased-header-logo-max-width);
+}
+
+.monitoring-page .rased-header-logo-zatca-symbol {
+  height: 34px;
+  max-width: 46px;
+}
+
+.monitoring-page .rased-header-rasedlogo {
+  height: 36px;
+  max-width: 150px;
+}
+
+.monitoring-page .rased-header-rasedlogo-light {
+  display: none;
+}
+
+.monitoring-page .rased-header-brand-sep {
+  height: 24px;
+}
+
+.monitoring-page .rased-header-nav {
+  gap: 8px;
 }
 
 .monitoring-shell {

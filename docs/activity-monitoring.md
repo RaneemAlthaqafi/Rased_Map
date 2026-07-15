@@ -6,15 +6,13 @@ Activity Monitoring is an operational visibility feature for administrators. It 
 
 ## Environment
 
-The feature is enabled for staging images by default through `RASED_IMAGE_TAG` containing `staging` or `RASED_BASE_PATH=/staging`.
+The feature is enabled by default and protected by the normal Rased admin authorization flow.
 
-It can also be enabled explicitly with:
+It can be disabled explicitly with:
 
 ```text
-RASED_ENABLE_ACTIVITY_MONITORING=1
+RASED_ENABLE_ACTIVITY_MONITORING=0
 ```
-
-Do not enable it in production without review.
 
 ## Storage
 
@@ -96,6 +94,12 @@ On staging gateway:
 
 ```text
 /staging/monitoring
+```
+
+On production gateway:
+
+```text
+/monitoring
 ```
 
 The page is protected by the normal Rased auth gate and renders content only for admin users.
