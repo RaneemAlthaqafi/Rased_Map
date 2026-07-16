@@ -112,9 +112,17 @@ def test_monitoring_snapshot_includes_configured_accounts_without_events(monkeyp
                         "id": "PORT-42-A",
                         "email": "operator42@example.test",
                         "password": "Op42",
-                        "name": "Operator 42",
+                        "name": "╪╕┬ج╪ةظ¤£bad",
                         "role": "operator",
                         "port_cd": 42,
+                    },
+                    {
+                        "id": "PORT-GENERIC-35",
+                        "username": "AlRuqai",
+                        "password": "Port35",
+                        "name": "Al-Ruqai",
+                        "role": "port",
+                        "port_cd": 35,
                     },
                 ]
             }
@@ -137,7 +145,10 @@ def test_monitoring_snapshot_includes_configured_accounts_without_events(monkeyp
     assert "operator35@example.test" in emails
     assert "operator42@example.test" in emails
     assert "admin@example.test" in emails
+    assert "alruqai@ports.rased.local" not in emails
     assert {port["port_cd"] for port in snapshot["ports"]} >= {35, 42}
     operator35 = next(user for user in snapshot["users"] if user["email"] == "operator35@example.test")
     assert operator35["events_today"] == 0
     assert operator35["status"] == "inactive"
+    operator42 = next(user for user in snapshot["users"] if user["email"] == "operator42@example.test")
+    assert "╪" not in operator42["name"]

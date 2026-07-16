@@ -43,6 +43,9 @@ EVENT_LABELS_AR = {
     "session_expired": "انتهاء الجلسة",
 }
 
+INTERNAL_EMAIL_SUFFIX = "@ports.rased.local"
+MOJIBAKE_MARKERS = ("╪", "┘", "┬", "├", "┤", "└", "┴", "┐", "┌", "┼", "�")
+
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -114,6 +117,22 @@ def _user_payload(user: AuthUser) -> dict[str, Any]:
     }
 
 
+def _is_internal_synthetic_email(email: str | None) -> bool:
+    return str(email or "").strip().lower().endswith(INTERNAL_EMAIL_SUFFIX)
+
+
+def _looks_mojibake(value: str | None) -> bool:
+    text = str(value or "")
+    return any(marker in text for marker in MOJIBAKE_MARKERS)
+
+
+def _clean_display_name(value: str | None, email: str, username: str = "") -> str:
+    text = str(value or "").strip()
+    if not text or _looks_mojibake(text):
+        return username or email.split("@", 1)[0]
+    return text
+
+
 def record_event(
     *,
     user: AuthUser,
@@ -183,7 +202,7 @@ def _event_to_api(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
             "id": row["user_id"],
             "email": row["email"],
             "username": row["username"],
-            "name": row["name"],
+            "name": _clean_display_name(row["name"], row["email"], row["username"]),
             "role": row["role"],
             "port_cd": row["port_cd"],
             "country": row["country"],
@@ -225,6 +244,8 @@ def _where_clause(filters: dict[str, Any]) -> tuple[str, list[Any]]:
 
 
 def _activity_user_matches_filters(user: AuthUser, filters: dict[str, Any]) -> bool:
+    if _is_internal_synthetic_email(user.email):
+        return False
     if filters.get("port_cd") is not None and user.port_cd != int(filters["port_cd"]):
         return False
     if filters.get("role") and user.role != filters["role"]:
@@ -395,6 +416,8 @@ def monitoring_snapshot(filters: dict[str, Any] | None = None) -> dict[str, Any]
     ]
     seen_user_ids = {user.id for user in configured_users}
     for row in users_period:
+        if _is_internal_synthetic_email(row["email"]):
+            continue
         if row["user_id"] not in seen_user_ids:
             configured_users.append(
                 AuthUser(
@@ -424,6 +447,7 @@ def monitoring_snapshot(filters: dict[str, Any] | None = None) -> dict[str, Any]
             else user.last_login_at
         )
         status = _status_for(last_activity)
+        display_name = _clean_display_name(user.name, user.email, user.username)
         first = _parse_iso(first_activity)
         last = _parse_iso(last_activity)
         duration_min = int((last - first).total_seconds() // 60) if first and last else 0
@@ -432,7 +456,7 @@ def monitoring_snapshot(filters: dict[str, Any] | None = None) -> dict[str, Any]
                 "user_id": user.id,
                 "email": user.email,
                 "username": user.username,
-                "name": user.name,
+                "name": display_name,
                 "role": user.role,
                 "port_cd": user.port_cd,
                 "country": user.country,
