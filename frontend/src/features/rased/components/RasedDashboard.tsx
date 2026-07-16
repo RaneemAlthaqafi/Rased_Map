@@ -798,6 +798,7 @@ export function RasedDashboard({
   const [selectedResourceShiftId, setSelectedResourceShiftId] = useState<string | null>(null);
   const [eventFilter, setEventFilter] = useState<DashboardEventFilter>({ source: null });
   const chartHeight = useChartHeight();
+  const dayChartHeight = Math.min(720, Math.max(360, chartHeight * 2 + 56));
 
   const { mergedSeries, windowSeries, chartEventsByDate, forecastLoading, hasPredictions } =
     usePortForecast({ port, timeframe, dateRange });
@@ -909,7 +910,7 @@ export function RasedDashboard({
                 date={selectedDate}
                 lang={lang}
                 mode={shellTheme}
-                height={chartHeight}
+                height={dayChartHeight}
               />
             ) : forecastLoading && windowed.length === 0 ? (
               <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
