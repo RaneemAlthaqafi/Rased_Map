@@ -7566,10 +7566,6 @@
   overflow: hidden;
 }
 
-.rased-dashboard.is-day .rased-dash-center {
-  grid-template-rows: minmax(0, 1fr);
-}
-
 .rased-dashboard.is-day .rased-dash-gmo-top,
 .rased-dashboard.is-day .rased-dash-gmo-table,
 .rased-dashboard.is-day .rased-dash-main,
