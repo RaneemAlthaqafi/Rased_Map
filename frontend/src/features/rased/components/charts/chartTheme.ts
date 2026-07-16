@@ -10,12 +10,12 @@
 // format.ts) so the charts match the current government theme rather than
 // introducing a new one.
 //   actual   → teal      (existing "actual" color)
-//   expected → sky blue   (GROUP_ACCENTS departure)
+//   expected → orange     (clear contrast from actual teal and last-year amber)
 //   lastYear → amber      (GROUP_ACCENTS import — distinct, on-theme)
 //   peak     → red        (severe-congestion red)
 export const CHART_PALETTE = {
   actual: "#4FBBBD",
-  expected: "#5DADE2",
+  expected: "#F97316",
   lastYear: "#FABB33",
   peak: "#E84A41",
   events: "#B78CFF",
