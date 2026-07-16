@@ -25,7 +25,6 @@ import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceTable } from "./QmoResourceTable";
 import { UpcomingPeakAlerts } from "./UpcomingPeakAlerts";
 import { InfluencingEventsPanel, type DashboardEventFilter } from "./InfluencingEventsPanel";
-import { RasedMap } from "./RasedMap";
 import {
   fetchQmoResourceBoard,
   fetchQmoResourceTable,
@@ -658,7 +657,6 @@ function ResourceReadinessStrip({
     RESOURCE_SEGMENTS.reduce((sum, seg) => sum + Math.max(0, Math.round(shift.values[seg.key] ?? 0)), 0),
   );
   const maxTotal = Math.max(1, ...totals);
-  const totalResources = totals.reduce((sum, total) => sum + total, 0);
   const visibleSegments = RESOURCE_SEGMENTS.filter((seg) =>
     shifts.some((shift) => (shift.values[seg.key] ?? 0) > 0),
   );
@@ -688,9 +686,6 @@ function ResourceReadinessStrip({
           </span>
         </div>
         <div className="rased-gmo-chart-chips">
-          {totalResources > 0 ? (
-            <span>{isAr ? "الإجمالي" : "Total"} <b>{formatNum(totalResources, lang)}</b></span>
-          ) : null}
           {isRange ? (
             <span>{isAr ? "النطاق" : "Range"} <b>{isAr ? `${qmoDates.length} يوم` : `${qmoDates.length}d`}</b></span>
           ) : null}
@@ -782,15 +777,12 @@ function ResourceReadinessStrip({
 
 export function RasedDashboard({
   port,
-  ports,
-  snapshots,
   timeframe,
   selectedDate,
   segment,
   passengerDirection,
   cargoDirection,
   dateRange,
-  congestionFilter,
   shellTheme,
   lang,
   selectedDrilldownDate,
@@ -806,6 +798,7 @@ export function RasedDashboard({
   const [selectedResourceShiftId, setSelectedResourceShiftId] = useState<string | null>(null);
   const [eventFilter, setEventFilter] = useState<DashboardEventFilter>({ source: null });
   const chartHeight = useChartHeight();
+  const dayChartHeight = Math.min(720, Math.max(360, chartHeight * 2 + 56));
 
   const { mergedSeries, windowSeries, chartEventsByDate, forecastLoading, hasPredictions } =
     usePortForecast({ port, timeframe, dateRange });
@@ -829,7 +822,6 @@ export function RasedDashboard({
 
   const metric: "passengers" | "trucks" = activeGroup <= 2 ? "passengers" : "trucks";
   const contextLabel = `${dayDateLabel(isDay ? selectedDate : selectedDrilldownDate, lang)} · ${trafficGroupLabel(activeGroup, lang)}`;
-  const dayContextLabel = `${dayDateLabel(selectedDate, lang)} · ${trafficGroupLabel(activeGroup, lang)}`;
 
   const collapseLabel = rightColumnCollapsed
     ? (isAr ? "إظهار التنبيهات والأحداث" : "Show alerts and events")
@@ -918,7 +910,7 @@ export function RasedDashboard({
                 date={selectedDate}
                 lang={lang}
                 mode={shellTheme}
-                height={chartHeight}
+                height={dayChartHeight}
               />
             ) : forecastLoading && windowed.length === 0 ? (
               <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
@@ -938,48 +930,26 @@ export function RasedDashboard({
             )}
           </div>
 
-          <div className={`rased-dash-secondary ${isDay ? "is-map" : "is-chart"}`}>
-            {isDay ? (
-              <>
-                <div className="rased-dash-map-context">
-                  <span className="rased-dash-map-context-dot" aria-hidden />
-                  <span>{dayContextLabel}</span>
-                  <b>{isAr ? "الخريطة حسب الفلتر الحالي" : "Map follows current filter"}</b>
-                </div>
-                <div className="rased-dash-map-host">
-                  <RasedMap
-                    ports={ports}
-                    snapshots={snapshots}
-                    selectedPortCd={port.portCd}
-                    onPortSelect={() => {}}
-                    congestionFilter={congestionFilter}
-                    themeOverride={shellTheme}
-                    interactionMode="focus"
-                    focusZoom={7.45}
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="rased-dash-secondary-head">
-                  <span className="rased-dash-secondary-eyebrow">
-                    {isAr ? "تفصيل اليوم المحدد" : "Selected day detail"}
-                  </span>
-                  <span className="rased-dash-secondary-day">{contextLabel}</span>
-                </div>
-                <div className="rased-dash-secondary-chart">
-                  <HourlyForecastChart
-                    portCd={portCdNum}
-                    group={activeGroup}
-                    date={selectedDrilldownDate}
-                    lang={lang}
-                    mode={shellTheme}
-                    height={Math.max(210, chartHeight - 40)}
-                  />
-                </div>
-              </>
-            )}
-          </div>
+          {!isDay ? (
+            <div className="rased-dash-secondary is-chart">
+              <div className="rased-dash-secondary-head">
+                <span className="rased-dash-secondary-eyebrow">
+                  {isAr ? "تفصيل اليوم المحدد" : "Selected day detail"}
+                </span>
+                <span className="rased-dash-secondary-day">{contextLabel}</span>
+              </div>
+              <div className="rased-dash-secondary-chart">
+                <HourlyForecastChart
+                  portCd={portCdNum}
+                  group={activeGroup}
+                  date={selectedDrilldownDate}
+                  lang={lang}
+                  mode={shellTheme}
+                  height={Math.max(210, chartHeight - 40)}
+                />
+              </div>
+            </div>
+          ) : null}
         </section>
 
         {/* RIGHT — alerts (day) + influencing events (always) */}
