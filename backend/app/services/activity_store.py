@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import DATA_DIR
+from . import auth_store
 from .auth_store import AuthUser
 
 
@@ -223,6 +224,19 @@ def _where_clause(filters: dict[str, Any]) -> tuple[str, list[Any]]:
     return ("WHERE " + " AND ".join(clauses)) if clauses else "", args
 
 
+def _activity_user_matches_filters(user: AuthUser, filters: dict[str, Any]) -> bool:
+    if filters.get("port_cd") is not None and user.port_cd != int(filters["port_cd"]):
+        return False
+    if filters.get("role") and user.role != filters["role"]:
+        return False
+    if filters.get("user"):
+        term = str(filters["user"]).lower()
+        haystack = " ".join([user.email, user.username, user.name]).lower()
+        if term not in haystack:
+            return False
+    return True
+
+
 def list_events(
     *,
     limit: int = 50,
@@ -276,13 +290,21 @@ def monitoring_snapshot(filters: dict[str, Any] | None = None) -> dict[str, Any]
     filters = filters or {}
     today = _utc_now().date().isoformat()
     where, args = _where_clause(filters)
+    today_filters = {**filters, "date_from": today, "date_to": today}
+    today_where, today_args = _where_clause(today_filters)
+    last_activity_filters = {
+        key: value
+        for key, value in filters.items()
+        if key not in {"date_from", "date_to", "event_type"}
+    }
+    last_where, last_args = _where_clause(last_activity_filters)
     with _connect() as conn:
         total_today = conn.execute(
-            "SELECT COUNT(*) AS c FROM activity_events WHERE occurred_at >= ?",
-            (f"{today}T00:00:00Z",),
+            f"SELECT COUNT(*) AS c FROM activity_events {today_where}",
+            today_args,
         ).fetchone()["c"]
 
-        users = conn.execute(
+        users_period = conn.execute(
             f"""
             SELECT
                 user_id, email, username, name, role, port_cd, country,
@@ -300,7 +322,20 @@ def monitoring_snapshot(filters: dict[str, Any] | None = None) -> dict[str, Any]
             args,
         ).fetchall()
 
-        ports = conn.execute(
+        users_lifetime = conn.execute(
+            f"""
+            SELECT
+                user_id,
+                MAX(occurred_at) AS last_activity,
+                MIN(occurred_at) AS first_activity
+            FROM activity_events
+            {last_where}
+            GROUP BY user_id
+            """,
+            last_args,
+        ).fetchall()
+
+        ports_period = conn.execute(
             f"""
             SELECT
                 port_cd,
@@ -314,6 +349,18 @@ def monitoring_snapshot(filters: dict[str, Any] | None = None) -> dict[str, Any]
             LIMIT 80
             """,
             args,
+        ).fetchall()
+
+        ports_lifetime = conn.execute(
+            f"""
+            SELECT
+                port_cd,
+                MAX(occurred_at) AS last_activity
+            FROM activity_events
+            {last_where + (' AND ' if last_where else 'WHERE ') + 'port_cd IS NOT NULL'}
+            GROUP BY port_cd
+            """,
+            last_args,
         ).fetchall()
 
         event_types = conn.execute(
@@ -339,47 +386,112 @@ def monitoring_snapshot(filters: dict[str, Any] | None = None) -> dict[str, Any]
             args,
         ).fetchall()
 
+    period_by_user = {row["user_id"]: row for row in users_period}
+    lifetime_by_user = {row["user_id"]: row for row in users_lifetime}
+    configured_users = [
+        user
+        for user in auth_store.list_users()
+        if _activity_user_matches_filters(user, filters)
+    ]
+    seen_user_ids = {user.id for user in configured_users}
+    for row in users_period:
+        if row["user_id"] not in seen_user_ids:
+            configured_users.append(
+                AuthUser(
+                    id=row["user_id"],
+                    email=row["email"],
+                    username=row["username"],
+                    name=row["name"],
+                    role=row["role"],
+                    port_cd=row["port_cd"],
+                    country=row["country"],
+                )
+            )
+            seen_user_ids.add(row["user_id"])
+
     user_items = []
-    for row in users:
-        status = _status_for(row["last_activity"])
-        first = _parse_iso(row["first_activity"])
-        last = _parse_iso(row["last_activity"])
+    for user in configured_users:
+        period = period_by_user.get(user.id)
+        lifetime = lifetime_by_user.get(user.id)
+        last_activity = (
+            lifetime["last_activity"]
+            if lifetime is not None and lifetime["last_activity"]
+            else user.last_login_at
+        )
+        first_activity = (
+            lifetime["first_activity"]
+            if lifetime is not None and lifetime["first_activity"]
+            else user.last_login_at
+        )
+        status = _status_for(last_activity)
+        first = _parse_iso(first_activity)
+        last = _parse_iso(last_activity)
         duration_min = int((last - first).total_seconds() // 60) if first and last else 0
         user_items.append(
             {
-                "user_id": row["user_id"],
-                "email": row["email"],
-                "username": row["username"],
-                "name": row["name"],
-                "role": row["role"],
-                "port_cd": row["port_cd"],
-                "country": row["country"],
+                "user_id": user.id,
+                "email": user.email,
+                "username": user.username,
+                "name": user.name,
+                "role": user.role,
+                "port_cd": user.port_cd,
+                "country": user.country,
                 "status": status,
-                "last_activity": row["last_activity"],
-                "minutes_since_last_activity": _minutes_since(row["last_activity"]),
+                "last_activity": last_activity,
+                "minutes_since_last_activity": _minutes_since(last_activity),
                 "session_duration_minutes": max(0, duration_min),
-                "pages_visited": row["pages_visited"],
-                "events_today": row["events_today"],
-                "interaction_score": min(100, int((row["interactions"] or 0) * 12 + row["pages_visited"] * 4)),
+                "pages_visited": period["pages_visited"] if period is not None else 0,
+                "events_today": period["events_today"] if period is not None else 0,
+                "interaction_score": min(
+                    100,
+                    int(
+                        ((period["interactions"] if period is not None else 0) or 0) * 12
+                        + ((period["pages_visited"] if period is not None else 0) or 0) * 4
+                    ),
+                ),
             }
         )
+    user_items.sort(key=lambda item: item["last_activity"] or "", reverse=True)
 
     status_counts = {key: 0 for key in ("active", "idle", "offline", "inactive")}
     for item in user_items:
         status_counts[item["status"]] = status_counts.get(item["status"], 0) + 1
 
-    port_items = [
+    period_by_port = {int(row["port_cd"]): row for row in ports_period}
+    lifetime_by_port = {int(row["port_cd"]): row for row in ports_lifetime}
+    known_port_cds = sorted(
         {
-            "port_cd": row["port_cd"],
-            "last_activity": row["last_activity"],
-            "minutes_since_last_activity": _minutes_since(row["last_activity"]),
-            "events_today": row["events_today"],
-            "online_users": sum(1 for user in user_items if user["port_cd"] == row["port_cd"] and user["status"] == "active"),
-            "users_count": row["users_count"],
-            "health": "active" if _status_for(row["last_activity"]) in {"active", "idle"} else "quiet",
+            int(item["port_cd"])
+            for item in user_items
+            if item["port_cd"] is not None
         }
-        for row in ports
-    ]
+        | {int(row["port_cd"]) for row in ports_period if row["port_cd"] is not None}
+    )
+    port_items = []
+    for port_cd in known_port_cds:
+        period = period_by_port.get(port_cd)
+        lifetime = lifetime_by_port.get(port_cd)
+        last_activity = (
+            lifetime["last_activity"]
+            if lifetime is not None and lifetime["last_activity"]
+            else None
+        )
+        port_items.append(
+            {
+                "port_cd": port_cd,
+                "last_activity": last_activity,
+                "minutes_since_last_activity": _minutes_since(last_activity),
+                "events_today": period["events_today"] if period is not None else 0,
+                "online_users": sum(
+                    1
+                    for user in user_items
+                    if user["port_cd"] == port_cd and user["status"] == "active"
+                ),
+                "users_count": sum(1 for user in user_items if user["port_cd"] == port_cd),
+                "health": "active" if _status_for(last_activity) in {"active", "idle"} else "quiet",
+            }
+        )
+    port_items.sort(key=lambda item: item["last_activity"] or "", reverse=True)
 
     insights = _build_insights(user_items, port_items)
     recent = list_events(limit=50, filters=filters)

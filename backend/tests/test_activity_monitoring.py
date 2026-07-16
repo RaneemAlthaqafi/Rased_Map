@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -8,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.services import activity_store  # noqa: E402
+from app.services import activity_store, auth_store  # noqa: E402
 from app.services.auth_store import AuthUser  # noqa: E402
 
 
@@ -26,6 +27,9 @@ def _user(email: str, port_cd: int | None = 35, role: str = "operator") -> AuthU
 
 def test_activity_store_records_and_summarizes(monkeypatch, tmp_path):
     monkeypatch.setattr(activity_store, "ACTIVITY_DB_PATH", tmp_path / "activity.sqlite3")
+    monkeypatch.setattr(auth_store, "AUTH_DB_PATH", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(auth_store, "AUTH_USERS_FILE", tmp_path / "auth_users.json")
+    monkeypatch.setattr(auth_store, "AUTH_USERS_JSON", "")
     activity_store.init_activity_store()
 
     now = datetime.now(timezone.utc)
@@ -66,6 +70,9 @@ def test_activity_store_records_and_summarizes(monkeypatch, tmp_path):
 
 def test_activity_store_cursor_paginates(monkeypatch, tmp_path):
     monkeypatch.setattr(activity_store, "ACTIVITY_DB_PATH", tmp_path / "activity.sqlite3")
+    monkeypatch.setattr(auth_store, "AUTH_DB_PATH", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(auth_store, "AUTH_USERS_FILE", tmp_path / "auth_users.json")
+    monkeypatch.setattr(auth_store, "AUTH_USERS_JSON", "")
     activity_store.init_activity_store()
 
     user = _user("operator@zatca.gov.sa")
@@ -85,3 +92,52 @@ def test_activity_store_cursor_paginates(monkeypatch, tmp_path):
     assert len(first["items"]) == 2
     assert first["next_cursor"] is not None
     assert len(second["items"]) == 1
+
+
+def test_monitoring_snapshot_includes_configured_accounts_without_events(monkeypatch, tmp_path):
+    seed_path = tmp_path / "auth_users.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "users": [
+                    {
+                        "id": "PORT-35-A",
+                        "email": "operator35@example.test",
+                        "password": "Op35",
+                        "name": "Operator 35",
+                        "role": "operator",
+                        "port_cd": 35,
+                    },
+                    {
+                        "id": "PORT-42-A",
+                        "email": "operator42@example.test",
+                        "password": "Op42",
+                        "name": "Operator 42",
+                        "role": "operator",
+                        "port_cd": 42,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(activity_store, "ACTIVITY_DB_PATH", tmp_path / "activity.sqlite3")
+    monkeypatch.setattr(auth_store, "AUTH_DB_PATH", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(auth_store, "AUTH_USERS_FILE", seed_path)
+    monkeypatch.setattr(auth_store, "AUTH_USERS_JSON", "")
+    monkeypatch.setattr(auth_store, "ADMIN_EMAIL", "admin@example.test")
+    monkeypatch.setattr(auth_store, "ADMIN_PASSWORD", "Admin123")
+
+    auth_store.init_auth_store()
+    activity_store.init_activity_store()
+
+    snapshot = activity_store.monitoring_snapshot()
+
+    emails = {user["email"] for user in snapshot["users"]}
+    assert "operator35@example.test" in emails
+    assert "operator42@example.test" in emails
+    assert "admin@example.test" in emails
+    assert {port["port_cd"] for port in snapshot["ports"]} >= {35, 42}
+    operator35 = next(user for user in snapshot["users"] if user["email"] == "operator35@example.test")
+    assert operator35["events_today"] == 0
+    assert operator35["status"] == "inactive"
