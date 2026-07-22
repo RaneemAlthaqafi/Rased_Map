@@ -177,14 +177,9 @@ function buildResourceStacks(tables: QmoResourceTableResponse[], activeGroup: Tr
   return Array.from(byShift.values()).sort((a, b) => Number(a.shiftId) - Number(b.shiftId));
 }
 
-/**
- * Chart plot height derived from the viewport so both stacked center cards
- * fit the column without scrolling on the common operator screens:
- * 1080p → ~300px each, 900p → ~245px, floor 230 keeps axes readable,
- * cap 340 stops charts from ballooning on control-room walls.
- */
+/** Keep plots readable without allowing the chart to consume the decision page. */
 function chartHeightForViewport(viewportH: number): number {
-  return Math.max(230, Math.min(340, Math.round((viewportH - 470) / 2)));
+  return Math.max(220, Math.min(300, Math.round((viewportH - 520) / 2)));
 }
 
 function useChartHeight(): number {
@@ -716,6 +711,7 @@ function ResourceReadinessStrip({
                   key={shift.shiftId || index}
                   className={`rased-gmo-stack-column ${isSelected ? "is-selected" : ""} ${isDimmed ? "is-dimmed" : ""}`}
                   aria-label={`${isAr ? shift.shiftName : shift.shiftNameEn}: ${formatNum(total, lang)}`}
+                  title={`${isAr ? shift.shiftName : shift.shiftNameEn}: ${formatNum(total, lang)}`}
                   aria-pressed={isSelected}
                   onClick={() => onShiftSelect(isSelected ? null : shift.shiftId)}
                 >
@@ -860,144 +856,146 @@ export function RasedDashboard({
 
   return (
     <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"} ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
-      {/* The grid itself is dir="ltr" so the columns stay PHYSICALLY fixed
-          (Left=resources, Center=charts/map, Right=alerts/events) in both
-          languages. Each column re-asserts its own text direction below so
-          Arabic content still reads RTL inside its physical column. */}
+      {/* Decision-first hierarchy: alert → explanation → operational response. */}
       <div className={`rased-dashboard-grid ${rightColumnCollapsed ? "is-context-collapsed" : ""}`} dir="ltr">
-        {/* LEFT — GMO / resources */}
-        <aside className="rased-dash-gmo" dir={isAr ? "rtl" : "ltr"}>
-          <div className="rased-dash-gmo-top">
-            <div className="rased-dash-col-head">
-              <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
-              <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
-            </div>
-            <ResourceReadinessStrip
+        {isDay ? (
+          <section className="rased-decision-zone" dir={isAr ? "rtl" : "ltr"}>
+            <UpcomingPeakAlerts
               portCd={portCdNum}
-              dates={qmoDates}
+              date={selectedDate}
               lang={lang}
               activeGroup={activeGroup}
-              selectedShiftId={selectedResourceShiftId}
-              onShiftSelect={setSelectedResourceShiftId}
+              showDetailsAction={false}
+              onInspectPeak={(d) => onDrilldownDateChange(d)}
             />
-          </div>
-          <div className="rased-dash-gmo-table">
-            <QmoResourceTable
-              portCd={portCdNum}
-              selectedDate={qmoDate}
-              activeGroup={activeGroup}
-              /* The dashboard owns munaubah selection (chart + table together);
-                 the table's own time-based auto-filter would fight it. */
-              autoShiftFilter={false}
-              selectedShiftId={selectedResourceShiftId}
-              lang={lang}
-            />
-          </div>
-        </aside>
+          </section>
+        ) : null}
 
-        {/* CENTER — main graph + (map | secondary graph) */}
-        <section className="rased-dash-center" dir={isAr ? "rtl" : "ltr"}>
-          <div className="rased-dash-main">
-            {noData ? (
-              <div className="rased-dual-empty">
-                {isAr ? "لا تتوفر توقعات يومية لهذا المنفذ" : "No daily predictions available for this port"}
-              </div>
-            ) : isDay ? (
-              <HourlyForecastChart
-                portCd={portCdNum}
-                group={activeGroup}
-                date={selectedDate}
-                lang={lang}
-                mode={shellTheme}
-                height={chartHeight}
-              />
-            ) : forecastLoading && windowed.length === 0 ? (
-              <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
-            ) : windowed.length === 0 ? (
-              <div className="rased-dual-empty">{isAr ? "لا توجد بيانات مرفوعة لهذا القسم" : "No uploaded data for this segment"}</div>
-            ) : (
-              <ForecastMiniChart
-                series={windowed}
-                lang={lang}
-                metric={metric}
-                period={timeframe === "month" ? "month" : "week"}
-                eventsByDate={chartEventsByDate}
-                mode={shellTheme}
-                onPointClick={handleChartPointSelect}
-                height={chartHeight}
-              />
-            )}
-          </div>
-
-          {!isDay ? (
-            <div className="rased-dash-secondary is-chart">
-              <div className="rased-dash-secondary-head">
-                <span className="rased-dash-secondary-eyebrow">
-                  {isAr ? "تفصيل اليوم المحدد" : "Selected day detail"}
-                </span>
-                <span className="rased-dash-secondary-day">{contextLabel}</span>
-              </div>
-              <div className="rased-dash-secondary-chart">
+        <section className="rased-analysis-zone">
+          <section className="rased-dash-center" dir={isAr ? "rtl" : "ltr"}>
+            <div className="rased-dash-main">
+              {noData ? (
+                <div className="rased-dual-empty">
+                  {isAr ? "لا تتوفر توقعات يومية لهذا المنفذ" : "No daily predictions available for this port"}
+                </div>
+              ) : isDay ? (
                 <HourlyForecastChart
                   portCd={portCdNum}
                   group={activeGroup}
-                  date={selectedDrilldownDate}
+                  date={selectedDate}
                   lang={lang}
                   mode={shellTheme}
-                  height={Math.max(210, chartHeight - 40)}
+                  height={chartHeight}
                 />
-              </div>
+              ) : forecastLoading && windowed.length === 0 ? (
+                <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
+              ) : windowed.length === 0 ? (
+                <div className="rased-dual-empty">{isAr ? "لا توجد بيانات مرفوعة لهذا القسم" : "No uploaded data for this segment"}</div>
+              ) : (
+                <ForecastMiniChart
+                  series={windowed}
+                  lang={lang}
+                  metric={metric}
+                  period={timeframe === "month" ? "month" : "week"}
+                  eventsByDate={chartEventsByDate}
+                  mode={shellTheme}
+                  onPointClick={handleChartPointSelect}
+                  height={chartHeight}
+                />
+              )}
             </div>
+
+            {!isDay ? (
+              <div className="rased-dash-secondary is-chart">
+                <div className="rased-dash-secondary-head">
+                  <span className="rased-dash-secondary-eyebrow">
+                    {isAr ? "تفصيل اليوم المحدد" : "Selected day detail"}
+                  </span>
+                  <span className="rased-dash-secondary-day">{contextLabel}</span>
+                </div>
+                <div className="rased-dash-secondary-chart">
+                  <HourlyForecastChart
+                    portCd={portCdNum}
+                    group={activeGroup}
+                    date={selectedDrilldownDate}
+                    lang={lang}
+                    mode={shellTheme}
+                    height={Math.max(210, chartHeight - 40)}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          {!rightColumnCollapsed ? (
+            <aside className={`rased-dash-context ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
+              <InfluencingEventsPanel
+                portCd={portCdNum}
+                lang={lang}
+                date={eventWindow.date}
+                dateFrom={eventWindow.dateFrom}
+                dateTo={eventWindow.dateTo}
+                onDaySelect={isDay ? undefined : onDrilldownDateChange}
+                filter={eventFilter}
+                onFilterChange={handleEventFilterChange}
+              />
+            </aside>
           ) : null}
+          <button
+            type="button"
+            className={`rased-dash-collapse-toggle ${rightColumnCollapsed ? "is-collapsed" : ""}`}
+            onClick={onToggleRightColumn}
+            aria-label={collapseLabel}
+            title={collapseLabel}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              {rightColumnCollapsed ? (
+                <>
+                  <path d="M16 6l-6 6 6 6" />
+                  <path d="M21 6l-6 6 6 6" />
+                </>
+              ) : (
+                <>
+                  <path d="M8 6l6 6-6 6" />
+                  <path d="M3 6l6 6-6 6" />
+                </>
+              )}
+            </svg>
+          </button>
         </section>
 
-        {/* RIGHT — alerts (day) + influencing events (always) */}
-        {!rightColumnCollapsed && (
-          <aside className={`rased-dash-context ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
-            {isDay && (
-              <UpcomingPeakAlerts
+        <section className="rased-resource-zone" dir={isAr ? "rtl" : "ltr"}>
+          <div className="rased-dash-col-head rased-resource-zone-head">
+            <div>
+              <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
+              <p>{isAr ? "اختَر المناوبة لمراجعة تفاصيل التوزيع" : "Select a shift to inspect its distribution"}</p>
+            </div>
+            <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
+          </div>
+          <div className="rased-resource-zone-body">
+            <div className="rased-dash-gmo-top">
+              <ResourceReadinessStrip
                 portCd={portCdNum}
-                date={selectedDate}
+                dates={qmoDates}
                 lang={lang}
                 activeGroup={activeGroup}
-                showDetailsAction={false}
-                onInspectPeak={(d) => onDrilldownDateChange(d)}
+                selectedShiftId={selectedResourceShiftId}
+                onShiftSelect={setSelectedResourceShiftId}
               />
-            )}
-            <InfluencingEventsPanel
-              portCd={portCdNum}
-              lang={lang}
-              date={eventWindow.date}
-              dateFrom={eventWindow.dateFrom}
-              dateTo={eventWindow.dateTo}
-              onDaySelect={isDay ? undefined : onDrilldownDateChange}
-              filter={eventFilter}
-              onFilterChange={handleEventFilterChange}
-            />
-          </aside>
-        )}
+            </div>
+            <div className="rased-dash-gmo-table">
+              <QmoResourceTable
+                portCd={portCdNum}
+                selectedDate={qmoDate}
+                activeGroup={activeGroup}
+                autoShiftFilter={false}
+                selectedShiftId={selectedResourceShiftId}
+                lang={lang}
+              />
+            </div>
+          </div>
+        </section>
       </div>
-      <button
-        type="button"
-        className={`rased-dash-collapse-toggle ${rightColumnCollapsed ? "is-collapsed" : ""}`}
-        onClick={onToggleRightColumn}
-        aria-label={collapseLabel}
-        title={collapseLabel}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          {rightColumnCollapsed ? (
-            <>
-              <path d="M16 6l-6 6 6 6" />
-              <path d="M21 6l-6 6 6 6" />
-            </>
-          ) : (
-            <>
-              <path d="M8 6l6 6-6 6" />
-              <path d="M3 6l6 6-6 6" />
-            </>
-          )}
-        </svg>
-      </button>
     </div>
   );
 }

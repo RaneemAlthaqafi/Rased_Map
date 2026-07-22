@@ -9795,3 +9795,358 @@
   padding-bottom: 2px;
   overflow: visible;
 }
+
+/* =========================================================================
+   v0.3 · Decision-first operational hierarchy
+   Priority is explicit: alert -> forecast explanation -> resource response.
+   The page is intentionally flat; color is reserved for data and urgency.
+   ========================================================================= */
+.rased-redesign-v02 .rased-dashboard {
+  --decision-canvas: #05252a;
+  --decision-surface: #083036;
+  --decision-surface-raised: #0a3940;
+  --decision-border: #477a82;
+  --decision-text: #f3fafb;
+  --decision-text-secondary: #b8cdd2;
+  --decision-text-muted: #98b2b8;
+  --decision-focus: #7eefe5;
+  --decision-context: clamp(330px, 22vw, 420px);
+  background: var(--decision-canvas);
+  color: var(--decision-text);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-dashboard {
+  --decision-canvas: #f4f7f8;
+  --decision-surface: #ffffff;
+  --decision-surface-raised: #f7fafb;
+  --decision-border: #67858d;
+  --decision-text: #102a30;
+  --decision-text-secondary: #425e65;
+  --decision-text-muted: #59757c;
+  --decision-focus: #087f83;
+  background: var(--decision-canvas);
+  color: var(--decision-text);
+}
+
+.rased-redesign-v02 .rased-dashboard-grid,
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed {
+  display: flex;
+  flex-direction: column;
+  grid-template-columns: none;
+  gap: 14px;
+  padding: 14px 18px 20px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.rased-redesign-v02 .rased-decision-zone,
+.rased-redesign-v02 .rased-analysis-zone,
+.rased-redesign-v02 .rased-resource-zone {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+/* The alert is the decision surface, not supporting sidebar content. */
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alerts {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.72fr) minmax(0, 2.28fr);
+  align-items: stretch;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 181, 71, 0.44);
+  border-radius: 8px;
+  background: var(--decision-surface);
+  box-shadow: none;
+}
+
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alerts-head {
+  align-items: center;
+  align-self: stretch;
+  padding-inline-end: 14px;
+  border-inline-end: 1px solid rgba(255, 181, 71, 0.28);
+}
+
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alerts-head h3 {
+  color: var(--decision-text);
+  font-size: 16px;
+}
+
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alerts-head p,
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alert-reason,
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alert-when {
+  color: var(--decision-text-secondary);
+}
+
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alert-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(190px, 1fr));
+  align-items: stretch;
+  gap: 10px;
+  overflow: visible;
+}
+
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alert {
+  align-content: center;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+}
+
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alert-count {
+  font-size: 25px;
+  letter-spacing: 0;
+}
+
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alert-loading,
+.rased-redesign-v02 .rased-decision-zone .rased-peak-alert-empty {
+  align-self: center;
+  min-height: 72px;
+}
+
+/* Explanation area: chart first, related events beside it. */
+.rased-redesign-v02 .rased-analysis-zone {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--decision-context);
+  gap: 14px;
+  align-items: stretch;
+  direction: ltr;
+}
+
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-analysis-zone {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-center,
+.rased-redesign-v02 .rased-dashboard.is-day .rased-analysis-zone .rased-dash-center,
+.rased-redesign-v02 .rased-dashboard.is-range .rased-analysis-zone .rased-dash-center {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: visible;
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-main,
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-secondary {
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(71, 122, 130, 0.58);
+  border-radius: 8px;
+  background: var(--decision-surface);
+  box-shadow: none;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-analysis-zone .rased-dash-main,
+.rased-redesign-v02.rased-shell-light .rased-analysis-zone .rased-dash-secondary {
+  border-color: rgba(103, 133, 141, 0.48);
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-context,
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-context.is-day,
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-context.is-range {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid rgba(71, 122, 130, 0.58);
+  border-radius: 8px;
+  background: var(--decision-surface);
+  box-shadow: none;
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-context > .rased-events-panel,
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-context > .rased-events-calendar-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-events-selected-list,
+.rased-redesign-v02 .rased-analysis-zone .rased-events-agenda-list {
+  overflow-y: auto;
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-collapse-toggle {
+  right: calc(var(--decision-context) - 17px);
+  top: 50%;
+  width: 34px;
+  height: 42px;
+  border-radius: 8px;
+  background: var(--decision-surface-raised);
+  color: var(--decision-text);
+  border-color: rgba(126, 239, 229, 0.42);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-analysis-zone .rased-dash-collapse-toggle {
+  right: 0;
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-collapse-toggle:focus-visible,
+.rased-redesign-v02 .rased-gmo-stack-column:focus-visible,
+.rased-redesign-v02 .rased-manual-resource-trigger:focus-visible {
+  outline: 3px solid var(--decision-focus);
+  outline-offset: 3px;
+}
+
+/* Operational response: visual allocation and the granular grid share one row. */
+.rased-redesign-v02 .rased-resource-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(71, 122, 130, 0.58);
+}
+
+.rased-redesign-v02 .rased-resource-zone-head {
+  align-items: center;
+}
+
+.rased-redesign-v02 .rased-resource-zone-head h3 {
+  color: var(--decision-text);
+  font-size: 16px;
+}
+
+.rased-redesign-v02 .rased-resource-zone-head p {
+  margin: 3px 0 0;
+  color: var(--decision-text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.rased-redesign-v02 .rased-resource-zone-body {
+  display: grid;
+  grid-template-columns: minmax(330px, 390px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.rased-redesign-v02 .rased-resource-zone-body > .rased-dash-gmo-top,
+.rased-redesign-v02 .rased-resource-zone-body > .rased-dash-gmo-table {
+  min-width: 0;
+  min-height: 286px;
+  max-height: 330px;
+  overflow: hidden;
+  padding: 10px;
+  border: 1px solid rgba(71, 122, 130, 0.58);
+  border-radius: 8px;
+  background: var(--decision-surface);
+}
+
+.rased-redesign-v02 .rased-resource-zone-body .rased-gmo-strip,
+.rased-redesign-v02 .rased-resource-zone-body .rased-qmo-table-wrap {
+  height: 100%;
+  min-height: 0;
+  border-radius: 6px;
+}
+
+.rased-redesign-v02 .rased-resource-zone-body .rased-gmo-strip {
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  background: transparent;
+  border-color: rgba(71, 122, 130, 0.42);
+}
+
+.rased-redesign-v02 .rased-resource-zone-body .rased-gmo-stack-chart {
+  flex: 1 1 auto;
+  min-height: 150px;
+}
+
+.rased-redesign-v02 .rased-resource-zone-body .rased-qmo-flat-table {
+  font-size: 12px;
+}
+
+.rased-redesign-v02 .rased-resource-zone-body .rased-qmo-flat-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.rased-redesign-v02 .rased-dash-col-sub,
+.rased-redesign-v02 .rased-dash-secondary-eyebrow {
+  color: var(--decision-focus);
+}
+
+.rased-redesign-v02 .rased-dash-secondary-day,
+.rased-redesign-v02 .rased-events-head-copy p,
+.rased-redesign-v02 .rased-events-cal-kicker {
+  color: var(--decision-text-secondary);
+}
+
+@media (max-width: 1450px) {
+  .rased-redesign-v02 .rased-dashboard {
+    --decision-context: 330px;
+  }
+
+  .rased-redesign-v02 .rased-dashboard-grid,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed {
+    gap: 12px;
+    padding: 12px 14px 18px;
+  }
+
+  .rased-redesign-v02 .rased-decision-zone .rased-peak-alerts {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+
+  .rased-redesign-v02 .rased-decision-zone .rased-peak-alert-list {
+    grid-template-columns: repeat(3, minmax(160px, 1fr));
+  }
+
+  .rased-redesign-v02 .rased-resource-zone-body {
+    grid-template-columns: 340px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1100px) {
+  .rased-redesign-v02 .rased-decision-zone .rased-peak-alerts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rased-redesign-v02 .rased-decision-zone .rased-peak-alerts-head {
+    padding: 0 0 10px;
+    border-inline-end: 0;
+    border-bottom: 1px solid rgba(255, 181, 71, 0.28);
+  }
+
+  .rased-redesign-v02 .rased-analysis-zone,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-analysis-zone,
+  .rased-redesign-v02 .rased-resource-zone-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rased-redesign-v02 .rased-analysis-zone .rased-dash-context {
+    max-height: 380px;
+  }
+
+  .rased-redesign-v02 .rased-analysis-zone .rased-dash-collapse-toggle,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-analysis-zone .rased-dash-collapse-toggle {
+    right: 8px;
+    top: 8px;
+    transform: none;
+  }
+
+  .rased-redesign-v02 .rased-resource-zone-body > .rased-dash-gmo-top,
+  .rased-redesign-v02 .rased-resource-zone-body > .rased-dash-gmo-table {
+    max-height: 360px;
+  }
+}
+
+@media (max-width: 760px) {
+  .rased-redesign-v02 .rased-decision-zone .rased-peak-alert-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rased-redesign-v02 .rased-dashboard-grid,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed {
+    padding-inline: 10px;
+  }
+}
