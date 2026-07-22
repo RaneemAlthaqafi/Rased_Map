@@ -29,6 +29,7 @@ const STATUS_HINTS: Record<string, string> = {
   offline: "لا توجد جلسة حديثة",
   inactive: "لم يدخل منذ مدة",
 };
+const MOJIBAKE_MARKERS = ["╪", "┘", "┬", "├", "┤", "└", "┴", "┐", "┌", "┼", "�"];
 
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
@@ -44,6 +45,26 @@ function portName(portCd?: number | null): string {
   if (!portCd) return "كل المنافذ";
   const port = PORT_SEEDS.find((item) => Number(item.portCd) === Number(portCd));
   return port?.nameAr ?? `منفذ ${portCd}`;
+}
+
+function looksMojibake(value?: string | null): boolean {
+  const text = value ?? "";
+  return MOJIBAKE_MARKERS.some((marker) => text.includes(marker));
+}
+
+function cleanDisplayName(value?: string | null): string {
+  const text = (value ?? "").trim();
+  return text && !looksMojibake(text) ? text : "";
+}
+
+function userPrimary(user: { email?: string | null; name?: string | null; username?: string | null }): string {
+  return user.email || cleanDisplayName(user.name) || user.username || "مستخدم";
+}
+
+function userSecondary(user: { email?: string | null; name?: string | null; username?: string | null }): string {
+  const name = cleanDisplayName(user.name);
+  if (!name || name.toLowerCase() === (user.email ?? "").toLowerCase()) return "";
+  return name;
 }
 
 function formatTime(value?: string | null): string {
@@ -258,7 +279,12 @@ export function ActivityMonitoringClient() {
                     <time>{formatTime(event.occurred_at)}</time>
                     <div>
                       <strong>{event.event_label}</strong>
-                      <span>{event.user.name || event.user.email} · {portName(event.user.port_cd)}</span>
+                      <span>
+                        {userPrimary(event.user)}
+                        {userSecondary(event.user) ? ` · ${userSecondary(event.user)}` : ""}
+                        {" · "}
+                        {portName(event.user.port_cd)}
+                      </span>
                     </div>
                     <small>{event.page_path || event.module || "راصد"}</small>
                   </article>
@@ -338,28 +364,32 @@ function UsersTable({ users, loading }: { users: ActivityUserSummary[]; loading:
           </tr>
         </thead>
         <tbody>
-          {users.map((user) => (
-            <tr key={user.user_id}>
-              <td>
-                <strong>{user.name || user.email}</strong>
-                <span>{user.email}</span>
-              </td>
-              <td>{portName(user.port_cd)}</td>
-              <td>
-                <span className={`monitoring-status is-${user.status}`} title={STATUS_HINTS[user.status] ?? ""}>
-                  {STATUS_LABELS[user.status] ?? user.status}
-                </span>
-              </td>
-              <td>{minutesLabel(user.minutes_since_last_activity)}</td>
-              <td>{user.pages_visited}</td>
-              <td>{user.events_today}</td>
-              <td>
-                <span className={`monitoring-score ${scoreClass(user.interaction_score)}`}>
-                  {user.interaction_score}
-                </span>
-              </td>
-            </tr>
-          ))}
+          {users.map((user) => {
+            const primary = userPrimary(user);
+            const secondary = userSecondary(user);
+            return (
+              <tr key={user.user_id}>
+                <td>
+                  <strong>{primary}</strong>
+                  {secondary ? <span>{secondary}</span> : null}
+                </td>
+                <td>{portName(user.port_cd)}</td>
+                <td>
+                  <span className={`monitoring-status is-${user.status}`} title={STATUS_HINTS[user.status] ?? ""}>
+                    {STATUS_LABELS[user.status] ?? user.status}
+                  </span>
+                </td>
+                <td>{minutesLabel(user.minutes_since_last_activity)}</td>
+                <td>{user.pages_visited}</td>
+                <td>{user.events_today}</td>
+                <td>
+                  <span className={`monitoring-score ${scoreClass(user.interaction_score)}`}>
+                    {user.interaction_score}
+                  </span>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

@@ -1,0 +1,298 @@
+from sqlalchemy import (
+    Column, Integer, Float, String, Boolean, DateTime, ForeignKey,
+    UniqueConstraint, create_engine, event, text,
+)
+from sqlalchemy.orm import DeclarativeBase, sessionmaker, relationship
+from datetime import datetime
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Scenario(Base):
+    __tablename__ = "scenarios"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    is_baseline = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    port_configs = relationship("PortConfig", back_populates="scenario", cascade="all, delete-orphan")
+    employees = relationship("Employee", back_populates="scenario", cascade="all, delete-orphan")
+    lanes = relationship("QMOLanes", back_populates="scenario", cascade="all, delete-orphan")
+    daily_metrics = relationship("QMODailyMetrics", back_populates="scenario", cascade="all, delete-orphan")
+    shift_summaries = relationship("QMOShiftSummary", back_populates="scenario", cascade="all, delete-orphan")
+
+
+class PortConfig(Base):
+    __tablename__ = "port_config"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    scenario_id = Column(Integer, ForeignKey("scenarios.id"), nullable=False, index=True)
+    port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
+    direction = Column(String, nullable=False)
+    type_track = Column(String, nullable=False)
+    stage = Column(String, nullable=False)
+    stage_pct = Column(Float, nullable=False)
+    num_lanes = Column(Integer, nullable=False)
+    process_time_sec = Column(Float, nullable=False)
+    max_wait_min = Column(Float, nullable=False)
+    lanes_per_employee = Column(Float, nullable=False)
+    employee_role = Column(String, nullable=True)
+
+    scenario = relationship("Scenario", back_populates="port_configs")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "scenario_id", "port_name", "lane_type", "direction", "type_track", "stage",
+            name="uq_scenario_port_stage",
+        ),
+    )
+
+
+class Employee(Base):
+    __tablename__ = "employees"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    scenario_id = Column(Integer, ForeignKey("scenarios.id"), nullable=False, index=True)
+    port_name = Column(String, nullable=False, index=True)
+    employee_role = Column(String, nullable=False)
+    shift_1 = Column(Integer, nullable=False, default=0)
+    shift_2 = Column(Integer, nullable=False, default=0)
+    shift_3 = Column(Integer, nullable=False, default=0)
+
+    scenario = relationship("Scenario", back_populates="employees")
+
+    __table_args__ = (
+        UniqueConstraint("scenario_id", "port_name", "employee_role", name="uq_scenario_port_role"),
+    )
+
+
+class VolumePrediction(Base):
+    __tablename__ = "volume_predictions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    port_cd = Column(Integer, nullable=False, index=True)
+    port_name = Column(String, nullable=False, index=True)
+    group_id = Column(Integer, nullable=False)
+    segment = Column(String, nullable=True)
+    date = Column(String, nullable=False)
+    hour = Column(Integer, nullable=False)
+    tran_type_name = Column(String, nullable=False)
+    predict = Column(Float, nullable=False)
+    lower = Column(Float, nullable=True)
+    upper = Column(Float, nullable=True)
+    ratio = Column(Float, nullable=True)
+
+    # Forecast volume is produced by an upstream prediction service and is shared
+    # across QMO scenarios. Scenarios edit port capacity/staffing, not demand.
+    __table_args__ = (
+        UniqueConstraint(
+            "port_cd", "group_id", "date", "hour", "tran_type_name",
+            name="uq_volume",
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# QMO Result Tables
+# ---------------------------------------------------------------------------
+class QMOLanes(Base):
+    __tablename__ = "qmo_lanes"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    scenario_id = Column(Integer, ForeignKey("scenarios.id"), nullable=False, index=True)
+    port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
+    direction = Column(String, nullable=False)
+    stage = Column(String, nullable=False)
+    type_track = Column(String, nullable=False)
+    date = Column(String, nullable=False)
+    shift = Column(String, nullable=False)
+    hour = Column(Integer, nullable=False)
+    total_volume = Column(Integer)
+    stage_volume = Column(Integer)
+    peak_factor = Column(Float)
+    effective_volume = Column(Integer)
+    ideal_lanes_uncapped = Column(Integer)
+    ideal_lanes = Column(Integer)
+    lanes_to_open = Column(Integer)
+    employee_role = Column(String, nullable=True)
+    ideal_emp_uncapped = Column(Integer)
+    ideal_emp_needed = Column(Integer)
+    employees_assigned = Column(Integer)
+    available_manpower = Column(Integer)
+    employee_constrained = Column(String)
+    effective_lanes_per_emp = Column(Float)
+    lane_capacity = Column(Integer)
+    vehicles_to_wait = Column(Integer)
+    vehicles_no_wait = Column(Integer)
+    utilization_pct = Column(Float)
+    status = Column(String)
+    productivity_per_lane = Column(Float)
+    productivity_per_employee = Column(Float)
+    process_time_sec = Column(Float)
+    max_wait_min = Column(Float)
+    lanes_per_employee = Column(Float)
+    is_weekend = Column(Boolean)
+    sustained_peak = Column(String)
+    sustained_peak_duration = Column(Integer)
+    sustained_peak_start = Column(Integer, nullable=True)
+    accumulated_waiting_vehicles = Column(Integer)
+    suggested_extra_lanes = Column(Integer)
+    suggested_extra_staff = Column(Integer)
+
+    scenario = relationship("Scenario", back_populates="lanes")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "scenario_id", "port_name", "lane_type", "direction", "type_track",
+            "stage", "date", "shift", "hour",
+            name="uq_qmo_lanes_result_slot",
+        ),
+    )
+
+
+class QMODailyMetrics(Base):
+    __tablename__ = "qmo_daily_metrics"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    scenario_id = Column(Integer, ForeignKey("scenarios.id"), nullable=False, index=True)
+    port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
+    direction = Column(String, nullable=False)
+    type_track = Column(String, nullable=False)
+    date = Column(String, nullable=False)
+    total_process_time_sec_median = Column(Float)
+    total_process_time_sec_mean = Column(Float)
+    total_process_time_sec_p90 = Column(Float)
+    total_wait_time_sec_median = Column(Float)
+    total_wait_time_sec_mean = Column(Float)
+    total_wait_time_sec_p90 = Column(Float)
+    wait_time_pct_median = Column(Float)
+    wait_time_pct_mean = Column(Float)
+    wait_time_pct_p90 = Column(Float)
+
+    scenario = relationship("Scenario", back_populates="daily_metrics")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "scenario_id", "port_name", "lane_type", "direction", "type_track", "date",
+            name="uq_qmo_daily_metrics_result_day",
+        ),
+    )
+
+
+class QMOShiftSummary(Base):
+    __tablename__ = "qmo_shift_summary"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    scenario_id = Column(Integer, ForeignKey("scenarios.id"), nullable=False, index=True)
+    port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
+    direction = Column(String, nullable=False)
+    date = Column(String, nullable=False)
+    shift = Column(String, nullable=False)
+    lanes_open = Column(Integer)
+    employees_assigned = Column(Integer)
+    available_manpower = Column(Float)
+    utilization_pct = Column(Float)
+    status = Column(String)
+
+    scenario = relationship("Scenario", back_populates="shift_summaries")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "scenario_id", "port_name", "lane_type", "direction", "date", "shift",
+            name="uq_qmo_shift_summary_result_shift",
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Database setup
+# ---------------------------------------------------------------------------
+def get_engine(db_path: str = "qmo.db"):
+    engine = create_engine(f"sqlite:///{db_path}", echo=False)
+
+    @event.listens_for(engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    return engine
+
+
+def create_all_tables(engine):
+    Base.metadata.create_all(engine)
+    _migrate_sqlite_schema(engine)
+
+
+def _migrate_sqlite_schema(engine):
+    """Small SQLite compatibility migration for existing demo databases."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    with engine.begin() as conn:
+        conn.execute(text("DROP TABLE IF EXISTS qmo_vehicle_stage"))
+        conn.execute(text("DROP TABLE IF EXISTS qmo_vehicle_level"))
+
+        shift_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(qmo_shift_summary)"))
+        }
+        if "date" not in shift_cols:
+            conn.execute(text("ALTER TABLE qmo_shift_summary ADD COLUMN date VARCHAR"))
+
+        conn.execute(text("""
+            DELETE FROM qmo_lanes
+            WHERE id NOT IN (
+                SELECT MIN(id)
+                FROM qmo_lanes
+                GROUP BY scenario_id, port_name, lane_type, direction, type_track,
+                         stage, date, shift, hour
+            )
+        """))
+        conn.execute(text("""
+            DELETE FROM qmo_daily_metrics
+            WHERE id NOT IN (
+                SELECT MIN(id)
+                FROM qmo_daily_metrics
+                GROUP BY scenario_id, port_name, lane_type, direction, type_track, date
+            )
+        """))
+        conn.execute(text("""
+            DELETE FROM qmo_shift_summary
+            WHERE id NOT IN (
+                SELECT MIN(id)
+                FROM qmo_shift_summary
+                GROUP BY scenario_id, port_name, lane_type, direction,
+                         COALESCE(date, ''), shift
+            )
+        """))
+
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_lanes_result_slot
+            ON qmo_lanes (
+                scenario_id, port_name, lane_type, direction, type_track,
+                stage, date, shift, hour
+            )
+        """))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_daily_metrics_result_day
+            ON qmo_daily_metrics (
+                scenario_id, port_name, lane_type, direction, type_track, date
+            )
+        """))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_shift_summary_result_shift
+            ON qmo_shift_summary (
+                scenario_id, port_name, lane_type, direction, date, shift
+            )
+        """))
+
+
+def get_session_factory(engine):
+    return sessionmaker(bind=engine)

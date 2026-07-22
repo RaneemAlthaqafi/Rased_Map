@@ -373,6 +373,24 @@ def authenticate(identifier: str, password: str, login_ip: str = "") -> tuple[st
         return create_token(user, login_ip=login_ip, login_at=login_at), user
 
 
+def list_users() -> list[AuthUser]:
+    """Return all configured users from the persistent auth store."""
+    init_auth_store()
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM users
+            ORDER BY
+                CASE WHEN role = 'admin' THEN 0 ELSE 1 END,
+                port_cd IS NULL,
+                port_cd,
+                lower(name),
+                lower(email)
+            """
+        ).fetchall()
+    return [_row_to_user(row) for row in rows]
+
+
 def _b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
