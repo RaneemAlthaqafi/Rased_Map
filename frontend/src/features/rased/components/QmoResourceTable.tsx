@@ -470,9 +470,17 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
   }
 
   return (
-    <div className={`rased-qmo-table-wrap ${loading ? "is-refreshing" : ""}`} dir={lang === "ar" ? "rtl" : "ltr"}>
+    <div
+      className={`rased-qmo-table-wrap ${loading ? "is-refreshing" : ""}`}
+      dir={lang === "ar" ? "rtl" : "ltr"}
+      aria-busy={loading}
+    >
       <div className="rased-qmo-toolbar">
-        <div className="rased-qmo-toolbar-filters">
+        <div
+          className="rased-qmo-toolbar-filters"
+          role="group"
+          aria-label={lang === "ar" ? "تصفية جدول الموارد" : "Filter resource table"}
+        >
           {laneTypeOptions.length > 0 ? (
             <select
               aria-label={labels.laneType}
@@ -532,6 +540,10 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
             </button>
           ) : null}
         </div>
+        <span className="rased-qmo-result-count" aria-live="polite">
+          <strong>{formatNumber(filteredRows.length, lang)}</strong>
+          {lang === "ar" ? " نتائج" : filteredRows.length === 1 ? " result" : " results"}
+        </span>
       </div>
 
       {filteredRows.length === 0 ? (
@@ -539,8 +551,17 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
           <strong>{labels.noMatches}</strong>
         </div>
       ) : (
-        <div className="rased-qmo-table-scroll">
+        <div
+          className="rased-qmo-table-scroll"
+          tabIndex={0}
+          aria-label={lang === "ar" ? "تفاصيل توزيع الموارد" : "Resource distribution details"}
+        >
           <table className="rased-qmo-flat-table">
+            <caption className="sr-only">
+              {lang === "ar"
+                ? "تفاصيل توزيع الموارد المقترحة حسب الإجراء والمناوبة"
+                : "Recommended resource distribution by procedure and shift"}
+            </caption>
             <colgroup>
               <col className="col-dir" />
               <col className="col-proc" />
@@ -562,22 +583,24 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
                 const dirKind = directionKind(item.row);
                 return (
                   <tr key={item.key} className={`is-${item.status}`}>
-                    <td>
+                    <td data-label={labels.direction}>
                       <span className={`rased-qmo-direction-pill is-${dirKind ?? "neutral"}`}>
                         {directionLabel(item.row, lang)}
                       </span>
                     </td>
-                    <td>
-                      <span className="rased-qmo-procedure-name">{procedureLabel(item.row, lang)}</span>
+                    <td data-label={labels.procedure}>
+                      <span className="rased-qmo-procedure-name" title={procedureLabel(item.row, lang)}>
+                        {procedureLabel(item.row, lang)}
+                      </span>
                     </td>
-                    <td>{shiftShort(item.shiftId, lang)}</td>
-                    <td className="is-number">
+                    <td data-label={labels.shift}>{shiftShort(item.shiftId, lang)}</td>
+                    <td className="is-number" data-label={labels.colRecommendedLanes}>
                       <strong>{formatNumber(item.cell.recommendedLanes, lang)}</strong>
                       {item.laneGap && item.laneGap > 0 ? (
                         <span className="rased-qmo-gap-tag">+{formatNumber(item.laneGap, lang)}</span>
                       ) : null}
                     </td>
-                    <td className="is-number">
+                    <td className="is-number" data-label={labels.colRecommendedEmployees}>
                       <strong>{formatNumber(item.cell.recommendedEmployees, lang)}</strong>
                       {item.empGap && item.empGap > 0 ? (
                         <span className="rased-qmo-gap-tag">+{formatNumber(item.empGap, lang)}</span>
