@@ -10171,12 +10171,15 @@
   flex: 0 0 auto;
 }
 
+.rased-redesign-v02 .rased-resource-zone-head,
 .rased-redesign-v02 .rased-resource-zone-body {
-  width: 100%;
-  max-width: 1280px;
+  width: min(100%, 1600px);
   margin-inline: auto;
-  grid-template-columns: minmax(330px, 380px) minmax(0, 888px);
-  justify-content: center;
+}
+
+.rased-redesign-v02 .rased-resource-zone-body {
+  grid-template-columns: clamp(350px, 24vw, 410px) minmax(0, 1fr);
+  justify-content: stretch;
 }
 
 .rased-redesign-v02 .rased-resource-zone-body .rased-qmo-toolbar {
