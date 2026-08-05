@@ -44,7 +44,7 @@ def _labels(lang: ReportLanguage) -> dict[str, str]:
             "port": "\u0627\u0644\u0645\u0646\u0641\u0630",
             "period": "\u0627\u0644\u0641\u062a\u0631\u0629",
             "generated": "\u062a\u0627\u0631\u064a\u062e \u0627\u0644\u0625\u0646\u0634\u0627\u0621",
-            "count": "\u0639\u062f\u062f \u0627\u0644\u0623\u062d\u0627\u062f\u062b",
+            "count": "\u0639\u062f\u062f \u0627\u0644\u0623\u062d\u062f\u0627\u062b",
             "date": "\u0627\u0644\u062a\u0627\u0631\u064a\u062e",
             "day": "\u0627\u0644\u064a\u0648\u0645",
             "event": "\u0627\u0644\u062d\u062f\u062b",

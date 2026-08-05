@@ -34,6 +34,7 @@ def test_events_xlsx_is_rtl_and_contains_localized_rows():
     workbook = load_workbook(BytesIO(content))
     sheet = workbook.active
     assert sheet.sheet_view.rightToLeft is True
+    assert sheet["F4"].value == "\u0639\u062f\u062f \u0627\u0644\u0623\u062d\u062f\u0627\u062b: 1"
     assert sheet["A1"].value == "تقرير الأحداث"
     assert sheet["C7"].value == "إجازة مدرسية"
     assert sheet.auto_filter.ref == "A6:G7"
