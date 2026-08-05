@@ -1710,7 +1710,7 @@
   box-shadow: 0 0 6px currentColor;
 }
 
-/* Rounded pill toggle — قدوم/مغادرة, استيراد/تصدير */
+/* Rounded pill toggle — قدوم/مغادرة, وارد/صادر */
 .rased-dir-toggle {
   display: inline-flex; padding: 3px;
   background: rgba(255, 255, 255, 0.07);
@@ -8995,6 +8995,65 @@
   font-size: 11.5px;
 }
 
+.rased-events-cal-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+}
+
+.rased-events-export-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rased-events-export-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 55px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid rgba(125, 205, 215, 0.24);
+  border-radius: 7px;
+  color: #dff7f8;
+  background: rgba(2, 18, 25, 0.3);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.rased-events-export-button span {
+  color: #51ddd5;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.rased-events-export-button:hover:not(:disabled),
+.rased-events-export-button:focus-visible {
+  color: #ffffff;
+  background: rgba(34, 211, 197, 0.13);
+  border-color: rgba(34, 211, 197, 0.48);
+  outline: none;
+}
+
+.rased-events-export-button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.rased-events-export-error {
+  margin-top: -4px;
+  color: #ffaaa6;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
 .rased-events-cal-count {
   display: inline-flex;
   align-items: center;
@@ -9516,6 +9575,19 @@
   color: #526c76;
 }
 
+.rased-shell-light .rased-events-export-button {
+  color: #16434a;
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(10, 75, 84, 0.2);
+}
+
+.rased-shell-light .rased-events-export-button:hover:not(:disabled),
+.rased-shell-light .rased-events-export-button:focus-visible {
+  color: #063b43;
+  background: #e2f4f4;
+  border-color: rgba(0, 124, 138, 0.48);
+}
+
 .rased-shell-light .rased-events-cal-views,
 .rased-shell-light .rased-events-day-cell,
 .rased-shell-light .rased-events-agenda-day,
@@ -9528,6 +9600,13 @@
 .rased-shell-light .rased-events-agenda-card { background: rgba(255, 255, 255, 0.86); }
 
 @media (max-width: 900px) {
+  .rased-events-cal-head { align-items: center; }
+  .rased-events-cal-actions { gap: 5px; }
+  .rased-events-export-button {
+    min-width: 48px;
+    padding-inline: 6px;
+  }
+  .rased-events-cal-count { display: none; }
   .rased-events-cal-toolbar {
     align-items: stretch;
     flex-direction: column;

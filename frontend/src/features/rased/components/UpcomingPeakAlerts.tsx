@@ -172,8 +172,8 @@ function groupShort(group: TrafficGroup, isAr: boolean): string {
   const labels: Record<TrafficGroup, { ar: string; en: string }> = {
     1: { ar: "قدوم", en: "Arrival" },
     2: { ar: "مغادرة", en: "Departure" },
-    3: { ar: "استيراد", en: "Import" },
-    4: { ar: "تصدير", en: "Export" },
+    3: { ar: "وارد", en: "Import" },
+    4: { ar: "صادر", en: "Export" },
   };
   return isAr ? labels[group].ar : labels[group].en;
 }

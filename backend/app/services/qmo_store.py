@@ -1017,6 +1017,7 @@ def _direction_labels(value: str) -> tuple[str, str]:
         "\u0645\u063a\u0627\u062f\u0631\u0629",
         "\u062e\u0631\u0648\u062c",
         "\u062a\u0635\u062f\u064a\u0631",
+        "\u0635\u0627\u062f\u0631",
     )
     arrival_tokens = (
         "arrival",
@@ -1026,6 +1027,7 @@ def _direction_labels(value: str) -> tuple[str, str]:
         "\u0642\u062f\u0648\u0645",
         "\u062f\u062e\u0648\u0644",
         "\u0627\u0633\u062a\u064a\u0631\u0627\u062f",
+        "\u0648\u0627\u0631\u062f",
     )
     if any(token in key for token in departure_tokens):
         return "Departure", "\u0645\u063a\u0627\u062f\u0631\u0629"

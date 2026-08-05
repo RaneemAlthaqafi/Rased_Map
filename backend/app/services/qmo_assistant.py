@@ -70,11 +70,11 @@ _DIRECTION_AR = {
     "arrival": "قدوم",
     "inbound": "قدوم",
     "in": "قدوم",
-    "import": "استيراد",
+    "import": "وارد",
     "departure": "مغادرة",
     "outbound": "مغادرة",
     "out": "مغادرة",
-    "export": "تصدير",
+    "export": "صادر",
 }
 
 _LANE_TYPE_AR = {

@@ -147,10 +147,10 @@ function evidenceLaneKind(row: QmoAssistantEvidenceRow): "cargo" | "passenger" |
 
 function evidenceDirectionKind(row: QmoAssistantEvidenceRow): "arrival" | "departure" | null {
   const text = `${row.direction ?? ""}`.toLowerCase();
-  if (text.includes("depart") || text.includes("out") || text.includes("export") || text.includes("مغادرة") || text.includes("تصدير")) {
+  if (text.includes("depart") || text.includes("out") || text.includes("export") || text.includes("مغادرة") || text.includes("تصدير") || text.includes("صادر")) {
     return "departure";
   }
-  if (text.includes("arrival") || text.includes("in") || text.includes("import") || text.includes("قدوم") || text.includes("استيراد")) {
+  if (text.includes("arrival") || text.includes("in") || text.includes("import") || text.includes("قدوم") || text.includes("استيراد") || text.includes("وارد")) {
     return "arrival";
   }
   return null;
@@ -168,7 +168,7 @@ function evidenceDirectionLabel(row: QmoAssistantEvidenceRow, lang: "ar" | "en")
   const lane = evidenceLaneKind(row);
   if (!direction) return formatCell(row.direction, lang);
   if (lane === "cargo") {
-    if (lang === "ar") return direction === "arrival" ? "استيراد" : "تصدير";
+    if (lang === "ar") return direction === "arrival" ? "وارد" : "صادر";
     return direction === "arrival" ? "Import" : "Export";
   }
   if (lang === "ar") return direction === "arrival" ? "قدوم" : "مغادرة";
