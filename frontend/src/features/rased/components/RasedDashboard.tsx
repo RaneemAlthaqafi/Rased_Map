@@ -99,8 +99,8 @@ function tableLaneKind(row: QmoResourceTableRow): "passenger" | "cargo" | null {
 
 function tableDirectionKind(row: QmoResourceTableRow): "arrival" | "departure" | null {
   const key = `${row.direction} ${row.directionAr}`.toLowerCase();
-  if (key.includes("depart") || key.includes("out") || key.includes("export") || key.includes("مغادرة") || key.includes("تصدير")) return "departure";
-  if (key.includes("arrival") || key.includes("in") || key.includes("import") || key.includes("قدوم") || key.includes("استيراد")) return "arrival";
+  if (key.includes("depart") || key.includes("out") || key.includes("export") || key.includes("مغادرة") || key.includes("تصدير") || key.includes("صادر")) return "departure";
+  if (key.includes("arrival") || key.includes("in") || key.includes("import") || key.includes("قدوم") || key.includes("استيراد") || key.includes("وارد")) return "arrival";
   return null;
 }
 
@@ -255,7 +255,7 @@ function manualDirectionLabel(row: QmoResourceTableRow, lang: "ar" | "en"): stri
   const kind = tableDirectionKind(row);
   const laneKind = tableLaneKind(row);
   if (lang === "ar") {
-    if (laneKind === "cargo") return kind === "departure" ? "تصدير" : "استيراد";
+    if (laneKind === "cargo") return kind === "departure" ? "صادر" : "وارد";
     return kind === "departure" ? "مغادرة" : "قدوم";
   }
   if (laneKind === "cargo") return kind === "departure" ? "Export" : "Import";

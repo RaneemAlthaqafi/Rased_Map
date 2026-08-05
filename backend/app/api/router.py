@@ -9,9 +9,10 @@ import shutil
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 
 from fastapi import APIRouter, Body, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import StreamingResponse
 
 from ..services.excel_parser import detect_schema
 
@@ -43,7 +44,7 @@ from ..models.schemas import (
     QmoResourceTableResponse,
     UploadResult,
 )
-from ..services import activity_store, auth_store, data_store, qmo_assistant, qmo_store
+from ..services import activity_store, auth_store, data_store, event_reports, qmo_assistant, qmo_store
 from ..services.qmo import service as qmo_service
 
 router = APIRouter(prefix="/api", tags=["rased"])
@@ -713,6 +714,64 @@ def events(
     _assert_port_access(request, port_cd)
     return data_store.get_events_for_port(
         port_cd=port_cd, date=date, date_from=date_from, date_to=date_to
+    )
+
+
+@router.get("/events/export")
+def export_events(
+    request: Request,
+    port_cd: int = Query(..., description="Port code"),
+    report_format: Literal["xlsx", "pdf"] = Query(..., alias="format"),
+    lang: Literal["ar", "en"] = Query("ar"),
+    date: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date_from: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date_to: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+):
+    """Download the same port-scoped event window shown in the dashboard."""
+    _assert_port_access(request, port_cd)
+    if not date and not date_from:
+        raise HTTPException(status_code=400, detail="Provide date or date_from")
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=400, detail="date_from must be before date_to")
+
+    rows = data_store.get_events_for_port(
+        port_cd=port_cd,
+        date=date,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    port = next((item for item in data_store.get_ports() if item.port_cd == port_cd), None)
+    port_name = port.port_name if port and port.port_name else str(port_cd)
+    period_label = date or (date_from if date_from == date_to else f"{date_from or ''} - {date_to or ''}")
+    common = {
+        "events": rows,
+        "port_name": port_name,
+        "period_label": period_label,
+        "lang": lang,
+    }
+    if report_format == "xlsx":
+        content = event_reports.build_events_xlsx(**common)
+        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        content = event_reports.build_events_pdf(**common)
+        media_type = "application/pdf"
+
+    range_key = date or f"{date_from or 'start'}-{date_to or 'end'}"
+    filename = f"rased-events-port-{port_cd}-{range_key}.{report_format}"
+    _record_activity_safely(
+        request,
+        "export_initiated",
+        page="events",
+        metadata={"format": report_format, "rows": len(rows), "port_cd": port_cd},
+    )
+    return StreamingResponse(
+        iter([content]),
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Report-Filename": filename,
+            "Cache-Control": "no-store",
+        },
     )
 
 

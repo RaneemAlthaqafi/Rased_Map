@@ -26,8 +26,8 @@ export function trafficGroupLabel(group: TrafficGroup, lang: "ar" | "en"): strin
   if (lang === "ar") {
     if (group === 1) return "\u0642\u062f\u0648\u0645 \u0627\u0644\u0645\u0633\u0627\u0641\u0631\u064a\u0646";
     if (group === 2) return "\u0645\u063a\u0627\u062f\u0631\u0629 \u0627\u0644\u0645\u0633\u0627\u0641\u0631\u064a\u0646";
-    if (group === 3) return "\u0627\u0633\u062a\u064a\u0631\u0627\u062f \u0627\u0644\u0634\u062d\u0646";
-    return "\u062a\u0635\u062f\u064a\u0631 \u0627\u0644\u0634\u062d\u0646";
+    if (group === 3) return "\u0648\u0627\u0631\u062f \u0627\u0644\u0634\u062d\u0646";
+    return "\u0635\u0627\u062f\u0631 \u0627\u0644\u0634\u062d\u0646";
   }
   if (group === 1) return "Passenger arrival";
   if (group === 2) return "Passenger departure";

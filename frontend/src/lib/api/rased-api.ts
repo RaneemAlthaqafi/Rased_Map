@@ -979,6 +979,47 @@ export async function fetchEvents(params: {
   return fetchJsonCached<EventInfo[]>(`${API_BASE}/api/events?${sp.toString()}`);
 }
 
+export async function downloadEventsReport(
+  params: {
+    port_cd: number;
+    date?: string;
+    date_from?: string;
+    date_to?: string;
+  },
+  format: "pdf" | "xlsx",
+  lang: "ar" | "en",
+): Promise<void> {
+  const sp = new URLSearchParams({
+    port_cd: String(params.port_cd),
+    format,
+    lang,
+  });
+  if (params.date) sp.set("date", params.date);
+  if (params.date_from) sp.set("date_from", params.date_from);
+  if (params.date_to) sp.set("date_to", params.date_to);
+
+  const res = await rasedFetch(`${API_BASE}/api/events/export?${sp.toString()}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await apiErrorMessage(res, "Events export"));
+  }
+
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
+  const fallbackRange = params.date ?? `${params.date_from ?? "start"}-${params.date_to ?? "end"}`;
+  const filename = filenameMatch?.[1] ?? `rased-events-${params.port_cd}-${fallbackRange}.${format}`;
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 // Diagnostic — returns the integration audit (sources, coverage, gaps).
 export async function fetchQmoResources(params?: {
   port_cd?: number;

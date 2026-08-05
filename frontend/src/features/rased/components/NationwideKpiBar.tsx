@@ -341,7 +341,7 @@ export function NationwideKpiBar({
   const activeGroup: TrafficGroup = trafficGroupFromSegment(panelSegment ?? "general", activePassengerDirection);
   const directional = portScoped && roll.byGroup != null;
   const movementShort = (group: TrafficGroup): string => {
-    if (isAr) return group === 1 ? "قدوم" : group === 2 ? "مغادرة" : group === 3 ? "استيراد" : "تصدير";
+    if (isAr) return group === 1 ? "قدوم" : group === 2 ? "مغادرة" : group === 3 ? "وارد" : "صادر";
     return group === 1 ? "Arrival" : group === 2 ? "Departure" : group === 3 ? "Import" : "Export";
   };
   const rangeDays = inclusiveDays(kpiRange);
@@ -372,7 +372,7 @@ export function NationwideKpiBar({
   const cargoLabel = portScoped
     ? (directional
         ? (isAr
-            ? `${activeCargoDirection === 3 ? "استيراد" : "تصدير"} الشحن ${periodLabelAr}`
+            ? `${activeCargoDirection === 3 ? "وارد" : "صادر"} الشحن ${periodLabelAr}`
             : `Cargo ${activeCargoDirection === 3 ? "imports" : "exports"} ${periodLabelEn}`)
         : (isAr ? `الشحن ${periodLabelAr} - لهذا المنفذ` : `Cargo ${periodLabelEn} - this port`))
     : (isAr ? `الشحن ${periodLabelAr}` : `Cargo ${periodLabelEn}`);
@@ -396,7 +396,7 @@ export function NationwideKpiBar({
         ? `إجمالي الشحن المتوقع ${periodLabelAr} · ${movementShort(activeCargoDirection)}`
         : `Expected cargo for ${periodLabelEn} · ${movementShort(activeCargoDirection)}`)
     : (isAr
-        ? `إجمالي الشحن المتوقع ${periodLabelAr} (استيراد + تصدير)`
+        ? `إجمالي الشحن المتوقع ${periodLabelAr} (وارد + صادر)`
         : `Expected cargo for ${periodLabelEn} (Import + Export)`);
 
   // "Current waiting time" — today's P90 wait from the QMO resource board.
@@ -730,14 +730,14 @@ export function NationwideKpiBar({
                       className={`rased-segment-btn ${activeCargoDirection === 3 ? "is-active" : ""}`}
                       onClick={() => selectCargoMovement(3)}
                     >
-                      {isAr ? "استيراد" : "Import"}
+                      {isAr ? "وارد" : "Import"}
                     </button>
                     <button
                       type="button"
                       className={`rased-segment-btn ${activeCargoDirection === 4 ? "is-active" : ""}`}
                       onClick={() => selectCargoMovement(4)}
                     >
-                      {isAr ? "تصدير" : "Export"}
+                      {isAr ? "صادر" : "Export"}
                     </button>
                   </>
                 )}

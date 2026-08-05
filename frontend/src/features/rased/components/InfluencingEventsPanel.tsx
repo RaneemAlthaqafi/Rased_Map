@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { fetchEvents, type EventInfo } from "@/lib/api/rased-api";
+import { downloadEventsReport, fetchEvents, type EventInfo } from "@/lib/api/rased-api";
 import { formatDateFull } from "../lib/format";
 import { eventDisplayName } from "../lib/eventLabels";
 
@@ -151,6 +151,8 @@ export function InfluencingEventsPanel({
   const [events, setEvents] = useState<EventInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [exporting, setExporting] = useState<"pdf" | "xlsx" | null>(null);
+  const [exportError, setExportError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -222,6 +224,25 @@ export function InfluencingEventsPanel({
     onDaySelect?.(day);
   }
 
+  async function exportReport(format: "pdf" | "xlsx") {
+    if (calendarEvents.length === 0 || exporting) return;
+    setExporting(format);
+    setExportError(false);
+    try {
+      await downloadEventsReport(
+        date
+          ? { port_cd: portCd, date }
+          : { port_cd: portCd, date_from: dateFrom, date_to: dateTo || dateFrom },
+        format,
+        lang,
+      );
+    } catch {
+      setExportError(true);
+    } finally {
+      setExporting(null);
+    }
+  }
+
   return (
     <section className={`rased-events-calendar-panel is-${mode}`} aria-label={title}>
       <div className="rased-events-cal-head">
@@ -230,8 +251,40 @@ export function InfluencingEventsPanel({
           <h3>{title}</h3>
           <p>{summary}</p>
         </div>
-        <span className="rased-events-cal-count">{calendarEvents.length}</span>
+        <div className="rased-events-cal-actions">
+          <div className="rased-events-export-actions" role="group" aria-label={isAr ? "تحميل بيانات الأحداث" : "Download event data"}>
+            <button
+              type="button"
+              className="rased-events-export-button is-excel"
+              onClick={() => exportReport("xlsx")}
+              disabled={loading || calendarEvents.length === 0 || exporting !== null}
+              title={isAr ? "تحميل الأحداث بصيغة Excel" : "Download events as Excel"}
+              aria-label={isAr ? "تحميل الأحداث بصيغة Excel" : "Download events as Excel"}
+            >
+              <span aria-hidden>{exporting === "xlsx" ? "…" : "↓"}</span>
+              Excel
+            </button>
+            <button
+              type="button"
+              className="rased-events-export-button is-pdf"
+              onClick={() => exportReport("pdf")}
+              disabled={loading || calendarEvents.length === 0 || exporting !== null}
+              title={isAr ? "تحميل الأحداث بصيغة PDF" : "Download events as PDF"}
+              aria-label={isAr ? "تحميل الأحداث بصيغة PDF" : "Download events as PDF"}
+            >
+              <span aria-hidden>{exporting === "pdf" ? "…" : "↓"}</span>
+              PDF
+            </button>
+          </div>
+          <span className="rased-events-cal-count">{calendarEvents.length}</span>
+        </div>
       </div>
+
+      {exportError ? (
+        <div className="rased-events-export-error" role="status">
+          {isAr ? "تعذر تحميل الملف. حاول مرة أخرى." : "Could not download the file. Try again."}
+        </div>
+      ) : null}
 
       {loading && calendarEvents.length === 0 ? (
         <div className="rased-events-cal-state">{isAr ? "جارٍ تحميل الأحداث…" : "Loading events…"}</div>
