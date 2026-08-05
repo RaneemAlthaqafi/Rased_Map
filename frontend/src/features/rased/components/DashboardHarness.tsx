@@ -19,11 +19,12 @@ export function DashboardHarness() {
   const { lang, setLang } = useI18n();
   const { ports, snapshots } = useRealData();
 
-  const [timeframe, setTimeframe] = useState<Timeframe>("week");
+  const [timeframe, setTimeframe] = useState<Timeframe>("day");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [collapsed, setCollapsed] = useState(false);
   const [segment, setSegment] = useState<PanelSegment>("car_in");
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  // Keep the harness deterministic and inside the bundled QMO seed window.
+  const today = useMemo(() => "2026-06-05", []);
   const [drilldown, setDrilldown] = useState<string>(today);
 
   const port = useMemo(

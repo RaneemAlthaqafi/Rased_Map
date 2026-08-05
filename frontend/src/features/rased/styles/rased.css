@@ -10573,3 +10573,212 @@
     min-height: 36px;
   }
 }
+
+/* =========================================================================
+   v0.4 · Symmetric operational field
+   Keep decision context continuously visible. Dense details scroll within
+   their own region instead of pushing alerts and events below the viewport.
+   ========================================================================= */
+.rased-redesign-v02 .rased-dashboard {
+  --decision-context: clamp(340px, 21vw, 410px);
+}
+
+.rased-redesign-v02 .rased-dashboard-grid,
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.rased-redesign-v02 .rased-operational-field {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--decision-context);
+  flex: 1 1 auto;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  direction: ltr;
+}
+
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rased-redesign-v02 .rased-operational-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.rased-redesign-v02 .rased-operational-main > .rased-analysis-zone {
+  display: block;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.rased-redesign-v02 .rased-operational-main .rased-dash-center {
+  width: 100%;
+}
+
+.rased-redesign-v02 .rased-operational-main > .rased-resource-zone {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 12px 0 0;
+}
+
+.rased-redesign-v02 .rased-operational-main .rased-resource-zone-head,
+.rased-redesign-v02 .rased-operational-main .rased-resource-zone-body {
+  width: min(100%, 1120px);
+  margin-inline: auto;
+}
+
+.rased-redesign-v02 .rased-operational-main .rased-resource-zone-body {
+  display: block;
+}
+
+.rased-redesign-v02 .rased-operational-main .rased-resource-zone-body > .rased-dash-gmo-table {
+  width: 100%;
+  min-height: 268px;
+  max-height: 318px;
+}
+
+.rased-redesign-v02 .rased-operational-rail {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rased-redesign-v02 .rased-operational-rail > .rased-dash-context,
+.rased-redesign-v02 .rased-operational-rail > .rased-resource-shift-card {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid rgba(71, 122, 130, 0.58);
+  border-radius: 8px;
+  background: var(--decision-surface);
+  box-shadow: none;
+}
+
+.rased-redesign-v02 .rased-operational-rail > .rased-dash-context {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 12px;
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-events-calendar-panel {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-events-selected-panel.is-immediate {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-events-selected-panel.is-immediate .rased-events-selected-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+
+.rased-redesign-v02 .rased-resource-shift-card {
+  padding: 10px;
+}
+
+.rased-redesign-v02 .rased-resource-shift-card .rased-resource-shift-toolbar {
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.rased-redesign-v02 .rased-resource-shift-card .rased-resource-shift-field > span {
+  font-size: 12px;
+}
+
+.rased-redesign-v02 .rased-resource-shift-card .rased-resource-shift-field select {
+  min-height: 40px;
+}
+
+.rased-redesign-v02 .rased-operational-field > .rased-dash-collapse-toggle {
+  right: calc(var(--decision-context) - 17px);
+  top: 50%;
+  width: 34px;
+  height: 42px;
+  border-radius: 8px;
+  background: var(--decision-surface-raised);
+  color: var(--decision-text);
+  border-color: rgba(126, 239, 229, 0.42);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field > .rased-dash-collapse-toggle {
+  right: 0;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-operational-rail > .rased-dash-context,
+.rased-redesign-v02.rased-shell-light .rased-operational-rail > .rased-resource-shift-card {
+  border-color: rgba(103, 133, 141, 0.48);
+}
+
+@media (max-width: 1450px) {
+  .rased-redesign-v02 .rased-dashboard {
+    --decision-context: 340px;
+  }
+}
+
+@media (max-width: 1040px) {
+  .rased-redesign-v02 .rased-dashboard-grid,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed {
+    height: auto;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .rased-redesign-v02 .rased-operational-field,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field {
+    grid-template-columns: minmax(0, 1fr);
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .rased-redesign-v02 .rased-operational-main {
+    overflow: visible;
+    padding-inline-end: 0;
+  }
+
+  .rased-redesign-v02 .rased-operational-rail {
+    order: -1;
+    grid-template-rows: minmax(300px, 430px) auto;
+    overflow: visible;
+  }
+
+  .rased-redesign-v02 .rased-operational-field > .rased-dash-collapse-toggle,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field > .rased-dash-collapse-toggle {
+    right: 8px;
+    top: 8px;
+    transform: none;
+  }
+}

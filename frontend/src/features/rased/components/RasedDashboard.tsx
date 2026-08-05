@@ -785,74 +785,113 @@ export function RasedDashboard({
           </section>
         ) : null}
 
-        <section className="rased-analysis-zone">
-          <section className="rased-dash-center" dir={isAr ? "rtl" : "ltr"}>
-            <div className="rased-dash-main">
-              {noData ? (
-                <div className="rased-dual-empty">
-                  {isAr ? "لا تتوفر توقعات يومية لهذا المنفذ" : "No daily predictions available for this port"}
+        <section className="rased-operational-field">
+          <main className="rased-operational-main">
+            <section className="rased-analysis-zone">
+              <section className="rased-dash-center" dir={isAr ? "rtl" : "ltr"}>
+                <div className="rased-dash-main">
+                  {noData ? (
+                    <div className="rased-dual-empty">
+                      {isAr ? "لا تتوفر توقعات يومية لهذا المنفذ" : "No daily predictions available for this port"}
+                    </div>
+                  ) : isDay ? (
+                    <HourlyForecastChart
+                      portCd={portCdNum}
+                      group={activeGroup}
+                      date={selectedDate}
+                      lang={lang}
+                      mode={shellTheme}
+                      height={chartHeight}
+                    />
+                  ) : forecastLoading && windowed.length === 0 ? (
+                    <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
+                  ) : windowed.length === 0 ? (
+                    <div className="rased-dual-empty">{isAr ? "لا توجد بيانات مرفوعة لهذا القسم" : "No uploaded data for this segment"}</div>
+                  ) : (
+                    <ForecastMiniChart
+                      series={windowed}
+                      lang={lang}
+                      metric={metric}
+                      period={timeframe === "month" ? "month" : "week"}
+                      eventsByDate={chartEventsByDate}
+                      mode={shellTheme}
+                      onPointClick={handleChartPointSelect}
+                      height={chartHeight}
+                    />
+                  )}
                 </div>
-              ) : isDay ? (
-                <HourlyForecastChart
-                  portCd={portCdNum}
-                  group={activeGroup}
-                  date={selectedDate}
-                  lang={lang}
-                  mode={shellTheme}
-                  height={chartHeight}
-                />
-              ) : forecastLoading && windowed.length === 0 ? (
-                <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
-              ) : windowed.length === 0 ? (
-                <div className="rased-dual-empty">{isAr ? "لا توجد بيانات مرفوعة لهذا القسم" : "No uploaded data for this segment"}</div>
-              ) : (
-                <ForecastMiniChart
-                  series={windowed}
-                  lang={lang}
-                  metric={metric}
-                  period={timeframe === "month" ? "month" : "week"}
-                  eventsByDate={chartEventsByDate}
-                  mode={shellTheme}
-                  onPointClick={handleChartPointSelect}
-                  height={chartHeight}
-                />
-              )}
-            </div>
 
-            {!isDay ? (
-              <div className="rased-dash-secondary is-chart">
-                <div className="rased-dash-secondary-head">
-                  <span className="rased-dash-secondary-eyebrow">
-                    {isAr ? "تفصيل اليوم المحدد" : "Selected day detail"}
-                  </span>
-                  <span className="rased-dash-secondary-day">{contextLabel}</span>
+                {!isDay ? (
+                  <div className="rased-dash-secondary is-chart">
+                    <div className="rased-dash-secondary-head">
+                      <span className="rased-dash-secondary-eyebrow">
+                        {isAr ? "تفصيل اليوم المحدد" : "Selected day detail"}
+                      </span>
+                      <span className="rased-dash-secondary-day">{contextLabel}</span>
+                    </div>
+                    <div className="rased-dash-secondary-chart">
+                      <HourlyForecastChart
+                        portCd={portCdNum}
+                        group={activeGroup}
+                        date={selectedDrilldownDate}
+                        lang={lang}
+                        mode={shellTheme}
+                        height={Math.max(210, chartHeight - 40)}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+            </section>
+
+            <section className="rased-resource-zone" dir={isAr ? "rtl" : "ltr"}>
+              <div className="rased-dash-col-head rased-resource-zone-head">
+                <div>
+                  <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
+                  <p>{isAr ? "يعرض الجدول توزيع المناوبة المحددة" : "The table reflects the selected shift"}</p>
                 </div>
-                <div className="rased-dash-secondary-chart">
-                  <HourlyForecastChart
+                <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
+              </div>
+              <div className="rased-resource-zone-body">
+                <div className="rased-dash-gmo-table">
+                  <QmoResourceTable
                     portCd={portCdNum}
-                    group={activeGroup}
-                    date={selectedDrilldownDate}
+                    selectedDate={qmoDate}
+                    activeGroup={activeGroup}
+                    autoShiftFilter={false}
+                    selectedShiftId={selectedResourceShiftId}
+                    hideToolbar
                     lang={lang}
-                    mode={shellTheme}
-                    height={Math.max(210, chartHeight - 40)}
                   />
                 </div>
               </div>
-            ) : null}
-          </section>
+            </section>
+          </main>
 
           {!rightColumnCollapsed ? (
-            <aside className={`rased-dash-context ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
-              <InfluencingEventsPanel
-                portCd={portCdNum}
-                lang={lang}
-                date={eventWindow.date}
-                dateFrom={eventWindow.dateFrom}
-                dateTo={eventWindow.dateTo}
-                onDaySelect={isDay ? undefined : onDrilldownDateChange}
-                filter={eventFilter}
-                onFilterChange={handleEventFilterChange}
-              />
+            <aside className="rased-operational-rail" dir={isAr ? "rtl" : "ltr"}>
+              <div className={`rased-dash-context ${isDay ? "is-day" : "is-range"}`}>
+                <InfluencingEventsPanel
+                  portCd={portCdNum}
+                  lang={lang}
+                  date={eventWindow.date}
+                  dateFrom={eventWindow.dateFrom}
+                  dateTo={eventWindow.dateTo}
+                  onDaySelect={isDay ? undefined : onDrilldownDateChange}
+                  filter={eventFilter}
+                  onFilterChange={handleEventFilterChange}
+                />
+              </div>
+              <section className="rased-resource-shift-card" aria-label={isAr ? "تصفية الموارد حسب المناوبة" : "Filter resources by shift"}>
+                <ResourceReadinessStrip
+                  portCd={portCdNum}
+                  dates={qmoDates}
+                  lang={lang}
+                  activeGroup={activeGroup}
+                  selectedShiftId={selectedResourceShiftId}
+                  onShiftSelect={setSelectedResourceShiftId}
+                />
+              </section>
             </aside>
           ) : null}
           <button
@@ -876,39 +915,6 @@ export function RasedDashboard({
               )}
             </svg>
           </button>
-        </section>
-
-        <section className="rased-resource-zone" dir={isAr ? "rtl" : "ltr"}>
-          <div className="rased-dash-col-head rased-resource-zone-head">
-            <div>
-              <h3>{isAr ? "موارد المنفذ" : "Port resources"}</h3>
-              <p>{isAr ? "اختَر المناوبة لمراجعة تفاصيل التوزيع" : "Select a shift to inspect its distribution"}</p>
-            </div>
-            <span className="rased-dash-col-sub">{trafficGroupLabel(activeGroup, lang)}</span>
-          </div>
-          <div className="rased-resource-zone-body">
-            <div className="rased-dash-gmo-top">
-              <ResourceReadinessStrip
-                portCd={portCdNum}
-                dates={qmoDates}
-                lang={lang}
-                activeGroup={activeGroup}
-                selectedShiftId={selectedResourceShiftId}
-                onShiftSelect={setSelectedResourceShiftId}
-              />
-            </div>
-            <div className="rased-dash-gmo-table">
-              <QmoResourceTable
-                portCd={portCdNum}
-                selectedDate={qmoDate}
-                activeGroup={activeGroup}
-                autoShiftFilter={false}
-                selectedShiftId={selectedResourceShiftId}
-                hideToolbar
-                lang={lang}
-              />
-            </div>
-          </div>
         </section>
       </div>
     </div>
