@@ -1,12 +1,10 @@
 "use client";
 
-import { useState } from "react";
 import { clearRasedActivitySession, trackRasedActivity } from "@/lib/activity/rased-activity";
 import { clearRasedAuth, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 
 const RASED_BASE_PATH = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
-const ZATCA_LOGO_HEADER = `${RASED_BASE_PATH}/logos/zatca-logo-no-text-header.png`;
 const RASED_LOGO_LIGHT = `${RASED_BASE_PATH}/logos/rased-logo.png`;
 const RASED_LOGO_DARK = `${RASED_BASE_PATH}/logos/rased-logo-dark.png`;
 
@@ -16,7 +14,6 @@ interface RasedHeaderProps {
 
 export function RasedHeader({ onBackToMap }: RasedHeaderProps = {}) {
   const { lang, setLang } = useI18n();
-  const [zatcaErr, setZatcaErr] = useState(false);
   const logoutLabel = lang === "ar" ? "تسجيل الخروج" : "Sign out";
   const backLabel = lang === "ar" ? "العودة للخريطة" : "Back to map";
 
@@ -36,18 +33,6 @@ export function RasedHeader({ onBackToMap }: RasedHeaderProps = {}) {
     <header className="rased-header">
       <div className="rased-header-inner">
         <div className="rased-header-brand">
-          {!zatcaErr && (
-            <div className="rased-header-logo-wrap">
-              <img
-                src={ZATCA_LOGO_HEADER}
-                alt="ZATCA"
-                className="rased-header-logo rased-header-logo-zatca-symbol"
-                onError={() => setZatcaErr(true)}
-                draggable={false}
-              />
-            </div>
-          )}
-          <span className="rased-header-brand-sep" aria-hidden />
           <h1 className="rased-header-rasedlogo-wrap">
             <img
               src={RASED_LOGO_DARK}
