@@ -48,9 +48,6 @@ def _labels(lang: ReportLanguage) -> dict[str, str]:
             "date": "\u0627\u0644\u062a\u0627\u0631\u064a\u062e",
             "day": "\u0627\u0644\u064a\u0648\u0645",
             "event": "\u0627\u0644\u062d\u062f\u062b",
-            "country": "\u0627\u0644\u062f\u0648\u0644\u0629",
-            "type": "\u0627\u0644\u0646\u0648\u0639",
-            "behavior": "\u0627\u0644\u0646\u0645\u0637",
             "category": "\u0627\u0644\u062a\u0635\u0646\u064a\u0641",
             "page": "\u0635\u0641\u062d\u0629",
         }
@@ -63,9 +60,6 @@ def _labels(lang: ReportLanguage) -> dict[str, str]:
         "date": "Date",
         "day": "Day",
         "event": "Event",
-        "country": "Country",
-        "type": "Type",
-        "behavior": "Pattern",
         "category": "Category",
         "page": "Page",
     }
@@ -82,17 +76,11 @@ def _event_rows(events: list[dict], lang: ReportLanguage) -> list[list[str]]:
             day_value = ""
         if lang == "ar":
             name = str(event.get("name_ar") or event.get("name") or "")
-            country = str(event.get("country_ar") or event.get("country") or "")
-            event_type = str(event.get("type_ar") or event.get("type") or "")
-            behavior = str(event.get("behavior_ar") or event.get("behavior") or "")
             category = str(event.get("category_ar") or event.get("category") or "")
         else:
             name = str(event.get("name") or event.get("name_ar") or "")
-            country = str(event.get("country") or event.get("country_ar") or "")
-            event_type = str(event.get("type") or event.get("type_ar") or "")
-            behavior = str(event.get("behavior") or event.get("behavior_ar") or "")
             category = str(event.get("category") or event.get("category_ar") or "")
-        rows.append([date_value, day_value, name, country, event_type, behavior, category])
+        rows.append([date_value, day_value, name, category])
     return rows
 
 
@@ -104,21 +92,21 @@ def build_events_xlsx(
     lang: ReportLanguage,
 ) -> bytes:
     labels = _labels(lang)
-    headers = [labels[key] for key in ("date", "day", "event", "country", "type", "behavior", "category")]
+    headers = [labels[key] for key in ("date", "day", "event", "category")]
     rows = _event_rows(events, lang)
     wb = Workbook()
     ws = wb.active
     ws.title = labels["title"][:31]
     ws.sheet_view.rightToLeft = lang == "ar"
     ws.freeze_panes = "A7"
-    ws.merge_cells("A1:G1")
+    ws.merge_cells("A1:D1")
     ws["A1"] = labels["title"]
     ws["A2"] = f'{labels["port"]}: {port_name}'
     ws["A3"] = f'{labels["period"]}: {period_label}'
     riyadh_timezone = timezone(timedelta(hours=3))
     generated = datetime.now(riyadh_timezone).strftime("%Y-%m-%d %H:%M (UTC+3)")
     ws["A4"] = f'{labels["generated"]}: {generated}'
-    ws["F4"] = f'{labels["count"]}: {len(rows)}'
+    ws["D4"] = f'{labels["count"]}: {len(rows)}'
 
     teal = "07545E"
     teal_dark = "063B43"
@@ -157,10 +145,10 @@ def build_events_xlsx(
             cell.border = Border(bottom=thin)
         ws.row_dimensions[row_index].height = 34
 
-    widths = (14, 15, 46, 20, 18, 20, 22)
+    widths = (16, 16, 70, 28)
     for index, width in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(index)].width = width
-    ws.auto_filter.ref = f"A6:G{max(6, 6 + len(rows))}"
+    ws.auto_filter.ref = f"A6:D{max(6, 6 + len(rows))}"
     ws.print_title_rows = "1:6"
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToWidth = 1
@@ -232,8 +220,8 @@ def build_events_pdf(
     width, height = page_size
     margin = 30
     table_x = margin
-    columns = (72, 68, 244, 88, 82, 90, 94)
-    headers = [labels[key] for key in ("date", "day", "event", "country", "type", "behavior", "category")]
+    columns = (120, 110, 420, 132)
+    headers = [labels[key] for key in ("date", "day", "event", "category")]
     if lang == "ar":
         columns = tuple(reversed(columns))
         headers = list(reversed(headers))
@@ -294,10 +282,10 @@ def build_events_pdf(
         pdf.setFont(_PDF_FONT, 7.8)
         pdf.setFillColor(colors.HexColor("#17353C"))
         x = table_x
-        char_limits = (14, 14, 46, 18, 18, 20, 22)
+        char_limits = (16, 16, 75, 24)
         if lang == "ar":
             char_limits = tuple(reversed(char_limits))
-        event_index = 4 if lang == "ar" else 2
+        event_index = 1 if lang == "ar" else 2
         for cell_index, (value, col_width, char_limit) in enumerate(zip(row, columns, char_limits)):
             lines = _split_event_title(str(value), char_limit) if cell_index == event_index else [_clip_text(str(value), char_limit)]
             for line_index, line in enumerate(lines):
