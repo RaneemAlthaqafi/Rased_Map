@@ -19,17 +19,14 @@ import {
   type TrafficGroup,
 } from "../lib/trafficFilters";
 import { currentShiftIdForDate } from "../lib/qmoShifts";
-import { formatNum } from "../lib/format";
 import { ForecastMiniChart } from "./ForecastMiniChart";
 import { HourlyForecastChart } from "./HourlyForecastChart";
 import { QmoResourceTable } from "./QmoResourceTable";
 import { UpcomingPeakAlerts } from "./UpcomingPeakAlerts";
 import { InfluencingEventsPanel, type DashboardEventFilter } from "./InfluencingEventsPanel";
 import {
-  fetchQmoResourceBoard,
   fetchQmoResourceTable,
   saveQmoManualResources,
-  type QmoResourceBoardResponse,
   type QmoResourceShiftCell,
   type QmoResourceTableResponse,
   type QmoResourceTableRow,
@@ -589,7 +586,6 @@ function ResourceReadinessStrip({
   onShiftSelect: (shiftId: string | null) => void;
 }) {
   const isAr = lang === "ar";
-  const [board, setBoard] = useState<QmoResourceBoardResponse | null>(null);
   const [tables, setTables] = useState<QmoResourceTableResponse[]>([]);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
@@ -603,16 +599,11 @@ function ResourceReadinessStrip({
     setState((current) => (current === "ready" ? "ready" : "loading"));
     if (!Number.isFinite(portCd)) { setState("missing"); setRefreshing(false); return; }
     if (qmoDates.length === 0) { setState("missing"); setRefreshing(false); return; }
-    const primaryDate = qmoDates[qmoDates.length - 1];
-    Promise.all([
-      qmoDates.length === 1 ? fetchQmoResourceBoard({ port_cd: portCd, date: primaryDate }) : Promise.resolve(null),
-      fetchQmoTablesLimited(portCd, qmoDates),
-    ])
-      .then(([b, fetchedTables]) => {
+    fetchQmoTablesLimited(portCd, qmoDates)
+      .then((fetchedTables) => {
         if (cancelled) return;
-        setBoard(b);
         setTables(fetchedTables);
-        setState((b?.hasQmoData || fetchedTables.some((table) => table.hasQmoData)) ? "ready" : "missing");
+        setState(fetchedTables.some((table) => table.hasQmoData) ? "ready" : "missing");
       })
       .catch(() => { if (!cancelled) setState((current) => (current === "ready" ? "ready" : "missing")); })
       .finally(() => { if (!cancelled) setRefreshing(false); });
@@ -631,124 +622,50 @@ function ResourceReadinessStrip({
     [shifts],
   );
 
-  // If the (auto-)selected munaubah has no bar for the active flow there is
-  // nothing to click to release it — drop the lock so the table never
-  // dead-ends on an empty filter.
+  // Release an unavailable shift so the table never dead-ends on an empty filter.
   useEffect(() => {
     if (state !== "ready" || !selectedShiftId) return;
     if (!availableShiftIds.has(selectedShiftId)) onShiftSelect(null);
   }, [state, selectedShiftId, availableShiftIds, onShiftSelect]);
 
   if (state === "loading") {
-    return <div className="rased-gmo-strip is-loading">{isAr ? "جارٍ تحميل الموارد…" : "Loading resources…"}</div>;
+    return <div className="rased-resource-shift-toolbar is-loading">{isAr ? "جارٍ تحميل المناوبات…" : "Loading shifts…"}</div>;
   }
   if (state === "missing") {
-    return (
-      <div className="rased-gmo-strip is-missing">
-        {isAr ? "لا تتوفر بيانات موارد لهذا اليوم" : "No resource data for this day"}
-      </div>
-    );
+    return null;
   }
 
-  const isRange = qmoDates.length > 1;
-  const wait = !isRange && typeof board?.waitP90Min === "number" ? Math.round(board.waitP90Min) : null;
-  const peakHour = !isRange && typeof board?.peakHour === "number" ? `${String(board.peakHour).padStart(2, "0")}:00` : null;
-  const totals = shifts.map((shift) =>
-    RESOURCE_SEGMENTS.reduce((sum, seg) => sum + Math.max(0, Math.round(shift.values[seg.key] ?? 0)), 0),
-  );
-  const maxTotal = Math.max(1, ...totals);
-  const visibleSegments = RESOURCE_SEGMENTS.filter((seg) =>
-    shifts.some((shift) => (shift.values[seg.key] ?? 0) > 0),
-  );
   const manualEntryAvailable =
     MANUAL_RESOURCE_ENTRY_ENABLED && portCd === KHAFJI_PORT_CD && qmoDates.length === 1 && shifts.length > 0;
 
   return (
-    <div className={`rased-gmo-strip ${refreshing ? "is-refreshing" : ""}`}>
-      <div className="rased-gmo-chart-head">
-        <div>
-          <div className="rased-gmo-title-row">
-            <strong>{isAr ? "توزيع الموارد حسب المناوبة" : "Resource distribution by shift"}</strong>
-            {manualEntryAvailable ? (
-              <button
-                type="button"
-                className="rased-manual-resource-trigger"
-                onClick={() => setManualModalOpen(true)}
-              >
-                {isAr ? "إضافة الموارد يدويًا" : "Manual entry"}
-              </button>
-            ) : null}
-          </div>
-          <span>
-            {isRange
-              ? (isAr ? "أعلى احتياج مقترح داخل النطاق" : "Peak recommended staffing in the range")
-              : (isAr ? "الأرقام المقترحة لهذا المنفذ" : "Recommended staffing for this port")}
-          </span>
-        </div>
-        <div className="rased-gmo-chart-chips">
-          {isRange ? (
-            <span>{isAr ? "النطاق" : "Range"} <b>{isAr ? `${qmoDates.length} يوم` : `${qmoDates.length}d`}</b></span>
-          ) : null}
-          {peakHour ? <span>{isAr ? "الذروة" : "Peak"} <b>{peakHour}</b></span> : null}
-          {wait != null ? <span>{isAr ? "انتظار" : "Wait"} <b>{isAr ? `${wait} د` : `${wait}m`}</b></span> : null}
-        </div>
-      </div>
+    <div className={`rased-resource-shift-toolbar ${refreshing ? "is-refreshing" : ""}`} aria-busy={refreshing}>
+      <label className="rased-resource-shift-field" htmlFor={`resource-shift-${portCd}`}>
+        <span>{isAr ? "المناوبة" : "Shift"}</span>
+        <select
+          id={`resource-shift-${portCd}`}
+          value={selectedShiftId ?? ""}
+          onChange={(event) => onShiftSelect(event.target.value || null)}
+        >
+          <option value="">{isAr ? "كل المناوبات" : "All shifts"}</option>
+          {shifts.map((shift) => (
+            <option key={shift.shiftId} value={shift.shiftId}>
+              {isAr ? shift.shiftName : shift.shiftNameEn} · {shift.timeRange}
+            </option>
+          ))}
+        </select>
+      </label>
 
-      {shifts.length > 0 ? (
-        <>
-          <div className="rased-gmo-legend">
-            {visibleSegments.map((seg) => (
-              <span key={seg.key}>
-                <i style={{ background: seg.color }} />
-                {isAr ? seg.labelAr : seg.labelEn}
-              </span>
-            ))}
-          </div>
-          <div className="rased-gmo-stack-chart">
-            {shifts.map((shift, index) => {
-              const total = totals[index] ?? 0;
-              const heightPct = Math.max(28, Math.round((total / maxTotal) * 100));
-              const isSelected = selectedShiftId === shift.shiftId;
-              const isDimmed = Boolean(selectedShiftId && !isSelected);
-              return (
-                <button
-                  type="button"
-                  key={shift.shiftId || index}
-                  className={`rased-gmo-stack-column ${isSelected ? "is-selected" : ""} ${isDimmed ? "is-dimmed" : ""}`}
-                  aria-label={`${isAr ? shift.shiftName : shift.shiftNameEn}: ${formatNum(total, lang)}`}
-                  aria-pressed={isSelected}
-                  onClick={() => onShiftSelect(isSelected ? null : shift.shiftId)}
-                >
-                  <strong className="rased-gmo-stack-total">{formatNum(total, lang)}</strong>
-                  <div className="rased-gmo-stack-bar" style={{ height: `${heightPct}%` }}>
-                    {visibleSegments.map((seg) => {
-                      const value = Math.max(0, Math.round(shift.values[seg.key] ?? 0));
-                      if (!value) return null;
-                      const label = isAr ? seg.labelAr : seg.labelEn;
-                      return (
-                        <span
-                          key={seg.key}
-                          className="rased-gmo-stack-seg"
-                          title={`${label}: ${formatNum(value, lang)}`}
-                          style={{ flexGrow: value, flexBasis: 0, minHeight: 18, background: seg.color }}
-                        >
-                          {formatNum(value, lang)}
-                        </span>
-                      );
-                    })}
-                  </div>
-                  <span className="rased-gmo-stack-label">{isAr ? shift.shiftName : shift.shiftNameEn}</span>
-                  <small>{shift.timeRange}</small>
-                </button>
-              );
-            })}
-          </div>
-        </>
-      ) : (
-        <div className="rased-gmo-strip is-missing">
-          {isAr ? "لا توجد مناوبات موارد كافية للرسم" : "No shift resources available to chart"}
-        </div>
-      )}
+      {manualEntryAvailable ? (
+        <button
+          type="button"
+          className="rased-manual-resource-trigger"
+          onClick={() => setManualModalOpen(true)}
+        >
+          {isAr ? "إضافة الموارد يدويًا" : "Manual entry"}
+        </button>
+      ) : null}
+
       {manualModalOpen && manualEntryAvailable ? (
         <ManualResourcesModal
           portCd={portCd}
@@ -835,9 +752,7 @@ export function RasedDashboard({
   }, [dateRange?.from, dateRange?.to, isDay, selectedDate, selectedDrilldownDate, windowed]);
   const noData = !forecastLoading && !hasPredictions;
 
-  // Day mode auto-selects the current munaubah so the chart highlights it and
-  // the table opens on the shift the operator is actually working. Week/month
-  // (and non-today days) start unfiltered; clicking the active bar deselects.
+  // Day mode opens on the current munaubah. Week/month start with all shifts.
   useEffect(() => {
     setSelectedResourceShiftId(isDay ? currentShiftIdForDate(qmoDate) : null);
   }, [activeGroup, timeframe, qmoDate, isDay]);
@@ -890,6 +805,7 @@ export function RasedDashboard({
                  the table's own time-based auto-filter would fight it. */
               autoShiftFilter={false}
               selectedShiftId={selectedResourceShiftId}
+              hideToolbar
               lang={lang}
             />
           </div>

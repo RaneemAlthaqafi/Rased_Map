@@ -9874,3 +9874,113 @@
   padding-bottom: 2px;
   overflow: visible;
 }
+
+/* v0.2.6 · Replace the redundant QMO chart with one direct shift filter. */
+.rased-redesign-v02 .rased-dashboard.is-day .rased-dash-gmo {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.rased-redesign-v02 .rased-dashboard.is-day .rased-dash-gmo-top {
+  overflow: visible;
+}
+
+.rased-redesign-v02 .rased-dashboard .rased-dash-gmo-table {
+  min-height: 0;
+}
+
+.rased-redesign-v02 .rased-dashboard.is-range .rased-dash-gmo-table {
+  flex: 1 1 auto;
+}
+
+.rased-resource-shift-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  min-height: 62px;
+  padding: 9px 10px;
+  border: 1px solid rgba(79, 187, 189, 0.22);
+  border-radius: 9px;
+  background: rgba(0, 124, 138, 0.08);
+}
+
+.rased-resource-shift-toolbar.is-loading {
+  align-items: center;
+  justify-content: center;
+  color: #a8bcc4;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rased-resource-shift-toolbar.is-refreshing {
+  opacity: 0.82;
+  transition: opacity 160ms ease;
+}
+
+.rased-resource-shift-field {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rased-resource-shift-field > span {
+  color: #a9c3ca;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.rased-resource-shift-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid rgba(79, 187, 189, 0.34);
+  border-radius: 7px;
+  background: rgba(3, 27, 33, 0.86);
+  color: #f4fbfc;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  color-scheme: dark;
+}
+
+.rased-resource-shift-field select:hover {
+  border-color: rgba(79, 187, 189, 0.62);
+}
+
+.rased-resource-shift-field select:focus-visible {
+  outline: 3px solid rgba(34, 211, 197, 0.28);
+  outline-offset: 2px;
+  border-color: #4fbbbd;
+}
+
+.rased-shell-light .rased-resource-shift-toolbar {
+  background: rgba(0, 124, 138, 0.055);
+  border-color: rgba(0, 124, 138, 0.17);
+}
+
+.rased-shell-light .rased-resource-shift-field > span {
+  color: #45666e;
+}
+
+.rased-shell-light .rased-resource-shift-field select {
+  background: #fff;
+  color: #102a30;
+  border-color: rgba(0, 80, 92, 0.24);
+  color-scheme: light;
+}
+
+@media (max-width: 760px) {
+  .rased-resource-shift-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .rased-resource-shift-toolbar .rased-manual-resource-trigger {
+    min-height: 36px;
+  }
+}

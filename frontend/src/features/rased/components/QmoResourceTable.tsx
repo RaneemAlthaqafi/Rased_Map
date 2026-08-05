@@ -26,6 +26,7 @@ interface Props {
   activeGroup?: TrafficGroup | null;
   autoShiftFilter?: boolean;
   selectedShiftId?: string | null;
+  hideToolbar?: boolean;
   lang: Lang;
 }
 
@@ -310,7 +311,15 @@ function buildFlatRows(rows: QmoResourceTableRow[]): FlatRow[] {
   return out;
 }
 
-export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, autoShiftFilter = true, selectedShiftId = null, lang }: Props) {
+export function QmoResourceTable({
+  portCd,
+  selectedDate,
+  activeGroup = null,
+  autoShiftFilter = true,
+  selectedShiftId = null,
+  hideToolbar = false,
+  lang,
+}: Props) {
   const labels = LABELS[lang];
   const [table, setTable] = useState<QmoResourceTableResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -471,8 +480,9 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
 
   return (
     <div className={`rased-qmo-table-wrap ${loading ? "is-refreshing" : ""}`} dir={lang === "ar" ? "rtl" : "ltr"}>
-      <div className="rased-qmo-toolbar">
-        <div className="rased-qmo-toolbar-filters">
+      {!hideToolbar ? (
+        <div className="rased-qmo-toolbar">
+          <div className="rased-qmo-toolbar-filters">
           {laneTypeOptions.length > 0 ? (
             <select
               aria-label={labels.laneType}
@@ -531,8 +541,9 @@ export function QmoResourceTable({ portCd, selectedDate, activeGroup = null, aut
               {labels.clear}
             </button>
           ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {filteredRows.length === 0 ? (
         <div className="rased-resource-empty-state rased-resource-empty-state-compact" role="status">
