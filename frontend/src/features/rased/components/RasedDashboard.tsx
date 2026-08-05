@@ -770,8 +770,21 @@ export function RasedDashboard({
 
   return (
     <div className={`rased-dashboard ${isAr ? "is-ar" : "is-en"} ${isDay ? "is-day" : "is-range"}`} dir={isAr ? "rtl" : "ltr"}>
-      {/* Stable operational scan: decision (right) → explanation (center) → action (left). */}
+      {/* Stable operational scan: decide first, then explain and act. */}
       <div className={`rased-dashboard-grid ${rightColumnCollapsed ? "is-context-collapsed" : ""}`} dir="ltr">
+        {isDay && !rightColumnCollapsed ? (
+          <section className="rased-decision-zone is-command-band" dir={isAr ? "rtl" : "ltr"}>
+            <UpcomingPeakAlerts
+              portCd={portCdNum}
+              date={selectedDate}
+              lang={lang}
+              activeGroup={activeGroup}
+              showDetailsAction={false}
+              onInspectPeak={(d) => onDrilldownDateChange(d)}
+            />
+          </section>
+        ) : null}
+
         <section className="rased-operational-field">
           <section className="rased-resource-zone" dir={isAr ? "rtl" : "ltr"}>
             <div className="rased-dash-col-head rased-resource-zone-head">
@@ -810,7 +823,7 @@ export function RasedDashboard({
                     date={selectedDate}
                     lang={lang}
                     mode={shellTheme}
-                    height={Math.min(chartHeight, 320)}
+                    height={Math.min(chartHeight, 360)}
                   />
                 ) : forecastLoading && windowed.length === 0 ? (
                   <div className="rased-dual-empty">{isAr ? "جارٍ التحميل…" : "Loading…"}</div>
@@ -855,18 +868,6 @@ export function RasedDashboard({
 
           {!rightColumnCollapsed ? (
             <aside className="rased-operational-rail" dir={isAr ? "rtl" : "ltr"}>
-              {isDay ? (
-                <section className="rased-decision-zone is-rail">
-                  <UpcomingPeakAlerts
-                    portCd={portCdNum}
-                    date={selectedDate}
-                    lang={lang}
-                    activeGroup={activeGroup}
-                    showDetailsAction={false}
-                    onInspectPeak={(d) => onDrilldownDateChange(d)}
-                  />
-                </section>
-              ) : null}
               <div className={`rased-dash-context ${isDay ? "is-day" : "is-range"}`}>
                 <InfluencingEventsPanel
                   portCd={portCdNum}

@@ -10796,10 +10796,41 @@
 
 .rased-redesign-v02 .rased-dashboard-grid,
 .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed {
-  display: block;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 10px;
   height: 100%;
   min-height: 0;
+  padding: 12px 14px 18px;
+  box-sizing: border-box;
   overflow: hidden;
+}
+
+.rased-redesign-v02 .rased-dashboard.is-day .rased-dashboard-grid:not(.is-context-collapsed) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.rased-redesign-v02 .rased-decision-zone.is-command-band {
+  min-width: 0;
+  min-height: 0;
+  max-height: 132px;
+}
+
+.rased-redesign-v02 .rased-decision-zone.is-command-band .rased-peak-alerts {
+  height: 100%;
+  min-height: 104px;
+  padding: 10px 12px;
+  grid-template-columns: minmax(220px, 0.72fr) minmax(0, 2.28fr);
+}
+
+.rased-redesign-v02 .rased-decision-zone.is-command-band .rased-peak-alert-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rased-redesign-v02 .rased-decision-zone.is-command-band .rased-peak-alert {
+  min-height: 78px;
 }
 
 .rased-redesign-v02 .rased-operational-field,
@@ -10991,16 +11022,12 @@
 .rased-redesign-v02 .rased-operational-rail {
   grid-column: 3;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
   border-inline-start: 1px solid rgba(71, 122, 130, 0.46);
-}
-
-.rased-redesign-v02 .rased-dashboard.is-range .rased-operational-rail {
-  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .rased-redesign-v02 .rased-operational-rail > .rased-decision-zone,
@@ -11050,6 +11077,24 @@
   padding: 12px;
   overflow: hidden;
   border-bottom: 1px solid rgba(71, 122, 130, 0.46);
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-events-calendar-panel.is-day {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-events-selected-panel.is-immediate {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-events-selected-panel.is-immediate .rased-events-selected-list {
+  height: 100%;
+  min-height: 0;
 }
 
 .rased-redesign-v02 .rased-operational-rail > .rased-resource-shift-card {
