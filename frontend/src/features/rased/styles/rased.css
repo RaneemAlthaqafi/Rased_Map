@@ -10782,3 +10782,347 @@
     transform: none;
   }
 }
+
+/* =========================================================================
+   v0.5 · Operational triad
+   One stable viewport: act (resources), understand (forecast), decide
+   (alerts/events/shift). The three regions share one frame and use internal
+   scrolling, so decision context never falls below the fold.
+   ========================================================================= */
+.rased-redesign-v02 .rased-dashboard {
+  --resource-rail: clamp(380px, 23vw, 440px);
+  --decision-rail: clamp(360px, 22vw, 420px);
+}
+
+.rased-redesign-v02 .rased-dashboard-grid,
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed {
+  display: block;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rased-redesign-v02 .rased-operational-field,
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field {
+  display: grid;
+  grid-template-columns: var(--resource-rail) minmax(0, 1fr) var(--decision-rail);
+  gap: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgba(71, 122, 130, 0.62);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--decision-surface) 72%, transparent);
+}
+
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field {
+  grid-template-columns: var(--resource-rail) minmax(0, 1fr);
+}
+
+.rased-redesign-v02 .rased-resource-zone,
+.rased-redesign-v02 .rased-analysis-zone,
+.rased-redesign-v02 .rased-operational-rail {
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.rased-redesign-v02 .rased-resource-zone {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 14px;
+  overflow: hidden;
+  border: 0;
+  border-inline-end: 1px solid rgba(71, 122, 130, 0.46);
+}
+
+.rased-redesign-v02 .rased-resource-zone-head {
+  flex: 0 0 auto;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 0 0 11px;
+  border-bottom: 1px solid rgba(71, 122, 130, 0.38);
+}
+
+.rased-redesign-v02 .rased-resource-zone-body {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+.rased-redesign-v02 .rased-resource-zone-body > .rased-dash-gmo-table {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+}
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-table-wrap,
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-table-scroll {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+}
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-table-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+/* A narrow operational rail is read as a list, not a squeezed five-column table. */
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table,
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody {
+  display: block;
+  width: 100%;
+}
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody {
+  display: grid;
+  gap: 8px;
+}
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "direction shift"
+    "procedure procedure"
+    "lanes employees";
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid rgba(126, 239, 229, 0.18);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody td {
+  display: flex;
+  min-width: 0;
+  min-height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 0;
+  white-space: normal;
+  text-align: start;
+}
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody td::before {
+  content: attr(data-label);
+  flex: 0 1 auto;
+  color: var(--decision-text-secondary);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody td:nth-child(1) { grid-area: direction; }
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody td:nth-child(2) { grid-area: procedure; }
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody td:nth-child(3) { grid-area: shift; }
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody td:nth-child(4) { grid-area: lanes; }
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody td:nth-child(5) { grid-area: employees; }
+
+.rased-redesign-v02 .rased-resource-zone .rased-qmo-flat-table tbody td.is-number {
+  text-align: start;
+}
+
+.rased-redesign-v02 .rased-analysis-zone {
+  grid-column: 2;
+  display: block;
+  height: 100%;
+  padding: 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-center {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-main,
+.rased-redesign-v02 .rased-analysis-zone .rased-dash-secondary {
+  width: 100%;
+  max-width: none;
+}
+
+.rased-redesign-v02 .rased-dashboard.is-day .rased-analysis-zone .rased-dash-center {
+  display: block;
+}
+
+.rased-redesign-v02 .rased-dashboard.is-day .rased-analysis-zone .rased-dash-main {
+  max-height: 360px;
+}
+
+.rased-redesign-v02 .rased-operational-rail {
+  grid-column: 3;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-inline-start: 1px solid rgba(71, 122, 130, 0.46);
+}
+
+.rased-redesign-v02 .rased-dashboard.is-range .rased-operational-rail {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.rased-redesign-v02 .rased-operational-rail > .rased-decision-zone,
+.rased-redesign-v02 .rased-operational-rail > .rased-dash-context,
+.rased-redesign-v02 .rased-operational-rail > .rased-resource-shift-card {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.rased-redesign-v02 .rased-operational-rail > .rased-decision-zone {
+  max-height: 230px;
+  padding: 12px;
+  overflow: hidden;
+  border-bottom: 1px solid rgba(71, 122, 130, 0.46);
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-decision-zone .rased-peak-alerts {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-decision-zone .rased-peak-alerts-head {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.rased-redesign-v02 .rased-operational-rail .rased-decision-zone .rased-peak-alert-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.rased-redesign-v02 .rased-operational-rail > .rased-dash-context {
+  min-height: 0;
+  padding: 12px;
+  overflow: hidden;
+  border-bottom: 1px solid rgba(71, 122, 130, 0.46);
+}
+
+.rased-redesign-v02 .rased-operational-rail > .rased-resource-shift-card {
+  padding: 12px;
+}
+
+.rased-redesign-v02 .rased-operational-field > .rased-dash-collapse-toggle {
+  right: calc(var(--decision-rail) - 17px);
+  top: 50%;
+}
+
+.rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field > .rased-dash-collapse-toggle {
+  right: 0;
+}
+
+.rased-redesign-v02.rased-shell-light .rased-operational-field {
+  border-color: rgba(103, 133, 141, 0.5);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.rased-redesign-v02.rased-shell-light .rased-resource-zone,
+.rased-redesign-v02.rased-shell-light .rased-operational-rail,
+.rased-redesign-v02.rased-shell-light .rased-operational-rail > .rased-decision-zone,
+.rased-redesign-v02.rased-shell-light .rased-operational-rail > .rased-dash-context {
+  border-color: rgba(103, 133, 141, 0.38);
+}
+
+@media (max-width: 1450px) {
+  .rased-redesign-v02 .rased-dashboard {
+    --resource-rail: 360px;
+    --decision-rail: 360px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .rased-redesign-v02 .rased-dashboard {
+    --resource-rail: 330px;
+    --decision-rail: 310px;
+  }
+}
+
+@media (max-width: 1040px) {
+  .rased-redesign-v02 .rased-dashboard-grid,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed {
+    height: auto;
+    overflow-y: auto;
+  }
+
+  .rased-redesign-v02 .rased-operational-field,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    overflow: visible;
+  }
+
+  .rased-redesign-v02 .rased-operational-rail,
+  .rased-redesign-v02 .rased-resource-zone,
+  .rased-redesign-v02 .rased-analysis-zone {
+    grid-column: 1;
+    height: auto;
+    overflow: visible;
+    border-inline: 0;
+    border-bottom: 1px solid rgba(71, 122, 130, 0.46);
+  }
+
+  .rased-redesign-v02 .rased-operational-rail { grid-row: 1; }
+  .rased-redesign-v02 .rased-analysis-zone { grid-row: 2; }
+  .rased-redesign-v02 .rased-resource-zone { grid-row: 3; min-height: 520px; }
+
+  .rased-redesign-v02 .rased-operational-field > .rased-dash-collapse-toggle,
+  .rased-redesign-v02 .rased-dashboard-grid.is-context-collapsed .rased-operational-field > .rased-dash-collapse-toggle {
+    right: 8px;
+    top: 8px;
+    transform: none;
+  }
+}
