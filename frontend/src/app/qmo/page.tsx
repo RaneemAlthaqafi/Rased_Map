@@ -18,8 +18,8 @@ import {
   fetchQmoShifts,
   syncQmoRasedVolume,
   uploadQmoData,
-  updateQmoPortConfig,
   updateQmoEmployee,
+  updateQmoPortConfig,
   type QmoDailyMetricResult,
   type QmoEmployeeRow,
   type QmoLaneResult,
@@ -34,24 +34,170 @@ type BusyAction =
   | "scenario"
   | "sync"
   | "save-config"
-  | "save-employee"
   | "calculate"
-  | "preview"
+  | "results"
   | "upload"
   | "calculate-all"
   | null;
 
-type PreviewTab = "lanes" | "daily" | "shifts";
+type DetailTab = "shifts" | "lanes" | "daily";
+type Lang = "ar" | "en";
 
-function toNumber(value: string, fallback: number) {
-  const n = Number(value);
-  return Number.isFinite(n) ? Math.max(0, n) : fallback;
+const SHIFT_META = [
+  { id: "1", ar: "المناوبة الأولى", en: "Shift 1", time: "07:00–15:00", key: "shift1" as const },
+  { id: "2", ar: "المناوبة الثانية", en: "Shift 2", time: "15:00–23:00", key: "shift2" as const },
+  { id: "3", ar: "المناوبة الثالثة", en: "Shift 3", time: "23:00–07:00", key: "shift3" as const },
+];
+
+const PORT_NAMES_AR: Record<string, string> = {
+  "al batha": "البطحاء",
+  "al bathaa": "البطحاء",
+  "al ruqai": "الرقعي",
+  "al raqi": "الرقعي",
+  "al raqee": "الرقعي",
+  "al khafji": "الخفجي",
+  salwa: "سلوى",
+  selwa: "سلوى",
+  "rub al khali": "الربع الخالي",
+  "rubal khali": "الربع الخالي",
+  "halat ammar": "حالة عمار",
+  "halet ammar": "حالة عمار",
+  "al durra": "الدرة",
+  "al wadiah": "الوديعة",
+  "king fahd causeway": "جسر الملك فهد",
+  "jadeedat arar": "جديدة عرعر",
+  "jadidat arar": "جديدة عرعر",
+  "jadidah arar": "جديدة عرعر",
+  "al hadithah": "الحديثة",
+  "al haditha": "الحديثة",
+};
+
+const ROLE_NAMES_AR: Record<string, string> = {
+  inspector: "مفتش",
+  registrar: "مسجل",
+  "k9 specialist": "مختص تفتيش أمني",
+  "xray specialist": "مختص أشعة",
+};
+
+const STAGE_NAMES_AR: Record<string, string> = {
+  clearance: "فسح",
+  "inspection k9": "تفتيش أمني",
+  "manual inspection": "تفتيش يدوي",
+  registration: "تسجيل",
+  sorting: "فرز",
+  "x ray": "أشعة",
+  xray: "أشعة",
+  passport: "جوازات",
+  insurance: "تأمين",
+};
+
+function normalize(value: string | null | undefined) {
+  return (value ?? "")
+    .toLowerCase()
+    .replace(/[’'_-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function scenarioLabel(scenario: QmoScenario, lang: "ar" | "en") {
-  return scenario.is_baseline
-    ? (lang === "ar" ? `الإعداد الأساسي #${scenario.id}` : `Baseline #${scenario.id}`)
-    : (lang === "ar" ? `السيناريو #${scenario.id}` : `Scenario #${scenario.id}`);
+function toNumber(value: string, fallback: number) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, Math.round(number)) : fallback;
+}
+
+function portLabel(port: string, lang: Lang) {
+  return lang === "ar" ? PORT_NAMES_AR[normalize(port)] ?? port : port;
+}
+
+function roleLabel(role: string | null, lang: Lang) {
+  if (!role) return lang === "ar" ? "غير محدد" : "Not set";
+  return lang === "ar" ? ROLE_NAMES_AR[normalize(role)] ?? role : role;
+}
+
+function laneLabel(value: string, lang: Lang) {
+  if (lang === "en") return value;
+  const key = normalize(value);
+  if (key.includes("passenger")) return "مسافرون";
+  if (key.includes("cargo") || key.includes("truck")) return "شاحنات";
+  return value;
+}
+
+function directionLabel(value: string, lang: Lang) {
+  if (lang === "en") return value;
+  const key = normalize(value);
+  if (key.includes("arrival") || key.includes("import")) return "وارد";
+  if (key.includes("departure") || key.includes("export")) return "صادر";
+  return value;
+}
+
+function stageLabel(value: string, lang: Lang) {
+  return lang === "ar" ? STAGE_NAMES_AR[normalize(value)] ?? value : value;
+}
+
+function statusKey(value: string | null | undefined) {
+  const key = normalize(value);
+  if (key.includes("critical") || key.includes("severe")) return "critical";
+  if (key.includes("warning") || key.includes("attention")) return "warning";
+  return "normal";
+}
+
+function statusLabel(value: string | null | undefined, lang: Lang) {
+  const key = statusKey(value);
+  if (lang === "en") return key === "critical" ? "Needs action" : key === "warning" ? "Monitor" : "Ready";
+  return key === "critical" ? "يحتاج إجراء" : key === "warning" ? "تحت المتابعة" : "جاهز";
+}
+
+function shiftLabel(value: string, lang: Lang) {
+  const match = value.match(/(1|2|3)/)?.[1];
+  const shift = SHIFT_META.find((item) => item.id === match);
+  return shift ? (lang === "ar" ? shift.ar : shift.en) : value;
+}
+
+function scenarioLabel(scenario: QmoScenario, lang: Lang) {
+  if (scenario.is_baseline) return lang === "ar" ? "الإعداد المعتمد" : "Approved baseline";
+  return lang === "ar" ? `خطة محفوظة ${scenario.id}` : `Saved plan ${scenario.id}`;
+}
+
+function employeeSignature(rows: QmoEmployeeRow[]) {
+  return rows.map((row) => `${row.id}:${row.shift1}:${row.shift2}:${row.shift3}`).join("|");
+}
+
+function formatNumber(value: number | null | undefined, lang: Lang, maximumFractionDigits = 0) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-US", { maximumFractionDigits }).format(value);
+}
+
+function errorText(error: unknown, lang: Lang) {
+  const detail = error instanceof Error ? error.message : String(error);
+  const summary = lang === "ar"
+    ? "تعذر إكمال العملية. تحقق من الاتصال ثم أعد المحاولة."
+    : "The action could not be completed. Check the connection and try again.";
+  return { summary, detail };
+}
+
+interface ShiftSummary {
+  id: string;
+  label: string;
+  time: string;
+  lanes: number;
+  staff: number;
+  utilization: number | null;
+  status: "critical" | "warning" | "normal";
+}
+
+function buildShiftSummary(rows: QmoShiftResult[], lang: Lang): ShiftSummary[] {
+  return SHIFT_META.map((shift) => {
+    const matching = rows.filter((row) => row.shift.match(/(1|2|3)/)?.[1] === shift.id);
+    const statuses = matching.map((row) => statusKey(row.status));
+    return {
+      id: shift.id,
+      label: lang === "ar" ? shift.ar : shift.en,
+      time: shift.time,
+      lanes: matching.reduce((total, row) => total + (row.lanesOpen ?? 0), 0),
+      staff: matching.reduce((total, row) => total + (row.employeesAssigned ?? 0), 0),
+      utilization: matching.length ? Math.max(...matching.map((row) => row.utilizationPct ?? 0)) : null,
+      status: statuses.includes("critical") ? "critical" : statuses.includes("warning") ? "warning" : "normal",
+    };
+  });
 }
 
 function QmoWorkspace() {
@@ -60,20 +206,19 @@ function QmoWorkspace() {
   const user = useMemo(() => getRasedAuthUser(), []);
   const isAdmin = user?.role === "admin";
   const adminRequested = searchParams.get("mode") === "admin";
-  const adminMode = isAdmin;
   const [scenarios, setScenarios] = useState<QmoScenario[]>([]);
   const [scenarioId, setScenarioId] = useState<number | null>(null);
   const [allConfig, setAllConfig] = useState<QmoPortConfigRow[]>([]);
   const [configRows, setConfigRows] = useState<QmoPortConfigRow[]>([]);
   const [employees, setEmployees] = useState<QmoEmployeeRow[]>([]);
+  const [savedEmployeeSignature, setSavedEmployeeSignature] = useState("");
   const [selectedPort, setSelectedPort] = useState("");
-  const [dateFilter, setDateFilter] = useState("");
-  const [hourFilter, setHourFilter] = useState("");
+  const [selectedDate, setSelectedDate] = useState("");
   const [busy, setBusy] = useState<BusyAction>("loading");
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ summary: string; detail: string } | null>(null);
   const [runResult, setRunResult] = useState<QmoRunResult | null>(null);
-  const [tab, setTab] = useState<PreviewTab>("lanes");
+  const [detailTab, setDetailTab] = useState<DetailTab>("shifts");
   const [lanes, setLanes] = useState<QmoLaneResult[]>([]);
   const [dailyMetrics, setDailyMetrics] = useState<QmoDailyMetricResult[]>([]);
   const [shifts, setShifts] = useState<QmoShiftResult[]>([]);
@@ -81,32 +226,46 @@ function QmoWorkspace() {
   const [volumeFile, setVolumeFile] = useState<File | null>(null);
 
   const t = useCallback((ar: string, en: string) => lang === "ar" ? ar : en, [lang]);
-
-  const selectedScenario = useMemo(
-    () => scenarios.find((s) => s.id === scenarioId) ?? null,
-    [scenarioId, scenarios],
-  );
-  const canEditPortConfig = adminMode && !!selectedScenario?.is_baseline;
-  const canEditEmployees = !!selectedScenario && (adminMode ? selectedScenario.is_baseline : !selectedScenario.is_baseline);
-  const ports = useMemo(
-    () => Array.from(new Set(allConfig.map((row) => row.portName))).sort(),
-    [allConfig],
-  );
+  const selectedScenario = useMemo(() => scenarios.find((scenario) => scenario.id === scenarioId) ?? null, [scenarioId, scenarios]);
+  const canEditPortConfig = isAdmin && Boolean(selectedScenario?.is_baseline);
+  const canEditEmployees = Boolean(selectedScenario) && (isAdmin ? Boolean(selectedScenario?.is_baseline) : !selectedScenario?.is_baseline);
+  const hasEmployeeChanges = employeeSignature(employees) !== savedEmployeeSignature;
+  const ports = useMemo(() => Array.from(new Set(allConfig.map((row) => row.portName))).sort(), [allConfig]);
+  const availableDates = useMemo(() => {
+    const values = new Set<string>();
+    lanes.forEach((row) => values.add(row.date));
+    shifts.forEach((row) => values.add(row.date));
+    dailyMetrics.forEach((row) => values.add(row.date));
+    return Array.from(values).filter(Boolean).sort();
+  }, [dailyMetrics, lanes, shifts]);
+  const decisionDates = useMemo(() => Array.from(new Set(shifts.map((row) => row.date))).filter(Boolean).sort(), [shifts]);
+  // Historical QMO summaries can be aggregate rows without a date. They remain
+  // valid for the selected result window and must not disappear behind a date filter.
+  const visibleShifts = useMemo(() => shifts.filter((row) => !selectedDate || !row.date || row.date === selectedDate), [selectedDate, shifts]);
+  const visibleLanes = useMemo(() => lanes.filter((row) => !selectedDate || row.date === selectedDate), [lanes, selectedDate]);
+  const visibleDaily = useMemo(() => dailyMetrics.filter((row) => !selectedDate || row.date === selectedDate), [dailyMetrics, selectedDate]);
+  const shiftSummary = useMemo(() => buildShiftSummary(visibleShifts, lang), [lang, visibleShifts]);
+  const focusShift = useMemo(() => shiftSummary.reduce<ShiftSummary | null>((current, shift) => {
+    if (!current) return shift;
+    const rank = { normal: 0, warning: 1, critical: 2 };
+    if (rank[shift.status] !== rank[current.status]) return rank[shift.status] > rank[current.status] ? shift : current;
+    return (shift.utilization ?? 0) > (current.utilization ?? 0) ? shift : current;
+  }, null), [shiftSummary]);
 
   const loadScenarios = useCallback(async () => {
     setBusy("loading");
     setError(null);
     try {
       const rows = await fetchQmoScenarios();
-      const visible = rows.filter((scenario) => adminMode ? scenario.is_baseline : !scenario.is_baseline);
+      const visible = rows.filter((scenario) => isAdmin ? scenario.is_baseline : !scenario.is_baseline);
       setScenarios(visible);
       setScenarioId((current) => visible.some((scenario) => scenario.id === current) ? current : visible[0]?.id ?? null);
-    } catch (e) {
-      setError(String(e));
+    } catch (caught) {
+      setError(errorText(caught, lang));
     } finally {
       setBusy(null);
     }
-  }, [adminMode]);
+  }, [isAdmin, lang]);
 
   const loadScenarioConfig = useCallback(async (id: number) => {
     setBusy("loading");
@@ -114,22 +273,20 @@ function QmoWorkspace() {
     try {
       const rows = await fetchQmoPortConfig(id);
       setAllConfig(rows);
-      const nextPort = selectedPort && rows.some((row) => row.portName === selectedPort)
-        ? selectedPort
-        : rows[0]?.portName ?? "";
-      setSelectedPort(nextPort);
-    } catch (e) {
-      setError(String(e));
+      setSelectedPort((current) => current && rows.some((row) => row.portName === current) ? current : rows[0]?.portName ?? "");
+    } catch (caught) {
+      setError(errorText(caught, lang));
       setAllConfig([]);
     } finally {
       setBusy(null);
     }
-  }, [selectedPort]);
+  }, [lang]);
 
   const loadPortRows = useCallback(async (id: number, portName: string) => {
     if (!portName) {
       setConfigRows([]);
       setEmployees([]);
+      setSavedEmployeeSignature("");
       return;
     }
     setBusy("loading");
@@ -141,30 +298,59 @@ function QmoWorkspace() {
       ]);
       setConfigRows(config);
       setEmployees(employeeRows);
-    } catch (e) {
-      setError(String(e));
+      setSavedEmployeeSignature(employeeSignature(employeeRows));
+    } catch (caught) {
+      setError(errorText(caught, lang));
       setConfigRows([]);
       setEmployees([]);
+      setSavedEmployeeSignature("");
     } finally {
       setBusy(null);
     }
-  }, []);
+  }, [lang]);
 
-  useEffect(() => {
-    loadScenarios();
-  }, [loadScenarios]);
-
-  useEffect(() => {
-    if (scenarioId != null) {
-      loadScenarioConfig(scenarioId);
+  const loadResults = useCallback(async (id: number, portName: string, silent = false) => {
+    if (!portName) return;
+    if (!silent) setBusy("results");
+    setError(null);
+    try {
+      const [laneRows, dailyRows, shiftRows] = await Promise.all([
+        fetchQmoLanes(id, portName, { limit: 500 }),
+        fetchQmoDailyMetrics(id, portName),
+        fetchQmoShifts(id, portName),
+      ]);
+      setLanes(laneRows);
+      setDailyMetrics(dailyRows);
+      setShifts(shiftRows);
+      const resultDates = Array.from(new Set([...shiftRows, ...dailyRows, ...laneRows].map((row) => row.date))).filter(Boolean).sort();
+      const decisionDates = Array.from(new Set(shiftRows.map((row) => row.date))).filter(Boolean).sort();
+      setSelectedDate((current) => {
+        if (current && decisionDates.includes(current)) return current;
+        return decisionDates.at(-1) ?? resultDates.at(-1) ?? "";
+      });
+    } catch (caught) {
+      setError(errorText(caught, lang));
+      setLanes([]);
+      setDailyMetrics([]);
+      setShifts([]);
+    } finally {
+      if (!silent) setBusy(null);
     }
-  }, [scenarioId, loadScenarioConfig]);
+  }, [lang]);
 
+  useEffect(() => { void loadScenarios(); }, [loadScenarios]);
+  useEffect(() => { if (scenarioId != null) void loadScenarioConfig(scenarioId); }, [scenarioId, loadScenarioConfig]);
   useEffect(() => {
-    if (scenarioId != null) {
-      loadPortRows(scenarioId, selectedPort);
+    if (scenarioId != null && selectedPort) {
+      void loadPortRows(scenarioId, selectedPort);
+      if (selectedScenario?.has_results) void loadResults(scenarioId, selectedPort, true);
+      else {
+        setLanes([]);
+        setDailyMetrics([]);
+        setShifts([]);
+      }
     }
-  }, [scenarioId, selectedPort, loadPortRows]);
+  }, [loadPortRows, loadResults, scenarioId, selectedPort, selectedScenario?.has_results]);
 
   const createScenario = async () => {
     setBusy("scenario");
@@ -175,9 +361,40 @@ function QmoWorkspace() {
       const rows = await fetchQmoScenarios();
       setScenarios(rows.filter((row) => !row.is_baseline));
       setScenarioId(scenario.id);
-      setMessage(t(`تم إنشاء السيناريو #${scenario.id}`, `Scenario #${scenario.id} created`));
-    } catch (e) {
-      setError(String(e));
+      setMessage(t("تم إنشاء خطة موارد جديدة.", "A new resource plan was created."));
+    } catch (caught) {
+      setError(errorText(caught, lang));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveEmployeeChanges = async () => {
+    if (!scenarioId || !canEditEmployees || !hasEmployeeChanges) return;
+    const savedRows = new Set(savedEmployeeSignature.split("|"));
+    const changedRows = employees.filter((row) => !savedRows.has(`${row.id}:${row.shift1}:${row.shift2}:${row.shift3}`));
+    await Promise.all(changedRows.map((row) => updateQmoEmployee(scenarioId, row.id, {
+      shift_1: row.shift1,
+      shift_2: row.shift2,
+      shift_3: row.shift3,
+    })));
+    setSavedEmployeeSignature(employeeSignature(employees));
+  };
+
+  const saveAndCalculate = async () => {
+    if (!scenarioId || !selectedPort) return;
+    setBusy("calculate");
+    setError(null);
+    setMessage(null);
+    try {
+      await saveEmployeeChanges();
+      const result = await calculateQmoScenario(scenarioId, { port_name: selectedPort });
+      setRunResult(result);
+      await loadResults(scenarioId, selectedPort, true);
+      setScenarios((rows) => rows.map((scenario) => scenario.id === scenarioId ? { ...scenario, has_results: true } : scenario));
+      setMessage(t("تم حفظ الأعداد وتحديث احتياج المنفذ.", "Staffing was saved and the port requirement was updated."));
+    } catch (caught) {
+      setError(errorText(caught, lang));
     } finally {
       setBusy(null);
     }
@@ -189,79 +406,10 @@ function QmoWorkspace() {
     setMessage(null);
     try {
       await syncQmoRasedVolume();
-      setRunResult(null);
-      setLanes([]);
-      setDailyMetrics([]);
-      setShifts([]);
-      setMessage(t("تمت مزامنة توقعات راصد مع مدخلات QMO", "Rased volume synced into QMO inputs"));
+      setMessage(t("تمت مزامنة توقعات راصد مع بيانات الاحتياج.", "Rased forecasts were synchronized with QMO."));
       await loadScenarios();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const saveEmployeeRow = async (row: QmoEmployeeRow) => {
-    if (!scenarioId || !canEditEmployees) return;
-    setBusy("save-employee");
-    setError(null);
-    setMessage(null);
-    try {
-      await updateQmoEmployee(scenarioId, row.id, {
-        shift_1: row.shift1,
-        shift_2: row.shift2,
-        shift_3: row.shift3,
-      });
-      setRunResult(null);
-      setMessage(t("تم حفظ أعداد الموظفين", "Employee shifts saved"));
-      await loadPortRows(scenarioId, selectedPort);
-      await loadScenarios();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const saveConfigRow = async (row: QmoPortConfigRow) => {
-    if (!scenarioId || !canEditPortConfig) return;
-    setBusy("save-config");
-    setError(null);
-    setMessage(null);
-    try {
-      await updateQmoPortConfig(scenarioId, row.id, {
-        stage_pct: row.stagePct,
-        num_lanes: row.numLanes,
-        process_time_sec: row.processTimeSec,
-        max_wait_min: row.maxWaitMin,
-        lanes_per_employee: row.lanesPerEmployee,
-        employee_role: row.employeeRole,
-      });
-      setRunResult(null);
-      setMessage(t("تم حفظ إعدادات المنفذ الأساسية", "Baseline port configuration saved"));
-      await loadPortRows(scenarioId, selectedPort);
-      await loadScenarios();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const calculate = async () => {
-    if (!scenarioId || !selectedPort) return;
-    setBusy("calculate");
-    setError(null);
-    setMessage(null);
-    try {
-      const result = await calculateQmoScenario(scenarioId, { port_name: selectedPort });
-      setRunResult(result);
-      setMessage(t("تم الحساب وحفظ النتائج", "Calculation saved"));
-      await loadScenarios();
-      await loadPreview(tab);
-    } catch (e) {
-      setError(String(e));
+    } catch (caught) {
+      setError(errorText(caught, lang));
     } finally {
       setBusy(null);
     }
@@ -273,19 +421,15 @@ function QmoWorkspace() {
     setError(null);
     setMessage(null);
     try {
-      const result = await uploadQmoData({
-        employee_file: employeeFile ?? undefined,
-        volume_file: volumeFile ?? undefined,
-      });
+      const result = await uploadQmoData({ employee_file: employeeFile ?? undefined, volume_file: volumeFile ?? undefined });
       setScenarioId(result.baseline_id);
-      setRunResult(null);
-      setMessage(
-        `Baseline updated: ${result.port_config_rows ?? 0} config, ${result.employee_rows ?? 0} employee, ${result.volume_rows ?? 0} volume rows imported`,
-      );
+      setEmployeeFile(null);
+      setVolumeFile(null);
+      setMessage(t("تم تحديث البيانات المعتمدة بنجاح.", "The approved data was updated successfully."));
       await loadScenarios();
       await loadScenarioConfig(result.baseline_id);
-    } catch (e) {
-      setError(String(e));
+    } catch (caught) {
+      setError(errorText(caught, lang));
     } finally {
       setBusy(null);
     }
@@ -299,74 +443,63 @@ function QmoWorkspace() {
     try {
       const result = await calculateQmoScenario(scenarioId);
       setRunResult(result);
-      setMessage(`All ports calculated and saved (${result.lanes_rows} lane rows across ${result.dates_processed} dates)`);
-      await loadScenarios();
-      if (selectedPort) await loadPreview(tab);
-    } catch (e) {
-      setError(String(e));
+      if (selectedPort) await loadResults(scenarioId, selectedPort, true);
+      setMessage(t("تم تحديث نتائج جميع المنافذ.", "All port results were updated."));
+    } catch (caught) {
+      setError(errorText(caught, lang));
     } finally {
       setBusy(null);
     }
   };
 
-  const loadPreview = async (nextTab: PreviewTab = tab) => {
-    if (!scenarioId || !selectedPort) return;
-    setBusy("preview");
+  const saveConfigRow = async (row: QmoPortConfigRow) => {
+    if (!scenarioId || !canEditPortConfig) return;
+    setBusy("save-config");
     setError(null);
-    const hour = hourFilter === "" ? undefined : toNumber(hourFilter, 0);
-    const shared = { date: dateFilter || undefined, hour, limit: 100 };
     try {
-      if (nextTab === "lanes") {
-        const rows = await fetchQmoLanes(scenarioId, selectedPort, shared);
-        setLanes(rows);
-      } else if (nextTab === "daily") {
-        const rows = await fetchQmoDailyMetrics(scenarioId, selectedPort);
-        setDailyMetrics(rows);
-      } else {
-        const rows = await fetchQmoShifts(scenarioId, selectedPort, { date: dateFilter || undefined });
-        setShifts(rows);
-      }
-    } catch (e) {
-      setError(String(e));
+      await updateQmoPortConfig(scenarioId, row.id, {
+        stage_pct: row.stagePct,
+        num_lanes: row.numLanes,
+        process_time_sec: row.processTimeSec,
+        max_wait_min: row.maxWaitMin,
+        lanes_per_employee: row.lanesPerEmployee,
+        employee_role: row.employeeRole,
+      });
+      setMessage(t("تم حفظ إعداد المرحلة.", "Stage settings were saved."));
+    } catch (caught) {
+      setError(errorText(caught, lang));
     } finally {
       setBusy(null);
     }
   };
 
-  const updateConfigLocal = (id: number, patch: Partial<QmoPortConfigRow>) => {
-    setConfigRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
-  };
-
-  const updateEmployeeLocal = (id: number, patch: Partial<QmoEmployeeRow>) => {
-    setEmployees((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
-  };
-
-  const setPreviewTab = (nextTab: PreviewTab) => {
-    setTab(nextTab);
-    loadPreview(nextTab);
-  };
+  const updateConfigLocal = (id: number, patch: Partial<QmoPortConfigRow>) => setConfigRows((rows) => rows.map((row) => row.id === id ? { ...row, ...patch } : row));
+  const updateEmployeeLocal = (id: number, patch: Partial<QmoEmployeeRow>) => setEmployees((rows) => rows.map((row) => row.id === id ? { ...row, ...patch } : row));
 
   if (adminRequested && !isAdmin) {
     return (
-      <main className="qmo-page">
+      <main className="qmo-page" dir={lang === "ar" ? "rtl" : "ltr"}>
         <section className="qmo-access-denied" role="alert">
           <h1>{t("هذه الصفحة مخصصة للمشرفين", "Administrator access required")}</h1>
-          <p>{t("لا يمنح رابط الصفحة صلاحيات إدارية. استخدم حسابًا مخولًا.", "The URL does not grant administrative permissions. Use an authorized account.")}</p>
-          <Link href="/qmo">{t("العودة إلى سيناريوهات المنفذ", "Back to port scenarios")}</Link>
+          <p>{t("الرابط لا يمنح صلاحيات إضافية. استخدم حسابًا مخولًا.", "The URL does not grant additional permissions. Use an authorized account.")}</p>
+          <Link href="/qmo">{t("العودة إلى تخطيط الموارد", "Back to resource planning")}</Link>
         </section>
       </main>
     );
   }
 
+  const hasResults = lanes.length > 0 || shifts.length > 0 || dailyMetrics.length > 0;
+
   return (
     <main className="qmo-page" dir={lang === "ar" ? "rtl" : "ltr"}>
       <header className="qmo-header">
-        <div>
-          <p className="qmo-kicker">{adminMode ? t("إدارة QMO", "QMO Admin") : t("سيناريو QMO", "QMO Manager")}</p>
-          <h1>{adminMode ? t("الإعدادات الأساسية والحساب", "Baseline configuration and calculation") : t("تخطيط الموارد حسب توقع الحركة", "Staffing scenarios from forecast demand")}</h1>
+        <div className="qmo-title-block">
+          <p className="qmo-kicker">QMO</p>
+          <h1>{t("تخطيط احتياج المنفذ", "Port resource planning")}</h1>
+          <p>{t("حدّث أعداد الموظفين ثم احسب احتياج المسارات والمناوبات.", "Update staffing, then calculate lane and shift requirements.")}</p>
         </div>
-        <nav className="qmo-nav">
-          <Link href="/rased">{t("راصد", "Rased")}</Link>
+        <nav className="qmo-nav" aria-label={t("التنقل", "Navigation")}>
+          <Link href="/rased" className="qmo-back-link">{lang === "ar" ? "→" : "←"} {t("العودة إلى راصد", "Back to Rased")}</Link>
           <div className="qmo-language" aria-label={t("اللغة", "Language")}>
             <button type="button" className={lang === "ar" ? "is-active" : ""} onClick={() => setLang("ar")}>العربية</button>
             <button type="button" className={lang === "en" ? "is-active" : ""} onClick={() => setLang("en")}>English</button>
@@ -374,363 +507,88 @@ function QmoWorkspace() {
         </nav>
       </header>
 
-      {adminMode && <section className="qmo-panel qmo-upload-panel" aria-label="QMO data upload">
-        <div className="qmo-section-head">
-          <div>
-            <p className="qmo-kicker">Admin inputs</p>
-            <h2>{t("رفع بيانات الموظفين والحركة", "Upload employee and volume data")}</h2>
-          </div>
-          <span>{t("ملفات CSV", "CSV files")}</span>
+      <section className="qmo-context" aria-labelledby="qmo-context-title">
+        <div className="qmo-context-copy">
+          <span className="qmo-step-number">1</span>
+          <div><h2 id="qmo-context-title">{t("حدد المنفذ", "Choose the port")}</h2><p>{t("ستُحسب النتائج للمنفذ الظاهر هنا فقط.", "Results will be calculated only for the port shown here.")}</p></div>
         </div>
-        <div className="qmo-upload-grid">
-          <label><span>{t("مناوبات الموظفين", "Employee shifts")}</span><input type="file" accept=".csv,text/csv" onChange={(e) => setEmployeeFile(e.target.files?.[0] ?? null)} /></label>
-          <label><span>{t("الحركة بالساعة", "Hourly volume")}</span><input type="file" accept=".csv,text/csv" onChange={(e) => setVolumeFile(e.target.files?.[0] ?? null)} /></label>
-          <button type="button" className="qmo-primary" onClick={uploadInputs} disabled={busy !== null || (!employeeFile && !volumeFile)}>
-            {t("رفع إلى الإعداد الأساسي", "Upload to baseline")}
-          </button>
-        </div>
-        <p className="qmo-upload-help">Uploading a file replaces that baseline dataset. Files left empty remain unchanged.</p>
-      </section>}
-
-      <section className="qmo-toolbar" aria-label="Scenario controls">
-        <label>
-          <span>{t("السيناريو", "Scenario")}</span>
-          <select
-            value={scenarioId ?? ""}
-            onChange={(e) => setScenarioId(Number(e.target.value))}
-            disabled={busy === "loading"}
-          >
-            {scenarios.map((scenario) => (
-              <option key={scenario.id} value={scenario.id}>
-                {scenarioLabel(scenario, lang)} {scenario.has_results ? t("· محسوب", "· saved") : t("· غير محسوب", "· empty")}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label>
-          <span>{t("المنفذ", "Port")}</span>
-          <select value={selectedPort} onChange={(e) => setSelectedPort(e.target.value)}>
-            {ports.map((port) => (
-              <option key={port} value={port}>{port}</option>
-            ))}
-          </select>
-        </label>
-
-        {!adminMode && <button type="button" onClick={createScenario} disabled={busy !== null}>
-          {t("سيناريو جديد", "New scenario")}
-        </button>}
-        {adminMode && <button type="button" onClick={syncVolume} disabled={busy !== null}>
-          {t("مزامنة توقعات راصد", "Sync Rased volume")}
-        </button>}
-        <button type="button" className="qmo-primary" onClick={calculate} disabled={!scenarioId || !selectedPort || busy !== null}>
-          {t("حساب المنفذ", "Run selected port")}
-        </button>
-        {adminMode && <button type="button" className="qmo-primary" onClick={calculateAll} disabled={!scenarioId || busy !== null}>
-          {t("حساب جميع المنافذ", "Run all ports")}
-        </button>}
-      </section>
-
-      {busy === "loading" && scenarios.length === 0 && (
-        <section className="qmo-state" aria-live="polite">
-          <span className="qmo-state-spinner" aria-hidden />
-          {t("جارٍ تحميل بيانات QMO...", "Loading QMO data...")}
-        </section>
-      )}
-
-      {busy !== "loading" && scenarios.length === 0 && !error && (
-        <section className="qmo-state">
-          <h2>{t("لا يوجد سيناريو محفوظ", "No saved scenario")}</h2>
-          <p>{adminMode ? t("تحقق من قاعدة QMO الأساسية.", "Check the QMO baseline database.") : t("أنشئ سيناريو لبدء تخطيط موارد منفذك.", "Create a scenario to start planning resources for your port.")}</p>
-        </section>
-      )}
-
-      {(message || error || adminMode) && (
-        <section className={`qmo-alert ${error ? "is-error" : selectedScenario?.is_baseline ? "is-warn" : "is-ok"}`}>
-          {error ?? message ?? "Admin baseline changes become defaults copied into new manager scenarios."}
-        </section>
-      )}
-
-      <section className="qmo-grid">
-        <div className="qmo-panel">
-          <div className="qmo-section-head">
-            <div>
-              <p className="qmo-kicker">{t("الطاقة التشغيلية", "Capacity config")}</p>
-              <h2>{t("مراحل المعالجة والمسارات", "Port stages and lanes")}</h2>
-            </div>
-            <span>{configRows.length} rows · {canEditPortConfig ? "admin editable" : "read only"}</span>
-          </div>
-          <div className="qmo-table-wrap">
-            <table className="qmo-table">
-              <thead>
-                <tr>
-                  <th>{t("المسار", "Track")}</th>
-                  <th>{t("المرحلة", "Stage")}</th>
-                  <th>{t("نسبة المرحلة", "Stage %")}</th>
-                  <th>{t("المسارات", "Lanes")}</th>
-                  <th>{t("زمن المعالجة", "Process sec")}</th>
-                  <th>{t("أقصى انتظار", "Max wait")}</th>
-                  <th>{t("مسار/موظف", "Lanes / emp")}</th>
-                  <th>{t("الدور", "Role")}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {configRows.map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.laneType} / {row.direction} / {row.typeTrack}</td>
-                    <td>{row.stage}</td>
-                    <td>
-                      <input
-                        type="number"
-                        value={row.stagePct}
-                        disabled={!canEditPortConfig}
-                        onChange={(e) => updateConfigLocal(row.id, { stagePct: toNumber(e.target.value, row.stagePct) })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={row.numLanes}
-                        disabled={!canEditPortConfig}
-                        onChange={(e) => updateConfigLocal(row.id, { numLanes: toNumber(e.target.value, row.numLanes) })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={row.processTimeSec}
-                        disabled={!canEditPortConfig}
-                        onChange={(e) => updateConfigLocal(row.id, { processTimeSec: toNumber(e.target.value, row.processTimeSec) })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={row.maxWaitMin}
-                        disabled={!canEditPortConfig}
-                        onChange={(e) => updateConfigLocal(row.id, { maxWaitMin: toNumber(e.target.value, row.maxWaitMin) })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={row.lanesPerEmployee}
-                        disabled={!canEditPortConfig}
-                        onChange={(e) => updateConfigLocal(row.id, { lanesPerEmployee: toNumber(e.target.value, row.lanesPerEmployee) })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        value={row.employeeRole ?? ""}
-                        disabled={!canEditPortConfig}
-                        onChange={(e) => updateConfigLocal(row.id, { employeeRole: e.target.value || null })}
-                      />
-                    </td>
-                    <td>{canEditPortConfig ? <button type="button" disabled={busy !== null} onClick={() => saveConfigRow(row)}>{t("حفظ", "Save")}</button> : <span aria-label="Read only">{t("للقراءة", "Locked")}</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="qmo-panel">
-          <div className="qmo-section-head">
-            <div>
-              <p className="qmo-kicker">{t("الموارد", "Staffing")}</p>
-              <h2>{t("الموظفون حسب المناوبة", "Employee shifts")}</h2>
-            </div>
-            <span>{employees.length} roles</span>
-          </div>
-          <div className="qmo-table-wrap">
-            <table className="qmo-table">
-              <thead>
-                <tr>
-                  <th>{t("الدور", "Role")}</th>
-                  <th>{t("المناوبة الأولى", "Shift 1")}</th>
-                  <th>{t("المناوبة الثانية", "Shift 2")}</th>
-                  <th>{t("المناوبة الثالثة", "Shift 3")}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {employees.map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.employeeRole}</td>
-                    <td>
-                      <input
-                        type="number"
-                        value={row.shift1}
-                        disabled={!canEditEmployees}
-                        onChange={(e) => updateEmployeeLocal(row.id, { shift1: toNumber(e.target.value, row.shift1) })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={row.shift2}
-                        disabled={!canEditEmployees}
-                        onChange={(e) => updateEmployeeLocal(row.id, { shift2: toNumber(e.target.value, row.shift2) })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={row.shift3}
-                        disabled={!canEditEmployees}
-                        onChange={(e) => updateEmployeeLocal(row.id, { shift3: toNumber(e.target.value, row.shift3) })}
-                      />
-                    </td>
-                    <td>
-                      <button type="button" disabled={!canEditEmployees || busy !== null} onClick={() => saveEmployeeRow(row)}>
-                        {t("حفظ", "Save")}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <section className="qmo-panel">
-        <div className="qmo-section-head">
-          <div>
-            <p className="qmo-kicker">{t("النتائج المحفوظة", "Saved outputs")}</p>
-            <h2>{t("نتائج الحساب", "Calculation results")}</h2>
-          </div>
-          {runResult && (
-            <span>
-              {runResult.lanes_rows} lanes / {runResult.daily_metrics_rows} daily / {runResult.shift_summary_rows} shifts
-            </span>
-          )}
-        </div>
-
-        <div className="qmo-preview-controls">
-          <div className="qmo-tabs">
-            <button type="button" className={tab === "lanes" ? "is-active" : ""} onClick={() => setPreviewTab("lanes")}>{t("المسارات", "Lanes")}</button>
-            <button type="button" className={tab === "daily" ? "is-active" : ""} onClick={() => setPreviewTab("daily")}>{t("اليومي", "Daily")}</button>
-            <button type="button" className={tab === "shifts" ? "is-active" : ""} onClick={() => setPreviewTab("shifts")}>{t("المناوبات", "Shifts")}</button>
-          </div>
-          <label>
-            <span>{t("التاريخ", "Date")}</span>
-            <input value={dateFilter} placeholder="2026-07-05" onChange={(e) => setDateFilter(e.target.value)} />
+        <div className="qmo-context-actions">
+          <label className="qmo-field qmo-port-field">
+            <span>{t("المنفذ", "Port")}</span>
+            {isAdmin ? <select value={selectedPort} onChange={(event) => setSelectedPort(event.target.value)} disabled={busy !== null}>{ports.map((port) => <option key={port} value={port}>{portLabel(port, lang)}</option>)}</select> : <strong>{portLabel(selectedPort, lang) || t("منفذك المسجل", "Your assigned port")}</strong>}
           </label>
-          <label>
-            <span>{t("الساعة", "Hour")}</span>
-            <input type="number" value={hourFilter} onChange={(e) => setHourFilter(e.target.value)} />
-          </label>
-          <button type="button" onClick={() => loadPreview()} disabled={busy !== null}>{t("تحديث", "Refresh")}</button>
-        </div>
-
-        <div className="qmo-table-wrap">
-          {tab === "lanes" && (
-            <table className="qmo-table">
-              <thead>
-                <tr>
-                  <th>{t("التاريخ", "Date")}</th>
-                  <th>{t("الساعة", "Hour")}</th>
-                  <th>{t("المرحلة", "Stage")}</th>
-                  <th>{t("الحركة", "Volume")}</th>
-                  <th>{t("المسارات", "Lanes")}</th>
-                  <th>{t("الموظفون", "Staff")}</th>
-                  <th>{t("الحالة", "Status")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lanes.map((row, index) => (
-                  <tr key={`${row.date}-${row.hour}-${row.stage}-${index}`}>
-                    <td>{row.date}</td>
-                    <td>{row.hour}</td>
-                    <td>{row.stage}</td>
-                    <td>{row.stageVolume}</td>
-                    <td>{row.lanesToOpen}</td>
-                    <td>{row.employeesAssigned}</td>
-                    <td>{row.status}</td>
-                  </tr>
-                ))}
-                {lanes.length === 0 && <tr><td colSpan={7} className="qmo-empty-cell">{t("لا توجد نتائج. شغّل الحساب أولًا.", "No results. Run the calculation first.")}</td></tr>}
-              </tbody>
-            </table>
-          )}
-
-          {tab === "daily" && (
-            <table className="qmo-table">
-              <thead>
-                <tr>
-                  <th>{t("التاريخ", "Date")}</th>
-                  <th>{t("المسار", "Track")}</th>
-                  <th>{t("الاتجاه", "Direction")}</th>
-                  <th>{t("وسيط المعالجة", "Process median")}</th>
-                  <th>{t("متوسط المعالجة", "Process mean")}</th>
-                  <th>{t("وسيط الانتظار", "Wait median")}</th>
-                  <th>{t("متوسط الانتظار", "Wait mean")}</th>
-                  <th>{t("نسبة الانتظار", "Wait % mean")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {dailyMetrics.map((row, index) => (
-                  <tr key={`${row.date}-${row.laneType}-${row.direction}-${index}`}>
-                    <td>{row.date}</td>
-                    <td>{row.laneType} / {row.typeTrack}</td>
-                    <td>{row.direction}</td>
-                    <td>{row.processTimeMedian ?? ""}</td>
-                    <td>{row.processTimeMean ?? ""}</td>
-                    <td>{row.waitTimeMedian ?? ""}</td>
-                    <td>{row.waitTimeMean ?? ""}</td>
-                    <td>{row.waitTimePctMean ?? ""}</td>
-                  </tr>
-                ))}
-                {dailyMetrics.length === 0 && <tr><td colSpan={8} className="qmo-empty-cell">{t("لا توجد نتائج يومية محفوظة.", "No saved daily results.")}</td></tr>}
-              </tbody>
-            </table>
-          )}
-
-          {tab === "shifts" && (
-            <table className="qmo-table">
-              <thead>
-                <tr>
-                  <th>{t("التاريخ", "Date")}</th>
-                  <th>{t("المناوبة", "Shift")}</th>
-                  <th>{t("المسار", "Track")}</th>
-                  <th>{t("الاتجاه", "Direction")}</th>
-                  <th>{t("المسارات", "Lanes")}</th>
-                  <th>{t("الموظفون", "Staff")}</th>
-                  <th>{t("الاستغلال", "Utilization")}</th>
-                  <th>{t("الحالة", "Status")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shifts.map((row, index) => (
-                  <tr key={`${row.date}-${row.shift}-${row.laneType}-${index}`}>
-                    <td>{row.date}</td>
-                    <td>{row.shift}</td>
-                    <td>{row.laneType}</td>
-                    <td>{row.direction}</td>
-                    <td>{row.lanesOpen ?? ""}</td>
-                    <td>{row.employeesAssigned ?? ""}</td>
-                    <td>{row.utilizationPct ?? ""}</td>
-                    <td>{row.status ?? ""}</td>
-                  </tr>
-                ))}
-                {shifts.length === 0 && <tr><td colSpan={8} className="qmo-empty-cell">{t("لا توجد نتائج للمناوبات محفوظة.", "No saved shift results.")}</td></tr>}
-              </tbody>
-            </table>
-          )}
+          {scenarios.length > 1 && <label className="qmo-field qmo-plan-field"><span>{t("الخطة المحفوظة", "Saved plan")}</span><select value={scenarioId ?? ""} onChange={(event) => setScenarioId(Number(event.target.value))}>{scenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{scenarioLabel(scenario, lang)}</option>)}</select></label>}
         </div>
       </section>
+
+      {busy === "loading" && scenarios.length === 0 && <section className="qmo-state" aria-live="polite"><span className="qmo-spinner" aria-hidden />{t("جارٍ تحميل بيانات المنفذ...", "Loading port data...")}</section>}
+      {busy !== "loading" && scenarios.length === 0 && !error && <section className="qmo-state qmo-empty-state"><h2>{t("ابدأ خطة موارد جديدة", "Start a new resource plan")}</h2><p>{isAdmin ? t("لا توجد بيانات أساسية معتمدة بعد.", "No approved baseline data is available yet.") : t("أنشئ خطة مرتبطة بمنفذك للبدء.", "Create a plan for your assigned port to begin.")}</p>{!isAdmin && <button type="button" className="qmo-primary" onClick={createScenario} disabled={busy !== null}>{t("بدء خطة جديدة", "Start a new plan")}</button>}</section>}
+      {error && <section className="qmo-feedback is-error" role="alert"><strong>{error.summary}</strong><details><summary>{t("التفاصيل الفنية", "Technical details")}</summary><code>{error.detail}</code></details></section>}
+      {message && !error && <section className="qmo-feedback is-success" role="status">{message}</section>}
+
+      {scenarioId != null && selectedPort && (
+        <section className="qmo-workspace">
+          <section className="qmo-staffing" aria-labelledby="qmo-staffing-title">
+            <div className="qmo-section-heading">
+              <span className="qmo-step-number">2</span>
+              <div><h2 id="qmo-staffing-title">{t("راجع الموظفين المتاحين", "Review available staff")}</h2><p>{t("عدّل الرقم عند الحاجة. اتركه كما هو إذا كان صحيحًا.", "Change a number only when needed.")}</p></div>
+              {hasEmployeeChanges && <span className="qmo-unsaved">{t("تعديلات غير محفوظة", "Unsaved changes")}</span>}
+            </div>
+            <div className="qmo-staff-table-wrap">
+              <table className="qmo-staff-table">
+                <thead><tr><th>{t("المهمة", "Role")}</th>{SHIFT_META.map((shift) => <th key={shift.id}><span>{lang === "ar" ? shift.ar : shift.en}</span><small>{shift.time}</small></th>)}</tr></thead>
+                <tbody>
+                  {employees.map((row) => <tr key={row.id}><th scope="row">{roleLabel(row.employeeRole, lang)}</th>{SHIFT_META.map((shift) => <td key={shift.id} data-label={`${lang === "ar" ? shift.ar : shift.en} ${shift.time}`}><div className="qmo-number-input"><button type="button" onClick={() => updateEmployeeLocal(row.id, { [shift.key]: Math.max(0, row[shift.key] - 1) })} disabled={!canEditEmployees || busy !== null} aria-label={t(`تقليل ${roleLabel(row.employeeRole, lang)}`, `Decrease ${roleLabel(row.employeeRole, lang)}`)}>−</button><input type="number" min="0" inputMode="numeric" value={row[shift.key]} disabled={!canEditEmployees || busy !== null} onChange={(event) => updateEmployeeLocal(row.id, { [shift.key]: toNumber(event.target.value, row[shift.key]) })} aria-label={`${roleLabel(row.employeeRole, lang)} - ${lang === "ar" ? shift.ar : shift.en}`} /><button type="button" onClick={() => updateEmployeeLocal(row.id, { [shift.key]: row[shift.key] + 1 })} disabled={!canEditEmployees || busy !== null} aria-label={t(`زيادة ${roleLabel(row.employeeRole, lang)}`, `Increase ${roleLabel(row.employeeRole, lang)}`)}>+</button></div></td>)}</tr>)}
+                  {employees.length === 0 && <tr><td colSpan={4} className="qmo-empty-cell">{t("لا توجد بيانات موظفين لهذا المنفذ.", "No staffing data is available for this port.")}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="qmo-calculate-bar"><div><strong>{t("جاهز للحساب؟", "Ready to calculate?")}</strong><span>{t("سيتم حفظ الأعداد أولًا ثم تحديث النتيجة.", "Staffing will be saved before results are updated.")}</span></div><button type="button" className="qmo-primary qmo-calculate" onClick={saveAndCalculate} disabled={!scenarioId || !selectedPort || busy !== null || employees.length === 0}>{busy === "calculate" ? t("جارٍ الحساب...", "Calculating...") : t("حفظ وحساب الاحتياج", "Save and calculate")}</button></div>
+          </section>
+
+          <section className="qmo-results" aria-labelledby="qmo-results-title" aria-busy={busy === "results" || busy === "calculate"}>
+            <div className="qmo-section-heading">
+              <span className="qmo-step-number">3</span>
+              <div><h2 id="qmo-results-title">{t("النتيجة التشغيلية", "Operational result")}</h2><p>{t("ما الذي يحتاجه المنفذ في كل مناوبة؟", "What does the port need in each shift?")}</p></div>
+              {decisionDates.length > 1 && <label className="qmo-result-date"><span>{t("التاريخ", "Date")}</span><select value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)}>{decisionDates.map((date) => <option key={date} value={date}>{date}</option>)}</select></label>}
+            </div>
+            {busy === "results" || busy === "calculate" ? <div className="qmo-result-loading"><span className="qmo-spinner" aria-hidden />{t("جارٍ تحديث الاحتياج...", "Updating requirements...")}</div> : hasResults && visibleShifts.length > 0 ? <>
+              {focusShift && <div className={`qmo-decision is-${focusShift.status}`}><span className="qmo-status-dot" aria-hidden /><div><span>{t("الأولوية الآن", "Current priority")}</span><strong>{focusShift.label}</strong><p>{focusShift.status === "normal" ? t("المناوبات ضمن القدرة التشغيلية المتاحة.", "Shifts are within available operating capacity.") : t(`راجع هذه المناوبة أولًا؛ أعلى استغلال بلغ ${formatNumber(focusShift.utilization, lang, 1)}٪.`, `Review this shift first; peak utilization is ${formatNumber(focusShift.utilization, lang, 1)}%.`)}</p></div><span className="qmo-status-label">{statusLabel(focusShift.status, lang)}</span></div>}
+              <div className="qmo-shift-results">{shiftSummary.map((shift) => <article key={shift.id} className={`qmo-shift-result is-${shift.status}`}><header><div><strong>{shift.label}</strong><span>{shift.time}</span></div><span className="qmo-status-label">{statusLabel(shift.status, lang)}</span></header><dl><div><dt>{t("المسارات المطلوبة", "Required lanes")}</dt><dd>{formatNumber(shift.lanes, lang)}</dd></div><div><dt>{t("الموظفون المطلوبون", "Required staff")}</dt><dd>{formatNumber(shift.staff, lang)}</dd></div><div><dt>{t("أعلى استغلال", "Peak utilization")}</dt><dd>{formatNumber(shift.utilization, lang, 1)}{shift.utilization == null ? "" : "٪"}</dd></div></dl></article>)}</div>
+            </> : <div className="qmo-no-results"><strong>{t("لم تُحسب النتيجة بعد", "Results have not been calculated yet")}</strong><p>{t("راجع أعداد الموظفين ثم اضغط «حفظ وحساب الاحتياج».", "Review staffing, then select “Save and calculate”.")}</p></div>}
+          </section>
+        </section>
+      )}
+
+      {hasResults && scenarioId != null && selectedPort && (
+        <details className="qmo-details">
+          <summary>{t("عرض تفاصيل الحساب", "View calculation details")}</summary>
+          <div className="qmo-detail-content">
+            <div className="qmo-detail-toolbar"><div className="qmo-tabs" role="tablist" aria-label={t("نوع التفاصيل", "Detail type")}><button type="button" className={detailTab === "shifts" ? "is-active" : ""} onClick={() => setDetailTab("shifts")}>{t("المناوبات", "Shifts")}</button><button type="button" className={detailTab === "lanes" ? "is-active" : ""} onClick={() => setDetailTab("lanes")}>{t("الساعات", "Hours")}</button><button type="button" className={detailTab === "daily" ? "is-active" : ""} onClick={() => setDetailTab("daily")}>{t("الأيام", "Days")}</button></div>{availableDates.length > 0 && <label className="qmo-field"><span>{t("التاريخ", "Date")}</span><select value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)}>{availableDates.map((date) => <option key={date} value={date}>{date}</option>)}</select></label>}</div>
+            <div className="qmo-table-wrap">
+              {detailTab === "shifts" && <table className="qmo-table"><thead><tr><th>{t("المناوبة", "Shift")}</th><th>{t("التدفق", "Flow")}</th><th>{t("الاتجاه", "Direction")}</th><th>{t("المسارات", "Lanes")}</th><th>{t("الموظفون", "Staff")}</th><th>{t("الاستغلال", "Utilization")}</th><th>{t("الحالة", "Status")}</th></tr></thead><tbody>{visibleShifts.map((row, index) => <tr key={`${row.shift}-${row.laneType}-${row.direction}-${index}`}><td>{shiftLabel(row.shift, lang)}</td><td>{laneLabel(row.laneType, lang)}</td><td>{directionLabel(row.direction, lang)}</td><td>{formatNumber(row.lanesOpen, lang)}</td><td>{formatNumber(row.employeesAssigned, lang)}</td><td>{formatNumber(row.utilizationPct, lang, 1)}{row.utilizationPct == null ? "" : "٪"}</td><td><span className={`qmo-table-status is-${statusKey(row.status)}`}>{statusLabel(row.status, lang)}</span></td></tr>)}</tbody></table>}
+              {detailTab === "lanes" && <table className="qmo-table"><thead><tr><th>{t("الساعة", "Hour")}</th><th>{t("المرحلة", "Stage")}</th><th>{t("الحركة", "Volume")}</th><th>{t("المسارات", "Lanes")}</th><th>{t("الموظفون", "Staff")}</th><th>{t("الاستغلال", "Utilization")}</th><th>{t("الحالة", "Status")}</th></tr></thead><tbody>{visibleLanes.map((row, index) => <tr key={`${row.hour}-${row.stage}-${index}`}><td>{String(row.hour).padStart(2, "0")}:00</td><td>{stageLabel(row.stage, lang)}</td><td>{formatNumber(row.stageVolume, lang)}</td><td>{formatNumber(row.lanesToOpen, lang)}</td><td>{formatNumber(row.employeesAssigned, lang)}</td><td>{formatNumber(row.utilizationPct, lang, 1)}{row.utilizationPct == null ? "" : "٪"}</td><td><span className={`qmo-table-status is-${statusKey(row.status)}`}>{statusLabel(row.status, lang)}</span></td></tr>)}</tbody></table>}
+              {detailTab === "daily" && <table className="qmo-table"><thead><tr><th>{t("التدفق", "Flow")}</th><th>{t("الاتجاه", "Direction")}</th><th>{t("متوسط المعالجة", "Average process")}</th><th>{t("متوسط الانتظار", "Average wait")}</th></tr></thead><tbody>{visibleDaily.map((row, index) => <tr key={`${row.laneType}-${row.direction}-${index}`}><td>{laneLabel(row.laneType, lang)}</td><td>{directionLabel(row.direction, lang)}</td><td>{formatNumber(row.processTimeMean, lang, 1)}</td><td>{formatNumber(row.waitTimeMean, lang, 1)}</td></tr>)}</tbody></table>}
+            </div>
+          </div>
+        </details>
+      )}
+
+      {isAdmin && scenarioId != null && (
+        <details className="qmo-details qmo-admin-details">
+          <summary>{t("إعدادات المشرف المتقدمة", "Advanced administrator settings")}</summary>
+          <div className="qmo-admin-content">
+            <section className="qmo-admin-actions"><div><h2>{t("مصادر البيانات", "Data sources")}</h2><p>{t("هذه الإجراءات تغيّر البيانات المعتمدة. استخدمها فقط عند تحديث المصدر.", "These actions change approved data. Use them only when source data changes.")}</p></div><div className="qmo-upload-grid"><label className="qmo-file-field"><span>{t("ملف مناوبات الموظفين", "Employee shifts file")}</span><input type="file" accept=".csv,text/csv" onChange={(event) => setEmployeeFile(event.target.files?.[0] ?? null)} /></label><label className="qmo-file-field"><span>{t("ملف الحركة بالساعة", "Hourly volume file")}</span><input type="file" accept=".csv,text/csv" onChange={(event) => setVolumeFile(event.target.files?.[0] ?? null)} /></label><button type="button" onClick={uploadInputs} disabled={busy !== null || (!employeeFile && !volumeFile)}>{t("رفع الملفات", "Upload files")}</button><button type="button" onClick={syncVolume} disabled={busy !== null}>{t("مزامنة توقعات راصد", "Sync Rased forecasts")}</button><button type="button" onClick={calculateAll} disabled={busy !== null}>{t("حساب جميع المنافذ", "Calculate all ports")}</button></div></section>
+            <section className="qmo-capacity-settings"><div className="qmo-section-heading"><div><h2>{t("إعداد مراحل المعالجة", "Processing-stage settings")}</h2><p>{t("إعداد تقني متقدم. لا تعدّله أثناء الاستخدام اليومي.", "Advanced technical setup. Do not change it during daily operation.")}</p></div></div><div className="qmo-table-wrap qmo-capacity-table-wrap"><table className="qmo-table qmo-capacity-table"><thead><tr><th>{t("المسار", "Track")}</th><th>{t("المرحلة", "Stage")}</th><th>{t("نسبة المرحلة", "Stage %")}</th><th>{t("المسارات", "Lanes")}</th><th>{t("زمن المعالجة", "Process sec")}</th><th>{t("أقصى انتظار", "Max wait")}</th><th>{t("مسار/موظف", "Lanes/staff")}</th><th>{t("الدور", "Role")}</th><th></th></tr></thead><tbody>{configRows.map((row) => <tr key={row.id}><td>{laneLabel(row.laneType, lang)} · {directionLabel(row.direction, lang)}</td><td>{stageLabel(row.stage, lang)}</td><td><input type="number" value={row.stagePct} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { stagePct: toNumber(event.target.value, row.stagePct) })} /></td><td><input type="number" value={row.numLanes} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { numLanes: toNumber(event.target.value, row.numLanes) })} /></td><td><input type="number" value={row.processTimeSec} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { processTimeSec: toNumber(event.target.value, row.processTimeSec) })} /></td><td><input type="number" value={row.maxWaitMin} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { maxWaitMin: toNumber(event.target.value, row.maxWaitMin) })} /></td><td><input type="number" value={row.lanesPerEmployee} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { lanesPerEmployee: toNumber(event.target.value, row.lanesPerEmployee) })} /></td><td><input value={row.employeeRole ?? ""} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { employeeRole: event.target.value || null })} /></td><td><button type="button" disabled={!canEditPortConfig || busy !== null} onClick={() => saveConfigRow(row)}>{t("حفظ", "Save")}</button></td></tr>)}</tbody></table></div></section>
+          </div>
+        </details>
+      )}
+
+      {runResult && <p className="qmo-run-note">{t(`آخر حساب: ${runResult.dates_processed} يوم`, `Last calculation: ${runResult.dates_processed} days`)}</p>}
     </main>
   );
 }
 
 export default function QmoPage() {
-  return (
-    <RasedAuthGate>
-      <Suspense fallback={<main className="qmo-page">Loading QMO...</main>}>
-        <QmoWorkspace />
-      </Suspense>
-    </RasedAuthGate>
-  );
+  return <RasedAuthGate><Suspense fallback={<main className="qmo-page"><section className="qmo-state">Loading QMO...</section></main>}><QmoWorkspace /></Suspense></RasedAuthGate>;
 }
