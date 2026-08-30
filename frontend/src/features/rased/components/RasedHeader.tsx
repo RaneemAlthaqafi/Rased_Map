@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { clearRasedActivitySession, trackRasedActivity } from "@/lib/activity/rased-activity";
 import { clearRasedAuth, redirectToRasedLogin } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
@@ -80,6 +81,14 @@ export function RasedHeader({ onBackToMap }: RasedHeaderProps = {}) {
               <span>{backLabel}</span>
             </button>
           ) : null}
+          <Link
+            href="/qmo"
+            className="rased-header-back-map"
+            aria-label={lang === "ar" ? "تخطيط الموارد QMO" : "QMO resource planning"}
+            title={lang === "ar" ? "تخطيط الموارد QMO" : "QMO resource planning"}
+          >
+            <span>QMO</span>
+          </Link>
           <div className="rased-lang-toggle">
             <button
               type="button"

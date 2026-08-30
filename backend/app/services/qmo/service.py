@@ -112,28 +112,49 @@ def _clean_text(value: Any) -> str | None:
     return text
 
 
-def list_scenarios() -> list[dict[str, Any]]:
+def _scenario_dict(session: Session, scenario: Scenario) -> dict[str, Any]:
+    return {
+        "id": scenario.id,
+        "is_baseline": scenario.is_baseline,
+        "owner_user_id": scenario.owner_user_id,
+        "port_cd": scenario.port_cd,
+        "created_at": scenario.created_at.isoformat() if scenario.created_at else None,
+        "has_results": session.query(QMOLanes).filter(QMOLanes.scenario_id == scenario.id).first() is not None,
+    }
+
+
+def scenario_metadata(scenario_id: int) -> dict[str, Any]:
     session = get_session()
     try:
-        rows = session.query(Scenario).order_by(Scenario.id).all()
-        return [
-            {
-                "id": s.id,
-                "is_baseline": s.is_baseline,
-                "created_at": s.created_at.isoformat() if s.created_at else None,
-                "has_results": session.query(QMOLanes).filter(QMOLanes.scenario_id == s.id).first() is not None,
-            }
-            for s in rows
-        ]
+        return _scenario_dict(session, get_scenario(session, scenario_id))
     finally:
         session.close()
 
 
-def create_scenario() -> dict[str, Any]:
+def list_scenarios(owner_user_id: str | None = None) -> list[dict[str, Any]]:
     session = get_session()
     try:
-        scenario = create_scenario_from_baseline(session)
-        return {"id": scenario.id, "is_baseline": False, "created_at": scenario.created_at.isoformat()}
+        query = session.query(Scenario)
+        if owner_user_id is not None:
+            query = query.filter(
+                Scenario.is_baseline == False,
+                Scenario.owner_user_id == owner_user_id,
+            )
+        return [_scenario_dict(session, row) for row in query.order_by(Scenario.id).all()]
+    finally:
+        session.close()
+
+
+def create_scenario(*, owner_user_id: str, port_cd: int, port_name: str) -> dict[str, Any]:
+    session = get_session()
+    try:
+        scenario = create_scenario_from_baseline(
+            session,
+            owner_user_id=owner_user_id,
+            port_cd=port_cd,
+            port_name=port_name,
+        )
+        return _scenario_dict(session, scenario)
     finally:
         session.close()
 
@@ -173,7 +194,13 @@ def list_port_config(scenario_id: int, port_name: str | None = None) -> list[dic
         session.close()
 
 
-def update_port_config(scenario_id: int, config_id: int, values: dict[str, Any]) -> dict[str, Any]:
+def update_port_config(
+    scenario_id: int,
+    config_id: int,
+    values: dict[str, Any],
+    *,
+    allowed_port_name: str | None = None,
+) -> dict[str, Any]:
     allowed = {
         "stage_pct": "stage_pct",
         "num_lanes": "num_lanes",
@@ -184,16 +211,32 @@ def update_port_config(scenario_id: int, config_id: int, values: dict[str, Any])
     }
     session = get_session()
     try:
-        get_scenario(session, scenario_id)
+        scenario = get_scenario(session, scenario_id)
+        if not scenario.is_baseline:
+            raise ValueError("Port configuration can only be changed on the admin baseline")
         row = session.query(PortConfig).filter(
             PortConfig.scenario_id == scenario_id,
             PortConfig.id == config_id,
         ).first()
         if row is None:
-            raise ValueError(f"Port config row {config_id} not found for scenario {scenario_id}")
+            raise ValueError(f"Port config row {config_id} not found for baseline {scenario_id}")
+        if allowed_port_name and row.port_name != allowed_port_name:
+            raise PermissionError("QMO row is outside the account port scope")
         for key, attr in allowed.items():
             if key in values and values[key] is not None:
-                setattr(row, attr, _clean_text(values[key]) if attr == "employee_role" else values[key])
+                value = values[key]
+                if attr == "employee_role":
+                    value = _clean_text(value)
+                else:
+                    try:
+                        value = float(value)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(f"{key} must be numeric") from exc
+                    if value < 0:
+                        raise ValueError(f"{key} cannot be negative")
+                    if attr == "num_lanes":
+                        value = int(value)
+                setattr(row, attr, value)
         cleared = _clear_results(session, scenario_id=scenario_id, port_name=row.port_name)
         session.commit()
         return {"id": row.id, "scenario_id": scenario_id, "port_name": row.port_name, "cleared_results": cleared}
@@ -224,7 +267,13 @@ def list_employees(scenario_id: int, port_name: str | None = None) -> list[dict[
         session.close()
 
 
-def update_employee(scenario_id: int, employee_id: int, values: dict[str, Any]) -> dict[str, Any]:
+def update_employee(
+    scenario_id: int,
+    employee_id: int,
+    values: dict[str, Any],
+    *,
+    allowed_port_name: str | None = None,
+) -> dict[str, Any]:
     allowed = {
         "shift_1": "shift_1",
         "shift_2": "shift_2",
@@ -239,9 +288,17 @@ def update_employee(scenario_id: int, employee_id: int, values: dict[str, Any]) 
         ).first()
         if row is None:
             raise ValueError(f"Employee row {employee_id} not found for scenario {scenario_id}")
+        if allowed_port_name and row.port_name != allowed_port_name:
+            raise PermissionError("QMO row is outside the account port scope")
         for key, attr in allowed.items():
             if key in values and values[key] is not None:
-                setattr(row, attr, values[key])
+                try:
+                    value = int(values[key])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be an integer") from exc
+                if value < 0 or value > 10000:
+                    raise ValueError(f"{key} must be between 0 and 10000")
+                setattr(row, attr, value)
         cleared = _clear_results(session, scenario_id=scenario_id, port_name=row.port_name)
         session.commit()
         return {"id": row.id, "scenario_id": scenario_id, "port_name": row.port_name, "cleared_results": cleared}

@@ -186,6 +186,8 @@ export interface QmoResourcePayload {
 export interface QmoScenario {
   id: number;
   is_baseline: boolean;
+  owner_user_id?: string | null;
+  port_cd?: number | null;
   created_at: string | null;
   has_results: boolean;
 }
@@ -269,6 +271,14 @@ export interface QmoEmployeeRow {
   shift1: number;
   shift2: number;
   shift3: number;
+}
+
+export interface QmoImportResult {
+  status: "imported";
+  baseline_id: number;
+  port_config_rows?: number;
+  employee_rows?: number;
+  volume_rows?: number;
 }
 
 export interface EventsUploadResult {
@@ -1041,8 +1051,8 @@ export async function fetchQmoScenarios(): Promise<QmoScenario[]> {
 }
 
 export async function createQmoScenario(): Promise<QmoScenario> {
-  const res = await fetch(`${API_BASE}/api/qmo/scenarios`, { method: "POST" });
-  if (!res.ok) throw new Error(`QMO scenario create failed (${res.status}): ${await res.text()}`);
+  const res = await rasedFetch(`${API_BASE}/api/qmo/scenarios`, { method: "POST" });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO scenario create"));
   return res.json();
 }
 
@@ -1058,27 +1068,6 @@ export async function fetchQmoPortConfig(
   );
 }
 
-export async function updateQmoPortConfig(
-  scenarioId: number,
-  configId: number,
-  payload: Partial<{
-    stage_pct: number;
-    num_lanes: number;
-    process_time_sec: number;
-    max_wait_min: number;
-    lanes_per_employee: number;
-    employee_role: string | null;
-  }>,
-): Promise<unknown> {
-  const res = await fetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/port-config/${configId}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error(`QMO config save failed (${res.status}): ${await res.text()}`);
-  return res.json();
-}
-
 export async function fetchQmoEmployees(
   scenarioId: number,
   params?: { port_name?: string },
@@ -1091,23 +1080,56 @@ export async function fetchQmoEmployees(
   );
 }
 
+export async function updateQmoPortConfig(
+  scenarioId: number,
+  configId: number,
+  payload: Partial<{
+    stage_pct: number;
+    num_lanes: number;
+    process_time_sec: number;
+    max_wait_min: number;
+    lanes_per_employee: number;
+    employee_role: string | null;
+  }>,
+): Promise<unknown> {
+  const res = await rasedFetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/port-config/${configId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO config save"));
+  return res.json();
+}
+
 export async function updateQmoEmployee(
   scenarioId: number,
   employeeId: number,
   payload: Partial<{ shift_1: number; shift_2: number; shift_3: number }>,
 ): Promise<unknown> {
-  const res = await fetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/employees/${employeeId}`, {
+  const res = await rasedFetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/employees/${employeeId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(`QMO employee save failed (${res.status}): ${await res.text()}`);
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO employee save"));
   return res.json();
 }
 
 export async function syncQmoRasedVolume(): Promise<unknown> {
-  const res = await fetch(`${API_BASE}/api/qmo/sync/rased-volume`, { method: "POST" });
-  if (!res.ok) throw new Error(`QMO sync failed (${res.status}): ${await res.text()}`);
+  const res = await rasedFetch(`${API_BASE}/api/qmo/sync/rased-volume`, { method: "POST" });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO sync"));
+  return res.json();
+}
+
+export async function uploadQmoData(files: {
+  employee_file?: File;
+  volume_file?: File;
+}): Promise<QmoImportResult> {
+  const form = new FormData();
+  if (files.employee_file) form.append("employee_file", files.employee_file);
+  if (files.volume_file) form.append("volume_file", files.volume_file);
+  const res = await rasedFetch(`${API_BASE}/api/qmo/data/import`, { method: "POST", body: form });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO upload"));
   return res.json();
 }
 
@@ -1119,10 +1141,10 @@ export async function calculateQmoScenario(
   if (params?.port_cd != null) sp.set("port_cd", String(params.port_cd));
   if (params?.port_name) sp.set("port_name", params.port_name);
   const qs = sp.toString();
-  const res = await fetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/calculate${qs ? `?${qs}` : ""}`, {
+  const res = await rasedFetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/calculate${qs ? `?${qs}` : ""}`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(`QMO calculation failed (${res.status}): ${await res.text()}`);
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO calculation"));
   return res.json();
 }
 

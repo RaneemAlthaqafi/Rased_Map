@@ -315,6 +315,9 @@ function AdminPageContent() {
             >
               build · {buildLabel.slice(0, 19)}
             </span>
+            <Link href="/admin/qmo" className="rased-admin-link">
+              QMO Manager
+            </Link>
             <Link href="/rased" className="rased-admin-link">
               ← {" "} الخريطة / Map
             </Link>

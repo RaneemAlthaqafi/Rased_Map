@@ -80,6 +80,64 @@ def _assert_port_access(request: Request, port_cd: int) -> None:
         raise HTTPException(status_code=403, detail="This account can only access its assigned port")
 
 
+def _require_qmo_user(request: Request):
+    user = _current_user(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user
+
+
+def _require_qmo_admin(request: Request):
+    user = _require_qmo_user(request)
+    if not auth_store.is_admin(user):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+
+def _qmo_port_for_request(
+    request: Request,
+    *,
+    port_cd: int | None = None,
+    port_name: str | None = None,
+    required: bool = True,
+) -> tuple[int | None, str | None]:
+    user = _require_qmo_user(request)
+    requested_cd = port_cd if port_cd is not None else qmo_service.port_code_for_name(port_name)
+    allowed_cd = auth_store.user_allowed_port_cd(user)
+    if allowed_cd is not None:
+        if requested_cd is not None and int(requested_cd) != int(allowed_cd):
+            raise HTTPException(status_code=403, detail="This account can only access its assigned port")
+        requested_cd = int(allowed_cd)
+    resolved_name = qmo_service.port_name_for_code(requested_cd) if requested_cd is not None else port_name
+    if port_name and resolved_name and port_name != resolved_name:
+        raise HTTPException(status_code=403, detail="QMO port does not match the account scope")
+    if required and (requested_cd is None or not resolved_name):
+        raise HTTPException(status_code=400, detail="A mapped QMO port is required")
+    return requested_cd, resolved_name
+
+
+def _assert_qmo_scenario_access(
+    request: Request,
+    scenario_id: int,
+    *,
+    baseline_only: bool = False,
+) -> dict:
+    user = _require_qmo_user(request)
+    try:
+        scenario = qmo_service.scenario_metadata(scenario_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if auth_store.is_admin(user):
+        if baseline_only and not scenario["is_baseline"]:
+            raise HTTPException(status_code=403, detail="Admin baseline access required")
+        return scenario
+    if baseline_only or scenario["is_baseline"]:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    if scenario.get("owner_user_id") != user.id or scenario.get("port_cd") != user.port_cd:
+        raise HTTPException(status_code=403, detail="Scenario is outside the account scope")
+    return scenario
+
+
 def _manual_qmo_resources_enabled() -> bool:
     image_tag = os.getenv("RASED_IMAGE_TAG", "").lower()
     return os.getenv("RASED_ENABLE_QMO_MANUAL_RESOURCES") == "1" or "staging" in image_tag
@@ -777,15 +835,23 @@ def export_events(
 
 @router.get("/qmo/resources")
 def qmo_resources(
+    request: Request,
     port_cd: int | None = Query(None, description="Port code"),
     port_name: str | None = Query(None, description="QMO port name"),
     date: str | None = Query(None, description="YYYY-MM-DD"),
     scenario_id: int | None = Query(None, description="QMO scenario id"),
 ):
     """Return calculated QMO resources in the dashboard-facing shape."""
-    resources = qmo_service.get_dashboard_resources(
+    resolved_cd, resolved_name = _qmo_port_for_request(
+        request,
         port_cd=port_cd,
         port_name=port_name,
+    )
+    if scenario_id is not None:
+        _assert_qmo_scenario_access(request, scenario_id)
+    resources = qmo_service.get_dashboard_resources(
+        port_cd=resolved_cd,
+        port_name=resolved_name,
         date=date,
         scenario_id=scenario_id,
     )
@@ -795,26 +861,39 @@ def qmo_resources(
 
 
 @router.get("/qmo/scenarios")
-def qmo_scenarios():
+def qmo_scenarios(request: Request):
     """List QMO baseline and editable scenarios."""
-    return qmo_service.list_scenarios()
+    user = _require_qmo_user(request)
+    return qmo_service.list_scenarios(None if auth_store.is_admin(user) else user.id)
 
 
 @router.post("/qmo/scenarios")
-def qmo_create_scenario():
+def qmo_create_scenario(request: Request):
     """Create an editable QMO scenario copied from the baseline."""
+    user = _require_qmo_user(request)
+    if auth_store.is_admin(user):
+        raise HTTPException(status_code=403, detail="Administrators manage the baseline; port scenarios belong to scoped users")
+    port_cd, port_name = _qmo_port_for_request(request)
     try:
-        return qmo_service.create_scenario()
+        return qmo_service.create_scenario(
+            owner_user_id=user.id,
+            port_cd=int(port_cd),
+            port_name=str(port_name),
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.get("/qmo/scenarios/{scenario_id}/port-config")
 def qmo_port_config(
+    request: Request,
     scenario_id: int,
     port_name: str | None = Query(None, description="Optional QMO port name"),
 ):
     """List editable QMO port capacity and stage configuration rows."""
+    scenario = _assert_qmo_scenario_access(request, scenario_id)
+    if not auth_store.is_admin(_current_user(request)):
+        _, port_name = _qmo_port_for_request(request, port_cd=scenario.get("port_cd"), port_name=port_name)
     try:
         return qmo_service.list_port_config(scenario_id, port_name=port_name)
     except ValueError as e:
@@ -823,11 +902,14 @@ def qmo_port_config(
 
 @router.patch("/qmo/scenarios/{scenario_id}/port-config/{config_id}")
 def qmo_update_port_config(
+    request: Request,
     scenario_id: int,
     config_id: int,
     payload: dict = Body(...),
 ):
     """Update one QMO port configuration row and clear stale calculated results."""
+    _require_qmo_admin(request)
+    _assert_qmo_scenario_access(request, scenario_id, baseline_only=True)
     try:
         return qmo_service.update_port_config(scenario_id, config_id, payload)
     except ValueError as e:
@@ -836,10 +918,14 @@ def qmo_update_port_config(
 
 @router.get("/qmo/scenarios/{scenario_id}/employees")
 def qmo_employees(
+    request: Request,
     scenario_id: int,
     port_name: str | None = Query(None, description="Optional QMO port name"),
 ):
     """List editable QMO employee shift rows."""
+    scenario = _assert_qmo_scenario_access(request, scenario_id)
+    if not auth_store.is_admin(_current_user(request)):
+        _, port_name = _qmo_port_for_request(request, port_cd=scenario.get("port_cd"), port_name=port_name)
     try:
         return qmo_service.list_employees(scenario_id, port_name=port_name)
     except ValueError as e:
@@ -848,32 +934,71 @@ def qmo_employees(
 
 @router.patch("/qmo/scenarios/{scenario_id}/employees/{employee_id}")
 def qmo_update_employee(
+    request: Request,
     scenario_id: int,
     employee_id: int,
     payload: dict = Body(...),
 ):
     """Update one QMO employee row and clear stale calculated results."""
+    scenario = _assert_qmo_scenario_access(request, scenario_id)
+    allowed_port_name = None
+    if auth_store.is_admin(_current_user(request)):
+        if not scenario["is_baseline"]:
+            raise HTTPException(status_code=403, detail="Administrators edit staffing on the baseline only")
+    else:
+        _, allowed_port_name = _qmo_port_for_request(request, port_cd=scenario.get("port_cd"))
     try:
-        return qmo_service.update_employee(scenario_id, employee_id, payload)
+        return qmo_service.update_employee(
+            scenario_id,
+            employee_id,
+            payload,
+            allowed_port_name=allowed_port_name,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.post("/qmo/data/import")
-def qmo_import_data(
-    port_csv: str | None = Query(None, description="Path to QMO port configuration CSV"),
-    employee_csv: str | None = Query(None, description="Path to QMO employee CSV"),
-    volume_csv: str | None = Query(None, description="Path to QMO hourly volume CSV"),
+async def qmo_import_data(
+    request: Request,
+    employee_file: UploadFile | None = File(None, description="QMO employee CSV"),
+    volume_file: UploadFile | None = File(None, description="QMO hourly volume CSV"),
 ):
-    """Import original QMO CSV inputs into the local QMO baseline scenario."""
-    if not any([port_csv, employee_csv, volume_csv]):
-        raise HTTPException(status_code=400, detail="Provide at least one CSV path")
-    return {"status": "imported", **qmo_service.import_csv_data(port_csv, employee_csv, volume_csv)}
+    """Upload mutable employee and volume inputs for QMO."""
+    _require_qmo_admin(request)
+    uploads = {
+        "employee_csv": employee_file,
+        "volume_csv": volume_file,
+    }
+    if not any(uploads.values()):
+        raise HTTPException(status_code=400, detail="Upload at least one QMO CSV file")
+
+    temp_paths: dict[str, str] = {}
+    try:
+        for field, upload in uploads.items():
+            if upload is None:
+                continue
+            if Path(upload.filename or "").suffix.lower() != ".csv":
+                raise HTTPException(status_code=400, detail=f"{upload.filename or field} must be a CSV file")
+            with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as tmp:
+                shutil.copyfileobj(upload.file, tmp)
+                temp_paths[field] = tmp.name
+        try:
+            result = qmo_service.import_csv_data(**temp_paths)
+        except (KeyError, TypeError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=f"Invalid QMO CSV: {e}") from e
+        return {"status": "imported", **result}
+    finally:
+        for path in temp_paths.values():
+            Path(path).unlink(missing_ok=True)
 
 
 @router.post("/qmo/sync/rased-volume")
-def qmo_sync_rased_volume():
+def qmo_sync_rased_volume(request: Request):
     """Sync the currently loaded Rased hourly predictions into QMO volume input."""
+    _require_qmo_admin(request)
     try:
         return {"status": "synced", **qmo_service.sync_rased_volume_predictions()}
     except ValueError as e:
@@ -882,13 +1007,29 @@ def qmo_sync_rased_volume():
 
 @router.post("/qmo/scenarios/{scenario_id}/calculate")
 def qmo_calculate(
+    request: Request,
     scenario_id: int,
     port_cd: int | None = Query(None, description="Optional Rased port code"),
     port_name: str | None = Query(None, description="Optional QMO port name"),
 ):
     """Run the QMO calculation for a scenario, optionally scoped to one port."""
+    scenario = _assert_qmo_scenario_access(request, scenario_id)
     try:
-        resolved_port = port_name or qmo_service.port_name_for_code(port_cd)
+        if auth_store.is_admin(_current_user(request)):
+            if not scenario["is_baseline"]:
+                raise HTTPException(status_code=403, detail="Administrators calculate the baseline only")
+            _, resolved_port = _qmo_port_for_request(
+                request,
+                port_cd=port_cd,
+                port_name=port_name,
+                required=False,
+            )
+        else:
+            _, resolved_port = _qmo_port_for_request(
+                request,
+                port_cd=scenario.get("port_cd"),
+                port_name=port_name,
+            )
         return qmo_service.calculate(scenario_id, port_name=resolved_port)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -896,6 +1037,7 @@ def qmo_calculate(
 
 @router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/lanes")
 def qmo_lanes(
+    request: Request,
     scenario_id: int,
     port_name: str,
     date: str | None = Query(None),
@@ -904,6 +1046,8 @@ def qmo_lanes(
     status: str | None = Query(None),
     limit: int = Query(1000, ge=1, le=10000),
 ):
+    scenario = _assert_qmo_scenario_access(request, scenario_id)
+    _qmo_port_for_request(request, port_cd=scenario.get("port_cd"), port_name=port_name)
     return qmo_service.get_lanes(
         scenario_id=scenario_id,
         port_name=port_name,
@@ -916,16 +1060,21 @@ def qmo_lanes(
 
 
 @router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/daily")
-def qmo_daily(scenario_id: int, port_name: str):
+def qmo_daily(request: Request, scenario_id: int, port_name: str):
+    scenario = _assert_qmo_scenario_access(request, scenario_id)
+    _qmo_port_for_request(request, port_cd=scenario.get("port_cd"), port_name=port_name)
     return qmo_service.get_daily_metrics(scenario_id=scenario_id, port_name=port_name)
 
 
 @router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/shifts")
 def qmo_shifts(
+    request: Request,
     scenario_id: int,
     port_name: str,
     date: str | None = Query(None),
 ):
+    scenario = _assert_qmo_scenario_access(request, scenario_id)
+    _qmo_port_for_request(request, port_cd=scenario.get("port_cd"), port_name=port_name)
     return qmo_service.get_shift_summaries(scenario_id=scenario_id, port_name=port_name, date=date)
 
 

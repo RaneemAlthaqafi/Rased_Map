@@ -1,10 +1,72 @@
 .qmo-page {
   min-height: 100vh;
-  background: #f6f8fb;
-  color: #17202a;
-  font-family: var(--font-plex, "Segoe UI", system-ui, sans-serif);
+  color-scheme: dark;
+  background:
+    radial-gradient(1200px 700px at 60% -10%, rgba(0, 124, 138, 0.2), transparent 60%),
+    #04252a;
+  color: #e7edf7;
+  font-family: var(--font-plex, var(--font-somar, "Segoe UI", system-ui, sans-serif));
   padding: 24px;
 }
+
+.qmo-language {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid rgba(79, 187, 189, 0.3);
+  border-radius: 8px;
+}
+
+.qmo-language button {
+  min-height: 32px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 10px;
+  color: #bfdfe3;
+  background: transparent;
+  cursor: pointer;
+}
+
+.qmo-language button.is-active {
+  color: #04252a;
+  background: #4fbbbd;
+}
+
+.qmo-state,
+.qmo-access-denied {
+  max-width: 1440px;
+  margin: 0 auto 16px;
+  padding: 22px;
+  border: 1px solid rgba(79, 187, 189, 0.3);
+  border-radius: 12px;
+  color: #bfdfe3;
+  background: rgba(0, 55, 61, 0.72);
+}
+
+.qmo-state h2,
+.qmo-access-denied h1 {
+  margin: 0 0 6px;
+  color: #f4f7fd;
+}
+
+.qmo-access-denied a {
+  display: inline-flex;
+  margin-top: 12px;
+  color: #4fbbbd;
+}
+
+.qmo-state-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 8px;
+  border: 2px solid rgba(79, 187, 189, 0.3);
+  border-top-color: #4fbbbd;
+  border-radius: 50%;
+  animation: qmo-spin 0.8s linear infinite;
+}
+
+@keyframes qmo-spin { to { transform: rotate(360deg); } }
 
 .qmo-header {
   max-width: 1440px;
@@ -13,6 +75,11 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(0, 124, 138, 0.22), rgba(0, 124, 138, 0.08));
+  backdrop-filter: blur(22px) saturate(140%);
 }
 
 .qmo-header h1,
@@ -21,6 +88,7 @@
   font-size: 24px;
   font-weight: 750;
   letter-spacing: 0;
+  color: #f4f7fd;
 }
 
 .qmo-section-head h2 {
@@ -31,7 +99,7 @@
   margin: 0 0 4px;
   font-size: 11px;
   font-weight: 750;
-  color: #007c8a;
+  color: #4fbbbd;
   text-transform: uppercase;
   letter-spacing: 0;
 }
@@ -46,9 +114,9 @@
 .qmo-table button,
 .qmo-preview-controls button,
 .qmo-tabs button {
-  border: 1px solid #cfd9e5;
-  background: #fff;
-  color: #243244;
+  border: 1px solid rgba(79, 187, 189, 0.3);
+  background: rgba(255, 255, 255, 0.04);
+  color: #bfdfe3;
   text-decoration: none;
   font: inherit;
   font-size: 13px;
@@ -63,8 +131,9 @@
 .qmo-table button:hover,
 .qmo-preview-controls button:hover,
 .qmo-tabs button:hover {
-  border-color: #007c8a;
-  color: #00606b;
+  border-color: rgba(79, 187, 189, 0.7);
+  background: rgba(79, 187, 189, 0.13);
+  color: #f4f7fd;
 }
 
 .qmo-toolbar,
@@ -72,18 +141,62 @@
 .qmo-alert {
   max-width: 1440px;
   margin: 0 auto 16px;
-  border: 1px solid #dce3ec;
-  background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 10px 30px rgba(38, 52, 74, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 55, 61, 0.72);
+  border-radius: 12px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(16px) saturate(130%);
 }
 
 .qmo-toolbar {
   display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(220px, 320px) auto auto auto;
+  grid-template-columns: minmax(180px, 240px) minmax(220px, 320px) repeat(4, auto);
   align-items: end;
   gap: 12px;
   padding: 14px;
+}
+
+.qmo-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(180px, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 14px 16px 8px;
+}
+
+.qmo-upload-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #bfdfe3;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.qmo-upload-grid input[type="file"] {
+  min-width: 0;
+  border: 1px solid rgba(79, 187, 189, 0.3);
+  border-radius: 8px;
+  padding: 7px;
+  font: inherit;
+  color: #e7edf7;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.qmo-upload-grid button {
+  min-height: 38px;
+  border-radius: 8px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.qmo-upload-help {
+  margin: 0;
+  padding: 2px 16px 14px;
+  color: #a0b2d0;
+  font-size: 12px;
 }
 
 .qmo-toolbar label,
@@ -97,25 +210,25 @@
 .qmo-preview-controls span {
   font-size: 11px;
   font-weight: 750;
-  color: #69778a;
+  color: #bfdfe3;
 }
 
 .qmo-toolbar select,
 .qmo-preview-controls input {
   height: 38px;
-  border: 1px solid #cfd9e5;
+  border: 1px solid rgba(79, 187, 189, 0.3);
   border-radius: 8px;
-  background: #fff;
-  color: #17202a;
+  background: rgba(255, 255, 255, 0.05);
+  color: #f4f7fd;
   font: inherit;
   padding: 0 10px;
   min-width: 0;
 }
 
 .qmo-primary {
-  background: #007c8a !important;
-  border-color: #007c8a !important;
-  color: #fff !important;
+  background: #4fbbbd !important;
+  border-color: #4fbbbd !important;
+  color: #04252a !important;
 }
 
 button:disabled,
@@ -132,21 +245,21 @@ select:disabled {
 }
 
 .qmo-alert.is-ok {
-  background: #edf8f7;
-  border-color: #bfe3df;
-  color: #006b65;
+  background: rgba(79, 187, 189, 0.1);
+  border-color: rgba(79, 187, 189, 0.35);
+  color: #4fbbbd;
 }
 
 .qmo-alert.is-warn {
-  background: #fff8e5;
-  border-color: #f1da95;
-  color: #7b5a00;
+  background: rgba(250, 187, 51, 0.1);
+  border-color: rgba(250, 187, 51, 0.35);
+  color: #fabb33;
 }
 
 .qmo-alert.is-error {
-  background: #fff0ee;
-  border-color: #f0b8b1;
-  color: #9f2d23;
+  background: rgba(232, 74, 65, 0.1);
+  border-color: rgba(232, 74, 65, 0.35);
+  color: #ff8b84;
 }
 
 .qmo-grid {
@@ -167,17 +280,18 @@ select:disabled {
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  border-bottom: 1px solid #e6ebf2;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .qmo-section-head > span {
   font-size: 12px;
-  color: #69778a;
+  color: #a0b2d0;
   font-weight: 700;
 }
 
 .qmo-table-wrap {
   overflow: auto;
+  max-width: 100%;
 }
 
 .qmo-table {
@@ -188,7 +302,7 @@ select:disabled {
 
 .qmo-table th,
 .qmo-table td {
-  border-bottom: 1px solid #eef2f6;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   padding: 8px 10px;
   text-align: start;
   white-space: nowrap;
@@ -196,8 +310,8 @@ select:disabled {
 }
 
 .qmo-table th {
-  background: #f7f9fc;
-  color: #526174;
+  background: rgba(0, 37, 42, 0.96);
+  color: #bfdfe3;
   font-weight: 800;
   position: sticky;
   top: 0;
@@ -205,16 +319,23 @@ select:disabled {
 }
 
 .qmo-table td {
-  color: #273447;
+  color: #e7edf7;
+}
+
+.qmo-empty-cell {
+  height: 96px;
+  text-align: center !important;
+  color: #a0b2d0 !important;
+  white-space: normal !important;
 }
 
 .qmo-table input {
   width: 88px;
   height: 32px;
-  border: 1px solid #d4dee9;
+  border: 1px solid rgba(79, 187, 189, 0.28);
   border-radius: 7px;
-  background: #fff;
-  color: #17202a;
+  background: rgba(255, 255, 255, 0.05);
+  color: #f4f7fd;
   font: inherit;
   padding: 0 8px;
 }
@@ -229,16 +350,16 @@ select:disabled {
   align-items: end;
   gap: 12px;
   padding: 12px 16px;
-  border-bottom: 1px solid #e6ebf2;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .qmo-tabs {
   display: inline-flex;
   gap: 4px;
   padding: 3px;
-  border: 1px solid #dce3ec;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
-  background: #f7f9fc;
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .qmo-tabs button {
@@ -248,9 +369,21 @@ select:disabled {
 }
 
 .qmo-tabs button.is-active {
-  background: #fff;
-  color: #007c8a;
-  box-shadow: 0 1px 5px rgba(38, 52, 74, 0.12);
+  background: #4fbbbd;
+  color: #04252a;
+  box-shadow: 0 2px 8px rgba(79, 187, 189, 0.3);
+}
+
+.qmo-table tbody tr:hover {
+  background: rgba(79, 187, 189, 0.06);
+}
+
+.qmo-table input:focus,
+.qmo-toolbar select:focus,
+.qmo-preview-controls input:focus,
+.qmo-upload-grid input:focus {
+  outline: 2px solid rgba(79, 187, 189, 0.4);
+  outline-offset: 1px;
 }
 
 @media (max-width: 980px) {
@@ -265,7 +398,17 @@ select:disabled {
 
   .qmo-toolbar,
   .qmo-grid,
-  .qmo-preview-controls {
+  .qmo-preview-controls,
+  .qmo-upload-grid {
     grid-template-columns: 1fr;
   }
+}
+
+@media (min-width: 981px) and (max-width: 1500px) {
+  .qmo-page { padding: 16px; }
+  .qmo-grid { grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.8fr); }
+  .qmo-toolbar { grid-template-columns: repeat(2, minmax(180px, 1fr)) repeat(4, auto); }
+  .qmo-table { font-size: 11px; }
+  .qmo-table th, .qmo-table td { padding: 7px 8px; }
+  .qmo-table input { width: 72px; }
 }

@@ -248,16 +248,34 @@ def run_qmo(
     }
 
 
-def create_scenario_from_baseline(session: Session) -> Scenario:
+def create_scenario_from_baseline(
+    session: Session,
+    *,
+    owner_user_id: str | None = None,
+    port_cd: int | None = None,
+    port_name: str | None = None,
+) -> Scenario:
     baseline = session.query(Scenario).filter(Scenario.is_baseline == True).first()
     if not baseline:
         raise ValueError("No baseline scenario found")
 
-    new_scenario = Scenario(is_baseline=False)
+    new_scenario = Scenario(
+        is_baseline=False,
+        owner_user_id=owner_user_id,
+        port_cd=port_cd,
+    )
     session.add(new_scenario)
     session.commit()
 
-    for pc in session.query(PortConfig).filter(PortConfig.scenario_id == baseline.id).all():
+    config_query = session.query(PortConfig).filter(PortConfig.scenario_id == baseline.id)
+    if port_name:
+        config_query = config_query.filter(PortConfig.port_name == port_name)
+    config_rows = config_query.all()
+    if port_name and not config_rows:
+        session.delete(new_scenario)
+        session.commit()
+        raise ValueError(f"No baseline QMO configuration found for {port_name}")
+    for pc in config_rows:
         session.add(PortConfig(
             scenario_id=new_scenario.id,
             port_name=pc.port_name,
@@ -273,7 +291,10 @@ def create_scenario_from_baseline(session: Session) -> Scenario:
             employee_role=pc.employee_role,
         ))
 
-    for emp in session.query(Employee).filter(Employee.scenario_id == baseline.id).all():
+    employee_query = session.query(Employee).filter(Employee.scenario_id == baseline.id)
+    if port_name:
+        employee_query = employee_query.filter(Employee.port_name == port_name)
+    for emp in employee_query.all():
         session.add(Employee(
             scenario_id=new_scenario.id,
             port_name=emp.port_name,

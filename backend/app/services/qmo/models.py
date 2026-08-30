@@ -15,6 +15,8 @@ class Scenario(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     is_baseline = Column(Boolean, default=False, nullable=False)
+    owner_user_id = Column(String, nullable=True)
+    port_cd = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     port_configs = relationship("PortConfig", back_populates="scenario", cascade="all, delete-orphan")
@@ -238,6 +240,21 @@ def _migrate_sqlite_schema(engine):
     with engine.begin() as conn:
         conn.execute(text("DROP TABLE IF EXISTS qmo_vehicle_stage"))
         conn.execute(text("DROP TABLE IF EXISTS qmo_vehicle_level"))
+
+        scenario_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(scenarios)"))
+        }
+        if "owner_user_id" not in scenario_cols:
+            conn.execute(text("ALTER TABLE scenarios ADD COLUMN owner_user_id VARCHAR"))
+        if "port_cd" not in scenario_cols:
+            conn.execute(text("ALTER TABLE scenarios ADD COLUMN port_cd INTEGER"))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_scenarios_owner_user_id ON scenarios (owner_user_id)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_scenarios_port_cd ON scenarios (port_cd)"
+        ))
 
         shift_cols = {
             row[1]
