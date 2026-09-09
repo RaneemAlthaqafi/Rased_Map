@@ -199,6 +199,7 @@ export interface QmoRunResult {
   daily_metrics_rows: number;
   shift_summary_rows: number;
   dates_processed: number;
+  duration_ms?: number;
 }
 
 export interface QmoLaneResult {
@@ -241,10 +242,16 @@ export interface QmoShiftResult {
   laneType: string;
   direction: string;
   date: string;
-  shift: string;
-  lanesOpen: number | null;
-  employeesAssigned: number | null;
-  availableManpower: number | null;
+    shift: string;
+    lanesOpen: number | null;
+    requiredLanes: number | null;
+    availableLanes: number | null;
+    laneGap: number | null;
+    employeesAssigned: number | null;
+    requiredStaff: number | null;
+    availableStaff: number | null;
+    staffGap: number | null;
+    availableManpower: number | null;
   utilizationPct: number | null;
   status: string | null;
 }
@@ -1134,12 +1141,13 @@ export async function uploadQmoData(files: {
 }
 
 export async function calculateQmoScenario(
-  scenarioId: number,
-  params?: { port_cd?: number; port_name?: string },
+    scenarioId: number,
+    params?: { port_cd?: number; port_name?: string; date?: string },
 ): Promise<QmoRunResult> {
   const sp = new URLSearchParams();
   if (params?.port_cd != null) sp.set("port_cd", String(params.port_cd));
-  if (params?.port_name) sp.set("port_name", params.port_name);
+    if (params?.port_name) sp.set("port_name", params.port_name);
+    if (params?.date) sp.set("date", params.date);
   const qs = sp.toString();
   const res = await rasedFetch(`${API_BASE}/api/qmo/scenarios/${scenarioId}/calculate${qs ? `?${qs}` : ""}`, {
     method: "POST",
@@ -1166,12 +1174,25 @@ export async function fetchQmoLanes(
 }
 
 export async function fetchQmoDailyMetrics(
-  scenarioId: number,
-  portName: string,
+    scenarioId: number,
+    portName: string,
+    params?: { date?: string },
 ): Promise<QmoDailyMetricResult[]> {
-  return fetchJson<QmoDailyMetricResult[]>(
-    `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/daily`,
-  );
+    const sp = new URLSearchParams();
+    if (params?.date) sp.set("date", params.date);
+    const qs = sp.toString();
+    return fetchJson<QmoDailyMetricResult[]>(
+      `${API_BASE}/api/qmo/scenarios/${scenarioId}/results/${encodeURIComponent(portName)}/daily${qs ? `?${qs}` : ""}`,
+    );
+}
+
+export async function fetchQmoForecastDates(
+    scenarioId: number,
+    portName: string,
+): Promise<string[]> {
+    return fetchJson<string[]>(
+      `${API_BASE}/api/qmo/scenarios/${scenarioId}/forecast-dates/${encodeURIComponent(portName)}`,
+    );
 }
 
 export async function fetchQmoShifts(

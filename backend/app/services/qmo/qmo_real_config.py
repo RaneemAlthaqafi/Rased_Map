@@ -555,6 +555,14 @@ def compute_lanes_and_manpower(
 
         max_lanes     = int(port_row[LANES_COL])
         lanes_per_emp = float(lanes_per_emp)
+        stage_pct     = float(port_row[PCT_COL])
+        if 1 < stage_pct <= 100:
+            stage_pct /= 100
+        if not 0 <= stage_pct <= 1:
+            raise ValueError(
+                f"Invalid stage percentage for {port_name} | {lane_type} | "
+                f"{direction} | {stage}: {port_row[PCT_COL]}"
+            )
 
         # Congestion thresholds from config
         congestion_threshold  = CONGESTION_CFG.get("peak_factor_threshold", float("inf"))
@@ -588,7 +596,7 @@ def compute_lanes_and_manpower(
             total_volume = vol_row["volume"]
             is_weekend   = vol_row["is_weekend"]
 
-            stage_volume = total_volume * port_row[PCT_COL]
+            stage_volume = total_volume * stage_pct
 
             # Peak factor — weekday/weekend-specific profile for the same traffic stream.
             peak_factor = _lookup_peak_factor(
@@ -621,7 +629,9 @@ def compute_lanes_and_manpower(
             # Stages with no Employee Role (NaN) — e.g. Passport — have no staffing
             # constraint: use ideal_lanes directly.  We cannot do  NaN == NaN  in pandas
             # because that is always False, which would silently collapse lanes_to_open to 1.
-            no_role = pd.isna(required_role) or str(required_role).strip().lower() in ("none", "")
+            no_role = pd.isna(required_role) or str(required_role).strip().lower() in (
+                "none", "nan", "null", "",
+            )
 
             ideal_emp_needed   = 0
             ideal_emp_uncapped = 0
@@ -696,6 +706,7 @@ def compute_lanes_and_manpower(
                 "effective_volume":     int(effective_volume),
                 "ideal_lanes_uncapped": ideal_lanes_uncapped,
                 "ideal_lanes":          ideal_lanes,
+                "available_lanes":      max_lanes,
                 LANES_COL:              lanes_to_open,
                 EMP_ROLE_COL:           required_role,
                 "ideal_emp_uncapped":   ideal_emp_uncapped,
@@ -903,25 +914,96 @@ def compute_time_metrics(
 # Phase 6 — Shift summary (optional)
 # ---------------------------------------------------------------------------
 def compute_shift_summary(lanes_df: pd.DataFrame) -> pd.DataFrame:
-    shift_cols = [PORT_COL, LANE_TYPE_COL, DIRECTION_COL, "date", "shift"]
-    summary_df = lanes_df.groupby(shift_cols, as_index=False).agg({
-        LANES_COL:            "sum",
-        "employees_assigned": "sum",
-        "available_manpower": "mean",
-        "utilization_pct":    "mean",
-    }).round(1)
+    """Build one operational row per shift from concurrent, not cumulative, demand.
 
-    status_map = lanes_df.groupby(shift_cols)["utilization_pct"].max()
-    summary_df["status"] = summary_df.apply(
-        lambda row: "Critical" if status_map.loc[
-            (row[PORT_COL], row[LANE_TYPE_COL], row[DIRECTION_COL], row["date"], row["shift"])
-        ] >= STATUS_CRITICAL
-        else "Warning" if status_map.loc[
-            (row[PORT_COL], row[LANE_TYPE_COL], row[DIRECTION_COL], row["date"], row["shift"])
-        ] >= STATUS_WARNING
-        else "Normal",
-        axis=1,
-    )
+    Lane rows are hourly snapshots for individual processing stages. Summing those
+    snapshots across an eight-hour shift makes the same physical lane and employee
+    appear eight times. Capacity planning instead needs the peak concurrent demand
+    for each physical pool and employee role during that shift.
+    """
+    if lanes_df.empty:
+        return pd.DataFrame()
+
+    shift_cols = [PORT_COL, "date", "shift"]
+    pool_cols = shift_cols + [LANE_TYPE_COL, DIRECTION_COL, "Type/Track", STAGE_COL]
+    working = lanes_df.copy()
+    if "available_lanes" not in working:
+        working["available_lanes"] = working.get("ideal_lanes", working[LANES_COL])
+
+    pool_peaks = working.groupby(pool_cols, as_index=False).agg({
+        "ideal_lanes_uncapped": "max",
+        "available_lanes": "max",
+        "utilization_pct": "max",
+    })
+    summary_df = pool_peaks.groupby(shift_cols, as_index=False).agg({
+        "ideal_lanes_uncapped": "sum",
+        "available_lanes": "sum",
+        "utilization_pct": "max",
+    }).rename(columns={"ideal_lanes_uncapped": "required_lanes"})
+    summary_df["lanes_to_open"] = summary_df[["required_lanes", "available_lanes"]].min(axis=1)
+
+    role_text = working[EMP_ROLE_COL].astype(str).str.strip().str.lower()
+    staffed = working[
+        working[EMP_ROLE_COL].notna()
+        & ~role_text.isin(["", "none", "nan", "null"])
+    ].copy()
+    if staffed.empty:
+        staff_summary = summary_df[shift_cols].copy()
+        staff_summary["required_staff"] = 0
+        staff_summary["available_staff"] = 0
+    else:
+        role_hour = staffed.groupby(
+            shift_cols + [EMP_ROLE_COL, "hour"], as_index=False
+        )["ideal_emp_needed"].sum()
+        role_peak = role_hour.groupby(
+            shift_cols + [EMP_ROLE_COL], as_index=False
+        )["ideal_emp_needed"].max()
+        required_staff = role_peak.groupby(shift_cols, as_index=False)[
+            "ideal_emp_needed"
+        ].sum().rename(columns={"ideal_emp_needed": "required_staff"})
+
+        role_available = staffed.groupby(
+            shift_cols + [EMP_ROLE_COL], as_index=False
+        )["available_manpower"].max()
+        available_staff = role_available.groupby(shift_cols, as_index=False)[
+            "available_manpower"
+        ].sum().rename(columns={"available_manpower": "available_staff"})
+        staff_summary = required_staff.merge(available_staff, on=shift_cols, how="outer").fillna(0)
+
+    summary_df = summary_df.merge(staff_summary, on=shift_cols, how="left").fillna(0)
+    summary_df["staff_gap"] = (
+        summary_df["required_staff"] - summary_df["available_staff"]
+    ).clip(lower=0)
+    summary_df["lane_gap"] = (
+        summary_df["required_lanes"] - summary_df["available_lanes"]
+    ).clip(lower=0)
+    summary_df[LANES_COL] = summary_df["lanes_to_open"]
+    summary_df["employees_assigned"] = summary_df[["required_staff", "available_staff"]].min(axis=1)
+    summary_df["available_manpower"] = summary_df["available_staff"]
+    summary_df[LANE_TYPE_COL] = "All"
+    summary_df[DIRECTION_COL] = "All"
+
+    def shift_status(row: pd.Series) -> str:
+        if row["lane_gap"] > 0 or row["staff_gap"] > 0:
+            return "Critical"
+        if row["utilization_pct"] >= STATUS_WARNING:
+            return "Warning"
+        return "Normal"
+
+    summary_df["status"] = summary_df.apply(shift_status, axis=1)
+
+    integer_cols = [
+        "required_lanes", "available_lanes", "lanes_to_open", "lane_gap",
+        "required_staff", "available_staff", "staff_gap", LANES_COL,
+        "employees_assigned", "available_manpower",
+    ]
+    summary_df[integer_cols] = summary_df[integer_cols].round().astype(int)
+    summary_df = summary_df[
+        shift_cols + [LANE_TYPE_COL, DIRECTION_COL, LANES_COL,
+                      "required_lanes", "available_lanes", "lanes_to_open", "lane_gap",
+                      "employees_assigned", "required_staff", "available_staff", "staff_gap",
+                      "available_manpower", "utilization_pct", "status"]
+    ]
 
     log.info("Computed shift summary for %d shifts", len(summary_df))
     return summary_df

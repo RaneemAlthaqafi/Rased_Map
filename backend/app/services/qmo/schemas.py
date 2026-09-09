@@ -119,7 +119,13 @@ class ShiftSummarySchema(BaseModel):
     date: str
     shift: str
     lanes_open: int
+    required_lanes: Optional[int] = None
+    available_lanes: Optional[int] = None
+    lane_gap: Optional[int] = None
     employees_assigned: int
+    required_staff: Optional[int] = None
+    available_staff: Optional[int] = None
+    staff_gap: Optional[int] = None
     utilization_pct: Optional[float]
     status: str
 

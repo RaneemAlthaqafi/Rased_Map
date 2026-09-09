@@ -1011,6 +1011,7 @@ def qmo_calculate(
     scenario_id: int,
     port_cd: int | None = Query(None, description="Optional Rased port code"),
     port_name: str | None = Query(None, description="Optional QMO port name"),
+    date: str | None = Query(None, description="Optional ISO date to calculate"),
 ):
     """Run the QMO calculation for a scenario, optionally scoped to one port."""
     scenario = _assert_qmo_scenario_access(request, scenario_id)
@@ -1030,7 +1031,7 @@ def qmo_calculate(
                 port_cd=scenario.get("port_cd"),
                 port_name=port_name,
             )
-        return qmo_service.calculate(scenario_id, port_name=resolved_port)
+        return qmo_service.calculate(scenario_id, port_name=resolved_port, date=date)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
@@ -1059,11 +1060,31 @@ def qmo_lanes(
     )
 
 
-@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/daily")
-def qmo_daily(request: Request, scenario_id: int, port_name: str):
+@router.get("/qmo/scenarios/{scenario_id}/forecast-dates/{port_name}")
+def qmo_forecast_dates(
+    request: Request,
+    scenario_id: int,
+    port_name: str,
+):
     scenario = _assert_qmo_scenario_access(request, scenario_id)
     _qmo_port_for_request(request, port_cd=scenario.get("port_cd"), port_name=port_name)
-    return qmo_service.get_daily_metrics(scenario_id=scenario_id, port_name=port_name)
+    return qmo_service.get_forecast_dates(port_name)
+
+
+@router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/daily")
+def qmo_daily(
+    request: Request,
+    scenario_id: int,
+    port_name: str,
+    date: str | None = Query(None),
+):
+    scenario = _assert_qmo_scenario_access(request, scenario_id)
+    _qmo_port_for_request(request, port_cd=scenario.get("port_cd"), port_name=port_name)
+    return qmo_service.get_daily_metrics(
+        scenario_id=scenario_id,
+        port_name=port_name,
+        date=date,
+    )
 
 
 @router.get("/qmo/scenarios/{scenario_id}/results/{port_name}/shifts")

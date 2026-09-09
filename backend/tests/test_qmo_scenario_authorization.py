@@ -103,3 +103,55 @@ def test_admin_baseline_access_rejects_non_baseline(monkeypatch):
         )
 
     assert exc.value.status_code == 403
+
+
+def test_manager_calculation_is_scoped_to_port_and_selected_date(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        api.qmo_service,
+        "scenario_metadata",
+        lambda _scenario_id: {
+            "id": 7,
+            "is_baseline": False,
+            "owner_user_id": "USER-35",
+            "port_cd": 35,
+        },
+    )
+
+    def fake_calculate(scenario_id, port_name=None, date=None):
+        captured.update(scenario_id=scenario_id, port_name=port_name, date=date)
+        return {"scenario_id": scenario_id}
+
+    monkeypatch.setattr(api.qmo_service, "calculate", fake_calculate)
+
+    api.qmo_calculate(
+        _request(),
+        scenario_id=7,
+        port_cd=None,
+        port_name="Al Raqee",
+        date="2026-03-18",
+    )
+
+    assert captured == {
+        "scenario_id": 7,
+        "port_name": "Al Raqee",
+        "date": "2026-03-18",
+    }
+
+
+def test_manager_cannot_request_forecast_dates_for_another_port(monkeypatch):
+    monkeypatch.setattr(
+        api.qmo_service,
+        "scenario_metadata",
+        lambda _scenario_id: {
+            "id": 7,
+            "is_baseline": False,
+            "owner_user_id": "USER-35",
+            "port_cd": 35,
+        },
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        api.qmo_forecast_dates(_request(), 7, "Al Khafji")
+
+    assert exc.value.status_code == 403

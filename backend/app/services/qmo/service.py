@@ -396,11 +396,21 @@ def sync_rased_volume_predictions() -> dict[str, Any]:
         session.close()
 
 
-def calculate(scenario_id: int, port_name: str | None = None) -> dict[str, Any]:
+def calculate(
+    scenario_id: int,
+    port_name: str | None = None,
+    date: str | None = None,
+) -> dict[str, Any]:
     session = get_session()
     try:
         get_scenario(session, scenario_id)
-        result = run_qmo(session, str(CONFIG_PATH), scenario_id, port_name=port_name)
+        result = run_qmo(
+            session,
+            str(CONFIG_PATH),
+            scenario_id,
+            port_name=port_name,
+            date=date,
+        )
         if "error" in result:
             raise ValueError(result["error"])
         return result
@@ -468,13 +478,37 @@ def get_lanes(
         session.close()
 
 
-def get_daily_metrics(scenario_id: int, port_name: str) -> list[dict[str, Any]]:
+def get_forecast_dates(port_name: str) -> list[str]:
     session = get_session()
     try:
-        rows = session.query(QMODailyMetrics).filter(
+        query = session.query(VolumePrediction.date)
+        port_code = qmo.PORT_NAME_TO_CODE.get(port_name)
+        if port_code is not None:
+            query = query.filter(VolumePrediction.port_cd == port_code)
+        else:
+            query = query.filter(VolumePrediction.port_name == port_name)
+        raw_dates = [row[0] for row in query.distinct().all() if row[0]]
+    finally:
+        session.close()
+
+    normalized = pd.to_datetime(pd.Series(raw_dates, dtype="object"), errors="coerce")
+    return sorted({value.strftime("%Y-%m-%d") for value in normalized if not pd.isna(value)})
+
+
+def get_daily_metrics(
+    scenario_id: int,
+    port_name: str,
+    date: str | None = None,
+) -> list[dict[str, Any]]:
+    session = get_session()
+    try:
+        query = session.query(QMODailyMetrics).filter(
             QMODailyMetrics.scenario_id == scenario_id,
             QMODailyMetrics.port_name == port_name,
-        ).all()
+        )
+        if date:
+            query = query.filter(QMODailyMetrics.date == date)
+        rows = query.order_by(QMODailyMetrics.date).all()
         return [
             {
                 "laneType": r.lane_type,
@@ -528,7 +562,13 @@ def get_shift_summaries(scenario_id: int, port_name: str, date: str | None = Non
                 "date": r.date,
                 "shift": r.shift,
                 "lanesOpen": r.lanes_open,
+                "requiredLanes": r.required_lanes,
+                "availableLanes": r.available_lanes,
+                "laneGap": r.lane_gap,
                 "employeesAssigned": r.employees_assigned,
+                "requiredStaff": r.required_staff,
+                "availableStaff": r.available_staff,
+                "staffGap": r.staff_gap,
                 "availableManpower": r.available_manpower,
                 "utilizationPct": r.utilization_pct,
                 "status": r.status,

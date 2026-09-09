@@ -197,7 +197,13 @@ class QMOShiftSummary(Base):
     date = Column(String, nullable=False)
     shift = Column(String, nullable=False)
     lanes_open = Column(Integer)
+    required_lanes = Column(Integer)
+    available_lanes = Column(Integer)
+    lane_gap = Column(Integer)
     employees_assigned = Column(Integer)
+    required_staff = Column(Integer)
+    available_staff = Column(Integer)
+    staff_gap = Column(Integer)
     available_manpower = Column(Float)
     utilization_pct = Column(Float)
     status = Column(String)
@@ -262,6 +268,19 @@ def _migrate_sqlite_schema(engine):
         }
         if "date" not in shift_cols:
             conn.execute(text("ALTER TABLE qmo_shift_summary ADD COLUMN date VARCHAR"))
+        shift_additions = {
+            "required_lanes": "INTEGER",
+            "available_lanes": "INTEGER",
+            "lane_gap": "INTEGER",
+            "required_staff": "INTEGER",
+            "available_staff": "INTEGER",
+            "staff_gap": "INTEGER",
+        }
+        for column, sql_type in shift_additions.items():
+            if column not in shift_cols:
+                conn.execute(text(
+                    f"ALTER TABLE qmo_shift_summary ADD COLUMN {column} {sql_type}"
+                ))
 
         conn.execute(text("""
             DELETE FROM qmo_lanes
@@ -308,6 +327,14 @@ def _migrate_sqlite_schema(engine):
             ON qmo_shift_summary (
                 scenario_id, port_name, lane_type, direction, date, shift
             )
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_qmo_shift_result_lookup
+            ON qmo_shift_summary (scenario_id, port_name, date, shift)
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_qmo_lanes_result_lookup
+            ON qmo_lanes (scenario_id, port_name, date, hour)
         """))
 
 

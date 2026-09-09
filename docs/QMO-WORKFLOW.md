@@ -149,8 +149,15 @@ Employee update body:
 
 ### Calculation
 
-- `POST /api/qmo/scenarios/{scenario_id}/calculate?port_name=...` — one port.
+- `GET /api/qmo/scenarios/{scenario_id}/forecast-dates/{port_name}` — available forecast dates for the authorized port.
+- `POST /api/qmo/scenarios/{scenario_id}/calculate?port_name=...&date=YYYY-MM-DD` — one port and day; this is the normal manager workflow.
+- `POST /api/qmo/scenarios/{scenario_id}/calculate?port_name=...` — all available dates for one port.
 - `POST /api/qmo/scenarios/{scenario_id}/calculate` — all ports, used for the admin baseline.
+
+Shift totals represent peak concurrent demand, not the sum of hourly snapshots.
+The shift response separates `requiredLanes`, `availableLanes`, `laneGap`,
+`requiredStaff`, `availableStaff`, and `staffGap`. Utilization remains an internal
+status input and is not presented as an operator-facing percentage.
 
 ### Results
 

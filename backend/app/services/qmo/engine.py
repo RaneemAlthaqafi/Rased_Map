@@ -2,6 +2,7 @@
 QMO calculation engine — reads from DB per scenario, runs QMO, writes results.
 """
 import logging
+from time import perf_counter
 import numpy as np
 import pandas as pd
 from sqlalchemy.orm import Session
@@ -165,7 +166,13 @@ def _save_shifts(session: Session, shift_df: pd.DataFrame, scenario_id: int):
             date=str(r.get("date")),
             shift=r.get("shift"),
             lanes_open=int(r.get(qmo.LANES_COL, 0)),
+            required_lanes=int(r.get("required_lanes", 0)),
+            available_lanes=int(r.get("available_lanes", 0)),
+            lane_gap=int(r.get("lane_gap", 0)),
             employees_assigned=int(r.get("employees_assigned", 0)),
+            required_staff=int(r.get("required_staff", 0)),
+            available_staff=int(r.get("available_staff", 0)),
+            staff_gap=int(r.get("staff_gap", 0)),
             available_manpower=r.get("available_manpower"),
             utilization_pct=r.get("utilization_pct"),
             status=r.get("status"),
@@ -180,7 +187,9 @@ def run_qmo(
     config_path: str,
     scenario_id: int,
     port_name: str = None,
+    date: str = None,
 ) -> dict:
+    started_at = perf_counter()
     qmo.load_config(config_path)
 
     raw_volume_df = _volume_to_df(session, port_name)
@@ -188,6 +197,15 @@ def run_qmo(
         return {"error": f"No volume data for {port_name or 'any port'}"}
 
     volume_df = qmo.load_volume_from_df(raw_volume_df)
+    normalized_date = None
+    if date:
+        parsed_date = pd.to_datetime(date, errors="coerce")
+        if pd.isna(parsed_date):
+            raise ValueError(f"Invalid calculation date: {date}")
+        normalized_date = parsed_date.strftime("%Y-%m-%d")
+        volume_df = volume_df[volume_df["date"] == parsed_date.date()]
+        if volume_df.empty:
+            raise ValueError(f"No volume data for {port_name or 'any port'} on {normalized_date}")
     port_df = _port_config_to_df(session, scenario_id, port_name)
     if port_df.empty:
         return {"error": f"No port config for {port_name or 'any port'} in scenario {scenario_id}"}
@@ -210,6 +228,8 @@ def run_qmo(
         q = session.query(model).filter(model.scenario_id == scenario_id)
         if port_name:
             q = q.filter(model.port_name == port_name)
+        if normalized_date:
+            q = q.filter(model.date == normalized_date)
         q.delete()
     session.commit()
 
@@ -245,6 +265,7 @@ def run_qmo(
         "daily_metrics_rows": daily_count,
         "shift_summary_rows": shift_count,
         "dates_processed": len(dates),
+        "duration_ms": round((perf_counter() - started_at) * 1000),
     }
 
 
