@@ -186,6 +186,7 @@
 }
 
 .qmo-field > span,
+.qmo-date-field > label,
 .qmo-result-date > span,
 .qmo-file-field > span {
   color: #b6ced1;
@@ -194,6 +195,7 @@
 }
 
 .qmo-field select,
+.qmo-field input[type="date"],
 .qmo-result-date select,
 .qmo-port-field strong {
   min-width: 210px;
@@ -643,6 +645,24 @@ select:disabled {
   font-weight: 700;
 }
 
+.qmo-date-field {
+  max-width: 240px;
+}
+
+.qmo-date-field input[type="date"] {
+  cursor: pointer;
+}
+
+.qmo-date-field .qmo-date-message {
+  color: #b6ced1;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.qmo-date-field .qmo-date-message.is-error {
+  color: #ffb4ac;
+}
+
 .qmo-comparison-role > span {
   color: #b6ced1;
   font-size: 12px;
@@ -1002,10 +1022,16 @@ select:disabled {
   }
 
   .qmo-field select,
+  .qmo-field input[type="date"],
   .qmo-result-date select,
   .qmo-port-field strong {
     width: 100%;
     min-width: 0;
+  }
+
+  .qmo-date-field {
+    width: 100%;
+    max-width: none;
   }
 
   .qmo-staffing,

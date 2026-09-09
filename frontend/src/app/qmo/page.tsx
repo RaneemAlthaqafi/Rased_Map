@@ -1,6 +1,7 @@
 "use client";
 
 import "./qmo.css";
+import { QmoForecastDate } from "./QmoForecastDate";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -399,7 +400,7 @@ function QmoWorkspace() {
   };
 
   const saveAndCalculate = async () => {
-    if (!scenarioId || !selectedPort) return;
+    if (!scenarioId || !selectedPort || !forecastDates.includes(selectedDate)) return;
     setBusy("calculate");
     setError(null);
     setMessage(null);
@@ -537,12 +538,7 @@ function QmoWorkspace() {
             <span>{t("المنفذ", "Port")}</span>
             {isAdmin ? <select value={selectedPort} onChange={(event) => setSelectedPort(event.target.value)} disabled={busy !== null}>{ports.map((port) => <option key={port} value={port}>{portLabel(port, lang)}</option>)}</select> : <strong>{portLabel(selectedPort, lang) || t("منفذك المسجل", "Your assigned port")}</strong>}
           </label>
-          <label className="qmo-field qmo-date-field">
-            <span>{t("التاريخ", "Date")}</span>
-            <select value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} disabled={busy !== null || forecastDates.length === 0}>
-              {forecastDates.map((date) => <option key={date} value={date}>{date}</option>)}
-            </select>
-          </label>
+          <QmoForecastDate key={`${scenarioId}:${selectedPort}`} lang={lang} value={selectedDate} dates={forecastDates} disabled={busy !== null} onChange={setSelectedDate} />
           {scenarios.length > 1 && <label className="qmo-field qmo-plan-field"><span>{t("الخطة المحفوظة", "Saved plan")}</span><select value={scenarioId ?? ""} onChange={(event) => setScenarioId(Number(event.target.value))}>{scenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{scenarioLabel(scenario, lang)}</option>)}</select></label>}
         </div>
       </section>
@@ -569,7 +565,7 @@ function QmoWorkspace() {
                 </tbody>
               </table>
             </div>
-            <div className="qmo-calculate-bar"><div><strong>{t("جاهز للحساب؟", "Ready to calculate?")}</strong><span>{t("سيتم حفظ الأعداد وحساب اليوم المحدد فقط.", "Staffing will be saved and only the selected day will be calculated.")}</span></div><button type="button" className="qmo-primary qmo-calculate" onClick={saveAndCalculate} disabled={!scenarioId || !selectedPort || !selectedDate || busy !== null || employees.length === 0}>{busy === "calculate" ? t("جارٍ الحساب...", "Calculating...") : t("حفظ وحساب الاحتياج", "Save and calculate")}</button></div>
+            <div className="qmo-calculate-bar"><div><strong>{t("جاهز للحساب؟", "Ready to calculate?")}</strong><span>{t("سيتم حفظ الأعداد وحساب اليوم المحدد فقط.", "Staffing will be saved and only the selected day will be calculated.")}</span></div><button type="button" className="qmo-primary qmo-calculate" onClick={saveAndCalculate} disabled={!scenarioId || !selectedPort || !forecastDates.includes(selectedDate) || busy !== null || employees.length === 0}>{busy === "calculate" ? t("جارٍ الحساب...", "Calculating...") : t("حفظ وحساب الاحتياج", "Save and calculate")}</button></div>
           </section>
 
           <section className="qmo-results" aria-labelledby="qmo-results-title" aria-busy={busy === "results" || busy === "calculate"}>
