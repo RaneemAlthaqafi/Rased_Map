@@ -592,3 +592,23 @@ export async function fetchDataDump(params?: {
 export async function fetchIntegrationTrace(port_cd: number, group: number): Promise<unknown> {
   return fetchJson(`${API_BASE}/api/debug/integration-trace?port_cd=${port_cd}&group=${group}`);
 }
+
+export interface ResourceUploadResult {
+  baseline_id: number;
+  port_config_rows: number | null;
+  employee_rows: number | null;
+  cleared_results: number;
+  ports: string[];
+}
+
+export async function uploadQmoResources(port: File | null, employee: File | null): Promise<ResourceUploadResult> {
+  const form = new FormData();
+  if (port) form.append("real_port", port);
+  if (employee) form.append("real_employee", employee);
+  const res = await fetch(`${API_BASE}/api/upload/qmo-resources`, { method: "POST", body: form });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Resource upload failed (${res.status})`);
+  }
+  return res.json();
+}

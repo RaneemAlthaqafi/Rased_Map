@@ -49,3 +49,18 @@ frontend/src/
 - Historical data before 2026-01-01 is flagged unavailable — the data team is still restoring 2024+ history upstream. The UI surfaces this gracefully instead of inventing numbers.
 - No two-digit-year formatting anywhere.
 - Forecasting presentation only — this repo does not modify any upstream forecasting model.
+
+### Admin resource defaults
+
+In `/admin`, use **Port Capacity & Employee Defaults** to upload `real_port` and/or
+`real_employee` CSV files (UTF-8, up to 10 MB per file). The form lists the required
+columns. Each selected file replaces its complete baseline dataset across all
+ports, so include every port you want to retain. Both files are validated before
+saving and are committed together; invalid uploads leave existing inputs intact.
+Uploaded defaults persist in the QMO database and are used by new scenarios.
+Existing custom scenarios retain their settings. Baseline calculation results are
+cleared after an upload; select the baseline and recalculate in `/qmo` to refresh
+operational results.
+
+The multipart endpoint is `POST /api/upload/qmo-resources`, with optional file
+fields `real_port` and `real_employee` (at least one required).
