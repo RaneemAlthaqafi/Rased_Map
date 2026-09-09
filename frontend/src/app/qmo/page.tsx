@@ -179,12 +179,21 @@ interface ShiftSummary {
   id: string;
   label: string;
   time: string;
-  requiredLanes: number;
-  availableLanes: number;
-  laneGap: number;
+  capacityIssueCount: number;
+  bottleneckStage: string | null;
+  bottleneckLaneType: string | null;
+  bottleneckDirection: string | null;
+  bottleneckRequiredLanes: number;
+  bottleneckAvailableLanes: number;
+  bottleneckLaneGap: number;
   requiredStaff: number;
   availableStaff: number;
   staffGap: number;
+  staffIssueCount: number;
+  bottleneckRole: string | null;
+  bottleneckRequiredStaff: number;
+  bottleneckAvailableStaff: number;
+  bottleneckStaffGap: number;
   status: "critical" | "warning" | "normal";
 }
 
@@ -197,12 +206,21 @@ function buildShiftSummary(rows: QmoShiftResult[], lang: Lang): ShiftSummary[] {
       id: shift.id,
       label: lang === "ar" ? shift.ar : shift.en,
       time: shift.time,
-      requiredLanes: row.requiredLanes ?? 0,
-      availableLanes: row.availableLanes ?? 0,
-      laneGap: row.laneGap ?? 0,
+      capacityIssueCount: row.capacityIssueCount ?? 0,
+      bottleneckStage: row.bottleneckStage ?? null,
+      bottleneckLaneType: row.bottleneckLaneType ?? null,
+      bottleneckDirection: row.bottleneckDirection ?? null,
+      bottleneckRequiredLanes: row.bottleneckRequiredLanes ?? 0,
+      bottleneckAvailableLanes: row.bottleneckAvailableLanes ?? 0,
+      bottleneckLaneGap: row.bottleneckLaneGap ?? 0,
       requiredStaff: row.requiredStaff ?? 0,
       availableStaff: row.availableStaff ?? 0,
       staffGap: row.staffGap ?? 0,
+      staffIssueCount: row.staffIssueCount ?? 0,
+      bottleneckRole: row.bottleneckRole ?? null,
+      bottleneckRequiredStaff: row.bottleneckRequiredStaff ?? 0,
+      bottleneckAvailableStaff: row.bottleneckAvailableStaff ?? 0,
+      bottleneckStaffGap: row.bottleneckStaffGap ?? 0,
       status: statusKey(row.status),
     }];
   });
@@ -250,8 +268,8 @@ function QmoWorkspace() {
     if (!current) return shift;
     const rank = { normal: 0, warning: 1, critical: 2 };
     if (rank[shift.status] !== rank[current.status]) return rank[shift.status] > rank[current.status] ? shift : current;
-    const shiftGap = shift.staffGap + shift.laneGap;
-    const currentGap = current.staffGap + current.laneGap;
+    const shiftGap = shift.staffGap + shift.bottleneckLaneGap;
+    const currentGap = current.staffGap + current.bottleneckLaneGap;
     return shiftGap > currentGap ? shift : current;
   }, null), [shiftSummary]);
 
@@ -564,8 +582,8 @@ function QmoWorkspace() {
               <div><h2 id="qmo-results-title">{t("النتيجة التشغيلية", "Operational result")}</h2><p>{t("ما الذي يحتاجه المنفذ في كل مناوبة؟", "What does the port need in each shift?")}</p></div>
             </div>
             {busy === "results" || busy === "calculate" ? <div className="qmo-result-loading"><span className="qmo-spinner" aria-hidden />{t("جارٍ تحديث الاحتياج...", "Updating requirements...")}</div> : shiftSummary.length > 0 ? <>
-              {focusShift && <div className={`qmo-decision is-${focusShift.status}`}><span className="qmo-status-dot" aria-hidden /><div><span>{t("الأولوية الآن", "Current priority")}</span><strong>{focusShift.label}</strong><p>{focusShift.staffGap > 0 ? t(`تحتاج إلى ${formatNumber(focusShift.staffGap, lang)} موظف إضافي.`, `${formatNumber(focusShift.staffGap, lang)} additional staff are needed.`) : focusShift.laneGap > 0 ? t(`تحتاج إلى ${formatNumber(focusShift.laneGap, lang)} مسار إضافي.`, `${formatNumber(focusShift.laneGap, lang)} additional lanes are needed.`) : focusShift.status === "warning" ? t("القدرة متاحة، مع الحاجة إلى المتابعة.", "Capacity is available; continue monitoring.") : t("الاحتياج ضمن الإمكانات المتاحة.", "Requirements are within available capacity.")}</p></div><span className="qmo-status-label">{statusLabel(focusShift.status, lang)}</span></div>}
-              <div className="qmo-shift-results">{shiftSummary.map((shift) => <article key={shift.id} className={`qmo-shift-result is-${shift.status}`}><header><div><strong>{shift.label}</strong><span>{shift.time}</span></div><span className="qmo-status-label">{statusLabel(shift.status, lang)}</span></header><dl><div><dt>{t("المسارات المتاحة", "Available lanes")}</dt><dd>{formatNumber(shift.availableLanes, lang)}</dd></div><div><dt>{t("المسارات المطلوب تشغيلها", "Lanes to operate")}</dt><dd>{formatNumber(Math.min(shift.requiredLanes, shift.availableLanes), lang)}</dd></div><div><dt>{t("الموظفون المتاحون", "Available staff")}</dt><dd>{formatNumber(shift.availableStaff, lang)}</dd></div><div><dt>{t("الموظفون المطلوبون", "Required staff")}</dt><dd>{formatNumber(shift.requiredStaff, lang)}</dd></div></dl>{(shift.staffGap > 0 || shift.laneGap > 0) && <p className="qmo-result-gap">{shift.staffGap > 0 && t(`نقص ${formatNumber(shift.staffGap, lang)} موظف`, `${formatNumber(shift.staffGap, lang)} staff short`)}{shift.staffGap > 0 && shift.laneGap > 0 ? " · " : ""}{shift.laneGap > 0 && t(`نقص ${formatNumber(shift.laneGap, lang)} مسار`, `${formatNumber(shift.laneGap, lang)} lanes short`)}</p>}</article>)}</div>
+              {focusShift && <div className={`qmo-decision is-${focusShift.status}`}><span className="qmo-status-dot" aria-hidden /><div><span>{t("الأولوية الآن", "Current priority")}</span><strong>{focusShift.label}</strong><p>{focusShift.bottleneckStaffGap > 0 && focusShift.bottleneckRole ? t(`أكبر احتياج إضافي: ${roleLabel(focusShift.bottleneckRole, lang)}، بعدد ${formatNumber(focusShift.bottleneckStaffGap, lang)}.`, `Largest staffing need: ${roleLabel(focusShift.bottleneckRole, lang)}, ${formatNumber(focusShift.bottleneckStaffGap, lang)} additional.`) : focusShift.capacityIssueCount > 0 ? t(`${formatNumber(focusShift.capacityIssueCount, lang)} من مراحل المعالجة تحتاج إجراء.`, `${formatNumber(focusShift.capacityIssueCount, lang)} processing stages need action.`) : focusShift.status === "warning" ? t("القدرة متاحة، مع الحاجة إلى المتابعة.", "Capacity is available; continue monitoring.") : t("الاحتياج ضمن الإمكانات المتاحة.", "Requirements are within available capacity.")}</p></div><span className="qmo-status-label">{statusLabel(focusShift.status, lang)}</span></div>}
+              <div className="qmo-shift-results">{shiftSummary.map((shift) => <article key={shift.id} className={`qmo-shift-result is-${shift.status}`}><header><div><strong>{shift.label}</strong><span>{shift.time}</span></div><span className="qmo-status-label">{statusLabel(shift.status, lang)}</span></header><dl><div><dt>{t("وظائف تحتاج تعزيز", "Roles needing support")}</dt><dd>{formatNumber(shift.staffIssueCount, lang)}</dd></div><div className="qmo-bottleneck"><dt>{t("أكبر نقص وظيفي", "Largest staffing gap")}</dt>{shift.staffIssueCount > 0 && shift.bottleneckRole ? <><dd>{roleLabel(shift.bottleneckRole, lang)}</dd><small>{t(`المتاح ${formatNumber(shift.bottleneckAvailableStaff, lang)}، المطلوب ${formatNumber(shift.bottleneckRequiredStaff, lang)}`, `${formatNumber(shift.bottleneckAvailableStaff, lang)} available, ${formatNumber(shift.bottleneckRequiredStaff, lang)} required`)}</small></> : <dd>{t("لا يوجد نقص", "No shortage")}</dd>}</div><div><dt>{t("مراحل تحتاج إجراء", "Stages needing action")}</dt><dd>{formatNumber(shift.capacityIssueCount, lang)}</dd></div><div className="qmo-bottleneck"><dt>{t("أكبر نقطة اختناق", "Largest bottleneck")}</dt>{shift.capacityIssueCount > 0 && shift.bottleneckStage ? <><dd>{stageLabel(shift.bottleneckStage, lang)} · {laneLabel(shift.bottleneckLaneType ?? "", lang)} {directionLabel(shift.bottleneckDirection ?? "", lang)}</dd><small>{t(`المتاح ${formatNumber(shift.bottleneckAvailableLanes, lang)}، المطلوب ${formatNumber(shift.bottleneckRequiredLanes, lang)}`, `${formatNumber(shift.bottleneckAvailableLanes, lang)} available, ${formatNumber(shift.bottleneckRequiredLanes, lang)} required`)}</small></> : <dd>{t("لا يوجد نقص", "No shortage")}</dd>}</div></dl></article>)}</div>
             </> : <div className="qmo-no-results"><strong>{t("احسب احتياج اليوم", "Calculate this day's requirements")}</strong><p>{t("راجع أعداد الموظفين ثم اضغط «حفظ وحساب الاحتياج» لعرض نتيجة صحيحة ومحدثة.", "Review staffing, then select “Save and calculate” for a current result.")}</p></div>}
           </section>
         </section>
@@ -577,8 +595,8 @@ function QmoWorkspace() {
           <div className="qmo-detail-content">
             <div className="qmo-detail-toolbar"><div className="qmo-tabs" role="tablist" aria-label={t("نوع التفاصيل", "Detail type")}><button type="button" className={detailTab === "shifts" ? "is-active" : ""} onClick={() => setDetailTab("shifts")}>{t("المناوبات", "Shifts")}</button><button type="button" className={detailTab === "lanes" ? "is-active" : ""} onClick={() => setDetailTab("lanes")}>{t("الساعات", "Hours")}</button><button type="button" className={detailTab === "daily" ? "is-active" : ""} onClick={() => setDetailTab("daily")}>{t("الأيام", "Days")}</button></div></div>
             <div className="qmo-table-wrap">
-              {detailTab === "shifts" && <table className="qmo-table"><thead><tr><th>{t("المناوبة", "Shift")}</th><th>{t("المسارات المتاحة", "Available lanes")}</th><th>{t("المسارات المطلوبة", "Required lanes")}</th><th>{t("الموظفون المتاحون", "Available staff")}</th><th>{t("الموظفون المطلوبون", "Required staff")}</th><th>{t("النقص", "Shortage")}</th><th>{t("الحالة", "Status")}</th></tr></thead><tbody>{visibleShifts.filter((row) => row.requiredLanes != null).map((row, index) => <tr key={`${row.shift}-${index}`}><td>{shiftLabel(row.shift, lang)}</td><td>{formatNumber(row.availableLanes, lang)}</td><td>{formatNumber(row.requiredLanes, lang)}</td><td>{formatNumber(row.availableStaff, lang)}</td><td>{formatNumber(row.requiredStaff, lang)}</td><td>{formatNumber((row.staffGap ?? 0) + (row.laneGap ?? 0), lang)}</td><td><span className={`qmo-table-status is-${statusKey(row.status)}`}>{statusLabel(row.status, lang)}</span></td></tr>)}</tbody></table>}
-              {detailTab === "lanes" && <table className="qmo-table"><thead><tr><th>{t("الساعة", "Hour")}</th><th>{t("المرحلة", "Stage")}</th><th>{t("الحركة", "Volume")}</th><th>{t("المسارات", "Lanes")}</th><th>{t("الموظفون", "Staff")}</th><th>{t("الحالة", "Status")}</th></tr></thead><tbody>{visibleLanes.map((row, index) => <tr key={`${row.hour}-${row.stage}-${index}`}><td>{String(row.hour).padStart(2, "0")}:00</td><td>{stageLabel(row.stage, lang)}</td><td>{formatNumber(row.stageVolume, lang)}</td><td>{formatNumber(row.lanesToOpen, lang)}</td><td>{formatNumber(row.employeesAssigned, lang)}</td><td><span className={`qmo-table-status is-${statusKey(row.status)}`}>{statusLabel(row.status, lang)}</span></td></tr>)}</tbody></table>}
+              {detailTab === "shifts" && <table className="qmo-table"><thead><tr><th>{t("المناوبة", "Shift")}</th><th>{t("وظائف تحتاج تعزيز", "Roles needing support")}</th><th>{t("أكبر نقص وظيفي", "Largest staffing gap")}</th><th>{t("مراحل تحتاج إجراء", "Stages needing action")}</th><th>{t("أكبر نقطة اختناق", "Largest bottleneck")}</th><th>{t("الحالة", "Status")}</th></tr></thead><tbody>{visibleShifts.filter((row) => row.requiredStaff != null).map((row, index) => <tr key={`${row.shift}-${index}`}><td>{shiftLabel(row.shift, lang)}</td><td>{formatNumber(row.staffIssueCount, lang)}</td><td>{row.staffIssueCount && row.bottleneckRole ? `${roleLabel(row.bottleneckRole, lang)} · ${t(`نقص ${formatNumber(row.bottleneckStaffGap, lang)}`, `${formatNumber(row.bottleneckStaffGap, lang)} short`)}` : t("لا يوجد نقص", "No shortage")}</td><td>{formatNumber(row.capacityIssueCount, lang)}</td><td>{row.capacityIssueCount && row.bottleneckStage ? `${stageLabel(row.bottleneckStage, lang)} · ${laneLabel(row.bottleneckLaneType ?? "", lang)} ${directionLabel(row.bottleneckDirection ?? "", lang)}` : t("لا يوجد نقص", "No shortage")}</td><td><span className={`qmo-table-status is-${statusKey(row.status)}`}>{statusLabel(row.status, lang)}</span></td></tr>)}</tbody></table>}
+              {detailTab === "lanes" && <table className="qmo-table"><thead><tr><th>{t("الساعة", "Hour")}</th><th>{t("التدفق", "Flow")}</th><th>{t("المرحلة", "Stage")}</th><th>{t("الحركة", "Volume")}</th><th>{t("نقاط المعالجة المتاحة", "Available processing points")}</th><th>{t("الاحتياج المحسوب", "Calculated need")}</th><th>{t("الموظفون", "Staff")}</th><th>{t("الحالة", "Status")}</th></tr></thead><tbody>{visibleLanes.map((row, index) => <tr key={`${row.hour}-${row.stage}-${index}`}><td>{String(row.hour).padStart(2, "0")}:00</td><td>{laneLabel(row.laneType, lang)} · {directionLabel(row.direction, lang)}</td><td>{stageLabel(row.stage, lang)}</td><td>{formatNumber(row.stageVolume, lang)}</td><td>{formatNumber(row.availableLanes, lang)}</td><td>{formatNumber(row.requiredLanes, lang)}</td><td>{formatNumber(row.employeesAssigned, lang)}</td><td><span className={`qmo-table-status is-${statusKey(row.status)}`}>{statusLabel(row.status, lang)}</span></td></tr>)}</tbody></table>}
               {detailTab === "daily" && <table className="qmo-table"><thead><tr><th>{t("التدفق", "Flow")}</th><th>{t("الاتجاه", "Direction")}</th><th>{t("متوسط المعالجة", "Average process")}</th><th>{t("متوسط الانتظار", "Average wait")}</th></tr></thead><tbody>{visibleDaily.map((row, index) => <tr key={`${row.laneType}-${row.direction}-${index}`}><td>{laneLabel(row.laneType, lang)}</td><td>{directionLabel(row.direction, lang)}</td><td>{formatNumber(row.processTimeMean, lang, 1)}</td><td>{formatNumber(row.waitTimeMean, lang, 1)}</td></tr>)}</tbody></table>}
             </div>
           </div>

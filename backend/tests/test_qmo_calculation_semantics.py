@@ -59,6 +59,43 @@ def test_shift_summary_counts_parallel_stages_once_and_staff_pool_once():
     assert summary["available_staff"] == 5
 
 
+def test_shift_summary_reports_bottleneck_without_presenting_pool_sum_as_port_lanes():
+    qmo.load_config(str(CONFIG_PATH))
+    registration = _lane_row(hour=7, stage="Registration")
+    inspection = _lane_row(hour=7, stage="Manual Inspection")
+    inspection["ideal_lanes_uncapped"] = 7
+    inspection["available_lanes"] = 4
+
+    summary = qmo.compute_shift_summary(
+        pd.DataFrame([registration, inspection])
+    ).iloc[0]
+
+    assert summary["capacity_issue_count"] == 1
+    assert summary["bottleneck_stage"] == "Manual Inspection"
+    assert summary["bottleneck_required_lanes"] == 7
+    assert summary["bottleneck_available_lanes"] == 4
+    assert summary["bottleneck_lane_gap"] == 3
+
+
+def test_shift_summary_does_not_net_shortages_between_employee_roles():
+    qmo.load_config(str(CONFIG_PATH))
+    inspector = _lane_row(hour=7, stage="Inspection", role="Inspector")
+    inspector["ideal_emp_needed"] = 6
+    inspector["available_manpower"] = 2
+    xray = _lane_row(hour=7, stage="X-ray", role="Xray Specialist")
+    xray["ideal_emp_needed"] = 1
+    xray["available_manpower"] = 5
+
+    summary = qmo.compute_shift_summary(pd.DataFrame([inspector, xray])).iloc[0]
+
+    assert summary["required_staff"] == 7
+    assert summary["available_staff"] == 7
+    assert summary["staff_gap"] == 4
+    assert summary["staff_issue_count"] == 1
+    assert summary["bottleneck_role"] == "Inspector"
+    assert summary["bottleneck_staff_gap"] == 4
+
+
 def test_stage_percentage_accepts_whole_percent_without_multiplying_volume():
     qmo.load_config(str(CONFIG_PATH))
     port_df = pd.DataFrame([{

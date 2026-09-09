@@ -70,6 +70,7 @@ class LanesResultSchema(BaseModel):
     effective_volume: int
     ideal_lanes_uncapped: int
     ideal_lanes: int
+    available_lanes: Optional[int] = None
     lanes_to_open: int
     employee_role: Optional[str]
     ideal_emp_uncapped: int
@@ -122,10 +123,22 @@ class ShiftSummarySchema(BaseModel):
     required_lanes: Optional[int] = None
     available_lanes: Optional[int] = None
     lane_gap: Optional[int] = None
+    capacity_issue_count: Optional[int] = None
+    bottleneck_stage: Optional[str] = None
+    bottleneck_lane_type: Optional[str] = None
+    bottleneck_direction: Optional[str] = None
+    bottleneck_required_lanes: Optional[int] = None
+    bottleneck_available_lanes: Optional[int] = None
+    bottleneck_lane_gap: Optional[int] = None
     employees_assigned: int
     required_staff: Optional[int] = None
     available_staff: Optional[int] = None
     staff_gap: Optional[int] = None
+    staff_issue_count: Optional[int] = None
+    bottleneck_role: Optional[str] = None
+    bottleneck_required_staff: Optional[int] = None
+    bottleneck_available_staff: Optional[int] = None
+    bottleneck_staff_gap: Optional[int] = None
     utilization_pct: Optional[float]
     status: str
 

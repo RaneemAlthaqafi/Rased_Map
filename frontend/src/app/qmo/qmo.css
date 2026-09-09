@@ -568,6 +568,23 @@ select:disabled {
   font-weight: 800;
 }
 
+.qmo-shift-result dl > .qmo-bottleneck {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: start;
+  gap: 3px;
+}
+
+.qmo-bottleneck dd {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.qmo-bottleneck small {
+  color: #87aaae;
+  font-size: 9px;
+}
+
 .qmo-result-gap {
   margin: 8px 0 0;
   padding-top: 8px;

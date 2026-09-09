@@ -119,6 +119,7 @@ class QMOLanes(Base):
     effective_volume = Column(Integer)
     ideal_lanes_uncapped = Column(Integer)
     ideal_lanes = Column(Integer)
+    available_lanes = Column(Integer)
     lanes_to_open = Column(Integer)
     employee_role = Column(String, nullable=True)
     ideal_emp_uncapped = Column(Integer)
@@ -200,10 +201,22 @@ class QMOShiftSummary(Base):
     required_lanes = Column(Integer)
     available_lanes = Column(Integer)
     lane_gap = Column(Integer)
+    capacity_issue_count = Column(Integer)
+    bottleneck_stage = Column(String)
+    bottleneck_lane_type = Column(String)
+    bottleneck_direction = Column(String)
+    bottleneck_required_lanes = Column(Integer)
+    bottleneck_available_lanes = Column(Integer)
+    bottleneck_lane_gap = Column(Integer)
     employees_assigned = Column(Integer)
     required_staff = Column(Integer)
     available_staff = Column(Integer)
     staff_gap = Column(Integer)
+    staff_issue_count = Column(Integer)
+    bottleneck_role = Column(String)
+    bottleneck_required_staff = Column(Integer)
+    bottleneck_available_staff = Column(Integer)
+    bottleneck_staff_gap = Column(Integer)
     available_manpower = Column(Float)
     utilization_pct = Column(Float)
     status = Column(String)
@@ -275,12 +288,31 @@ def _migrate_sqlite_schema(engine):
             "required_staff": "INTEGER",
             "available_staff": "INTEGER",
             "staff_gap": "INTEGER",
+            "capacity_issue_count": "INTEGER",
+            "bottleneck_stage": "VARCHAR",
+            "bottleneck_lane_type": "VARCHAR",
+            "bottleneck_direction": "VARCHAR",
+            "bottleneck_required_lanes": "INTEGER",
+            "bottleneck_available_lanes": "INTEGER",
+            "bottleneck_lane_gap": "INTEGER",
+            "staff_issue_count": "INTEGER",
+            "bottleneck_role": "VARCHAR",
+            "bottleneck_required_staff": "INTEGER",
+            "bottleneck_available_staff": "INTEGER",
+            "bottleneck_staff_gap": "INTEGER",
         }
         for column, sql_type in shift_additions.items():
             if column not in shift_cols:
                 conn.execute(text(
                     f"ALTER TABLE qmo_shift_summary ADD COLUMN {column} {sql_type}"
                 ))
+
+        lane_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(qmo_lanes)"))
+        }
+        if "available_lanes" not in lane_cols:
+            conn.execute(text("ALTER TABLE qmo_lanes ADD COLUMN available_lanes INTEGER"))
 
         conn.execute(text("""
             DELETE FROM qmo_lanes

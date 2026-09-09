@@ -159,6 +159,17 @@ The shift response separates `requiredLanes`, `availableLanes`, `laneGap`,
 `requiredStaff`, `availableStaff`, and `staffGap`. Utilization remains an internal
 status input and is not presented as an operator-facing percentage.
 
+Lane totals across different processing stages are retained only for API and
+database compatibility. They are not the number of physical entry lanes at a
+port and must not be shown as such. The operator experience uses
+`capacityIssueCount` and the named bottleneck fields at shift level. Available
+and required processing-point counts are shown only for a specific stage and
+flow.
+
+Staff shortages are calculated per employee role before they are summarized. A
+surplus in one role cannot cancel a shortage in another. The operator view names
+the role with the largest gap instead of presenting unlike roles as one staff pool.
+
 ### Results
 
 - `GET /api/qmo/scenarios/{scenario_id}/results/{port_name}/lanes`

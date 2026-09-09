@@ -935,11 +935,47 @@ def compute_shift_summary(lanes_df: pd.DataFrame) -> pd.DataFrame:
         "available_lanes": "max",
         "utilization_pct": "max",
     })
+    pool_peaks["lane_gap"] = (
+        pool_peaks["ideal_lanes_uncapped"] - pool_peaks["available_lanes"]
+    ).clip(lower=0)
+    pool_peaks["has_capacity_issue"] = pool_peaks["lane_gap"] > 0
+
+    bottlenecks = (
+        pool_peaks.sort_values(
+            shift_cols + ["lane_gap", "utilization_pct"],
+            ascending=[True, True, True, False, False],
+        )
+        .groupby(shift_cols, as_index=False)
+        .first()
+        [shift_cols + [
+            STAGE_COL, LANE_TYPE_COL, DIRECTION_COL,
+            "ideal_lanes_uncapped", "available_lanes", "lane_gap",
+        ]]
+        .rename(columns={
+            STAGE_COL: "bottleneck_stage",
+            LANE_TYPE_COL: "bottleneck_lane_type",
+            DIRECTION_COL: "bottleneck_direction",
+            "ideal_lanes_uncapped": "bottleneck_required_lanes",
+            "available_lanes": "bottleneck_available_lanes",
+            "lane_gap": "bottleneck_lane_gap",
+        })
+    )
+    capacity_issues = (
+        pool_peaks.groupby(shift_cols, as_index=False)["has_capacity_issue"]
+        .sum()
+        .rename(columns={"has_capacity_issue": "capacity_issue_count"})
+    )
+
+    # These totals are retained for API/database compatibility only. They add
+    # distinct processing pools and must never be presented as the number of
+    # physical entry lanes at the port.
     summary_df = pool_peaks.groupby(shift_cols, as_index=False).agg({
         "ideal_lanes_uncapped": "sum",
         "available_lanes": "sum",
         "utilization_pct": "max",
     }).rename(columns={"ideal_lanes_uncapped": "required_lanes"})
+    summary_df = summary_df.merge(capacity_issues, on=shift_cols, how="left")
+    summary_df = summary_df.merge(bottlenecks, on=shift_cols, how="left")
     summary_df["lanes_to_open"] = summary_df[["required_lanes", "available_lanes"]].min(axis=1)
 
     role_text = working[EMP_ROLE_COL].astype(str).str.strip().str.lower()
@@ -951,6 +987,12 @@ def compute_shift_summary(lanes_df: pd.DataFrame) -> pd.DataFrame:
         staff_summary = summary_df[shift_cols].copy()
         staff_summary["required_staff"] = 0
         staff_summary["available_staff"] = 0
+        staff_summary["staff_gap"] = 0
+        staff_summary["staff_issue_count"] = 0
+        staff_summary["bottleneck_role"] = None
+        staff_summary["bottleneck_required_staff"] = 0
+        staff_summary["bottleneck_available_staff"] = 0
+        staff_summary["bottleneck_staff_gap"] = 0
     else:
         role_hour = staffed.groupby(
             shift_cols + [EMP_ROLE_COL, "hour"], as_index=False
@@ -958,22 +1000,55 @@ def compute_shift_summary(lanes_df: pd.DataFrame) -> pd.DataFrame:
         role_peak = role_hour.groupby(
             shift_cols + [EMP_ROLE_COL], as_index=False
         )["ideal_emp_needed"].max()
-        required_staff = role_peak.groupby(shift_cols, as_index=False)[
-            "ideal_emp_needed"
-        ].sum().rename(columns={"ideal_emp_needed": "required_staff"})
-
         role_available = staffed.groupby(
             shift_cols + [EMP_ROLE_COL], as_index=False
         )["available_manpower"].max()
-        available_staff = role_available.groupby(shift_cols, as_index=False)[
-            "available_manpower"
-        ].sum().rename(columns={"available_manpower": "available_staff"})
-        staff_summary = required_staff.merge(available_staff, on=shift_cols, how="outer").fillna(0)
+        role_summary = role_peak.merge(
+            role_available,
+            on=shift_cols + [EMP_ROLE_COL],
+            how="left",
+        ).fillna({"available_manpower": 0})
+        role_summary["staff_gap"] = (
+            role_summary["ideal_emp_needed"] - role_summary["available_manpower"]
+        ).clip(lower=0)
+        role_summary["has_staff_issue"] = role_summary["staff_gap"] > 0
 
-    summary_df = summary_df.merge(staff_summary, on=shift_cols, how="left").fillna(0)
-    summary_df["staff_gap"] = (
-        summary_df["required_staff"] - summary_df["available_staff"]
-    ).clip(lower=0)
+        staff_summary = role_summary.groupby(shift_cols, as_index=False).agg({
+            "ideal_emp_needed": "sum",
+            "available_manpower": "sum",
+            "staff_gap": "sum",
+            "has_staff_issue": "sum",
+        }).rename(columns={
+            "ideal_emp_needed": "required_staff",
+            "available_manpower": "available_staff",
+            "has_staff_issue": "staff_issue_count",
+        })
+        staff_bottlenecks = (
+            role_summary.sort_values(
+                shift_cols + ["staff_gap", "ideal_emp_needed"],
+                ascending=[True, True, True, False, False],
+            )
+            .groupby(shift_cols, as_index=False)
+            .first()
+            [shift_cols + [
+                EMP_ROLE_COL, "ideal_emp_needed", "available_manpower", "staff_gap",
+            ]]
+            .rename(columns={
+                EMP_ROLE_COL: "bottleneck_role",
+                "ideal_emp_needed": "bottleneck_required_staff",
+                "available_manpower": "bottleneck_available_staff",
+                "staff_gap": "bottleneck_staff_gap",
+            })
+        )
+        staff_summary = staff_summary.merge(staff_bottlenecks, on=shift_cols, how="left")
+
+    summary_df = summary_df.merge(staff_summary, on=shift_cols, how="left")
+    staff_numeric_cols = [
+        "required_staff", "available_staff", "staff_gap", "staff_issue_count",
+        "bottleneck_required_staff", "bottleneck_available_staff",
+        "bottleneck_staff_gap",
+    ]
+    summary_df[staff_numeric_cols] = summary_df[staff_numeric_cols].fillna(0)
     summary_df["lane_gap"] = (
         summary_df["required_lanes"] - summary_df["available_lanes"]
     ).clip(lower=0)
@@ -994,6 +1069,10 @@ def compute_shift_summary(lanes_df: pd.DataFrame) -> pd.DataFrame:
 
     integer_cols = [
         "required_lanes", "available_lanes", "lanes_to_open", "lane_gap",
+        "capacity_issue_count", "bottleneck_required_lanes",
+        "bottleneck_available_lanes", "bottleneck_lane_gap",
+        "staff_issue_count", "bottleneck_required_staff",
+        "bottleneck_available_staff", "bottleneck_staff_gap",
         "required_staff", "available_staff", "staff_gap", LANES_COL,
         "employees_assigned", "available_manpower",
     ]
@@ -1001,7 +1080,14 @@ def compute_shift_summary(lanes_df: pd.DataFrame) -> pd.DataFrame:
     summary_df = summary_df[
         shift_cols + [LANE_TYPE_COL, DIRECTION_COL, LANES_COL,
                       "required_lanes", "available_lanes", "lanes_to_open", "lane_gap",
+                      "capacity_issue_count", "bottleneck_stage",
+                      "bottleneck_lane_type", "bottleneck_direction",
+                      "bottleneck_required_lanes", "bottleneck_available_lanes",
+                      "bottleneck_lane_gap",
                       "employees_assigned", "required_staff", "available_staff", "staff_gap",
+                      "staff_issue_count", "bottleneck_role",
+                      "bottleneck_required_staff", "bottleneck_available_staff",
+                      "bottleneck_staff_gap",
                       "available_manpower", "utilization_pct", "status"]
     ]
 
