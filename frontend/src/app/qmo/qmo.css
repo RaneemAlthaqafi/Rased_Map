@@ -594,6 +594,114 @@ select:disabled {
   font-weight: 800;
 }
 
+.qmo-staff-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.qmo-shift-comparison {
+  min-width: 0;
+  padding: 12px 0;
+  border-top: 1px solid #3d747b;
+}
+
+.qmo-shift-comparison > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qmo-shift-comparison h3 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.qmo-shift-comparison h3 span {
+  display: inline-block;
+  margin-inline-start: 8px;
+  color: #b6ced1;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.qmo-shift-comparison .qmo-table-status {
+  font-size: 12px;
+  white-space: normal;
+}
+
+.qmo-comparison-role,
+.qmo-staff-sufficient {
+  margin: 6px 0 4px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.qmo-comparison-role {
+  font-weight: 700;
+}
+
+.qmo-comparison-role > span {
+  color: #b6ced1;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.qmo-staff-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+
+.qmo-staff-counts > div {
+  min-width: 0;
+  padding-inline: 12px;
+  border-inline-start: 1px solid #28626a;
+}
+
+.qmo-staff-counts > div:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.qmo-staff-counts dt {
+  color: #c6dadd;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.qmo-staff-counts dd {
+  margin: 2px 0 0;
+  font-size: 24px;
+  font-weight: 750;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.qmo-staff-shortfall dd {
+  color: #ffb4ac;
+}
+
+.qmo-capacity-explanation {
+  margin-top: 4px;
+  color: #c6dadd;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.qmo-capacity-explanation summary {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  color: #f6c68b;
+}
+
+.qmo-capacity-explanation p {
+  margin: 4px 0 8px;
+}
+
 .qmo-no-results,
 .qmo-result-loading {
   min-height: 290px;
@@ -850,6 +958,10 @@ select:disabled {
 }
 
 @media (max-width: 760px) {
+  .qmo-staff-counts dt {
+    min-height: 3.2em;
+  }
+
   .qmo-page {
     padding: 12px;
   }
