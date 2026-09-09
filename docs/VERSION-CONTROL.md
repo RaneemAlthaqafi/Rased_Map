@@ -94,7 +94,9 @@ Legacy workflow IDs disabled repository-wide during migration:
 | `313668887` | Promote Production |
 
 Disabling IDs prevents old copies on historical branches from publishing shared
-image tags. Do not re-enable them. Workflow guards are not branch protection:
+image tags. Small manual-only, skipped stubs retain these workflow IDs in the
+canonical branches; removing the files makes GitHub mark their IDs as deleted.
+Do not re-enable them. Workflow guards are not branch protection:
 maintainers can still edit workflows/push directly on the current plan. After
 upgrading, require PRs, one approval and `Validate` on both branches; block force
 pushes and deletion. Require a `production` environment reviewer where supported.
