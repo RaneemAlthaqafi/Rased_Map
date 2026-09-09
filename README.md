@@ -1,51 +1,125 @@
-# Rased Map
+# Rased
 
-Live Saudi border-port traffic intelligence. Map-first, aviation-tracker inspired. Targets the 11 Saudi land ports with:
+Arabic/English border-port operations platform: traffic forecasts, alerts, events,
+resource information and account activity. QMO improvements are validated in
+Staging before promotion to Production.
 
+## Branches and Versions
 
-## Stack
+| Branch | Purpose | Version | Shared URL |
+| --- | --- | --- | --- |
+| `production` | Approved production source baseline | `v1.0.0` | `http://10.200.111.15:8080/` |
+| `staging` | Integration and acceptance testing; default branch | `v1.1.0-rc.1` | `http://10.200.111.15:8080/staging/` |
+| `feature/<task>` or `fix/<task>` | Short-lived work from `staging`; PR back to `staging` | No release | Local development |
+| `hotfix/<task>` | Urgent production fix from `production`; PR to `production`, then merge back to `staging` | Next patch | Validate before deployment |
 
-- Next.js 14 (app router) · React 18 · TypeScript
-- Tailwind CSS
-- Leaflet + leaflet.heat
+There is **no separate `development` branch**. Development is work on a feature
+branch, not another copy of the application. `main` and older feature branches
+are historical references, not deployment targets. Do not base new work on them.
 
-## Run
+The root [VERSION](VERSION) is the release identifier for this checkout. The
+frontend's private npm package version and FastAPI metadata are not deployment
+identifiers. A GitHub Release records source; it does **not** deploy a server.
+Check running versions through `/api/build-version` or `/staging/api/build-version`.
+See [CHANGELOG.md](CHANGELOG.md).
 
-```bash
+## Everyday Workflow
+
+Run these commands in a **clean checkout**. Commit your work on its current branch
+first, or use a separate worktree; do not reset an existing dirty directory.
+
+```powershell
+git fetch origin
+git switch staging
+git pull --ff-only origin staging
+git switch -c feature/short-task-name
+# Make and test the change, then stage only the intended files.
+git add path/to/changed-file
+git commit -m "Describe the change"
+git push -u origin HEAD
+gh pr create --base staging
+```
+
+Review and merge the PR after `Validate` passes. This builds Staging images only.
+After acceptance testing, open a **merge-commit PR** from `staging` to `production`.
+Update `VERSION` and `CHANGELOG.md` for the release. Do not squash promotions
+between the two long-lived branches. Release and production publication are
+separate, explicit actions described in [Version Control](docs/VERSION-CONTROL.md).
+
+## Build and Deployment
+
+One workflow, **Rased Platform**, validates PRs and canonical branch pushes.
+Only `staging` automatically publishes the `:staging` Docker tags. Production
+publication requires a manual run on `production`, explicit confirmation and a
+published stable release at the exact commit. Old publishing workflows are
+disabled repository-wide, including copies still present on historical branches.
+
+Docker images also have commit-specific tags for repeatable deployment/rollback:
+
+- Backend and supporting services: `raneemalan/rased-<service>:sha-<12-character-sha>`.
+- Staging frontend: `raneemalan/rased-frontend:sha-<12-character-sha>-staging`.
+- Production frontend: `raneemalan/rased-frontend:sha-<12-character-sha>`.
+
+The two frontends are **different builds**: Staging uses `/staging`, Production
+uses the root path. Never retag a Staging frontend as Production. Do not treat
+`:latest` as the development environment. Deployment on the second Windows
+device uses Docker, not a GitHub checkout; no server update is part of branch
+organization. See the [deployment runbook](docs/rased_deployment_runbook.md) and
+[current release procedure](docs/VERSION-CONTROL.md#releasing-and-deploying).
+
+## Stack and Local Development
+
+- Next.js 16, React 19, TypeScript, Tailwind CSS, Leaflet and LightningChart.
+- Python, FastAPI, pandas and SQLite persistence (authentication, activity, QMO).
+- Docker Compose, Caddy reverse proxy and GitHub Actions.
+- Arabic/RTL and English/LTR through the existing localization system.
+
+Use the versions pinned in `frontend/package-lock.json` and
+`backend/requirements.txt`; do not upgrade dependencies while setting up.
+
+Backend, in a dedicated terminal:
+
+```powershell
+py -3 -m venv backend/.venv
+./backend/.venv/Scripts/Activate.ps1
+python -m pip install -r backend/requirements.txt
+cd backend
+python -m uvicorn app.main:app --reload --port 8000
+```
+
+Frontend, in another terminal:
+
+```powershell
 cd frontend
-npm install
+npm ci
+$env:RASED_BACKEND_URL = "http://127.0.0.1:8000"
 npm run dev
-# open http://localhost:3000 → auto-redirects to /rased
 ```
 
-## Layout
+Open `http://localhost:3000/rased`. Use locally configured accounts/data, never
+copy production passwords or databases into Git. Check the existing configuration
+and example environment files before enabling optional services.
 
-```
-frontend/src/
-├── app/
-│   ├── layout.tsx            App shell + metadata
-│   ├── Providers.tsx         LangProvider + dir wrapper
-│   ├── page.tsx              Redirects to /rased
-│   ├── globals.css           Imports rased.css
-│   └── rased/page.tsx        Rased homepage composition
-├── features/rased/
-│   ├── data/ports.ts         Authoritative 11-port master data
-│   ├── types/index.ts        Strongly typed domain model
-│   ├── sim/
-│   │   ├── random.ts         Seeded PRNG helpers
-│   │   └── simulator.ts      Rule-based hourly / daily / forecast / resources
-│   ├── api/useRased.ts       React hooks (hourly refresh, no network)
-│   ├── lib/format.ts         Locale/number/date helpers
-│   ├── styles/rased.css      All Rased styles
-│   └── components/           RasedMap, OperationalPanel, DailyCard,
-│                             ForecastMiniChart, ShiftCard, LaneAllocationList,
-│                             NationwideKpiBar, TimeframeStrip, RasedHeader
-└── lib/i18n/context.tsx      LangProvider (ar/en toggle)
+## Repository Layout
+
+```text
+frontend/   Next.js routes, Rased features, localization and static assets
+backend/    FastAPI routes, services, persistence and backend tests
+edge/       Caddy gateway
+ingestor/   Operational data ingestion
+rpa_exporter/  Source-system export integration
+deploy/     Compose files and deployment utilities
+ops/        Operational scripts, where available in the branch
+docs/       Product, API, deployment and release documentation
+.github/    One active platform workflow
+VERSION     Application release version
+CHANGELOG.md  Release history
 ```
 
-## Data truth
+Forecasts, actuals and events are loaded through backend data services. Persistent
+volumes and runtime datasets are not source-code branches. Do not commit `.env`,
+credentials, SQLite files, generated dependency folders or local worktrees.
 
-- The frontend simulation is rule-based and seeded so repeated views of the same port/date are stable.
-- Historical data before 2026-01-01 is flagged unavailable — the data team is still restoring 2024+ history upstream. The UI surfaces this gracefully instead of inventing numbers.
-- No two-digit-year formatting anywhere.
-- Forecasting presentation only — this repo does not modify any upstream forecasting model.
+For the migration inventory, pending contributions, verification and recovery,
+see [docs/VERSION-CONTROL.md](docs/VERSION-CONTROL.md). Older deployment documents
+describe historical setups; this README and that procedure define current rules.

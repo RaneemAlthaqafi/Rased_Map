@@ -43,6 +43,11 @@ Rased_Tasks.xlsx
 
 # --- Local agent / tooling config ---
 .claude/
+.worktrees/
+.env
+.env.local
+.env.production
+.env.staging
 
 # --- Datasets (raw inputs, kept out of git) ---
 /data/
