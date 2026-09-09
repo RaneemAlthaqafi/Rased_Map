@@ -1,0 +1,16 @@
+name: Build Images
+
+# Retired. Keep this stub so its workflow ID stays disabled across old branches.
+# All validation and image publication now belong to platform.yml.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retired:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Retired; use Rased Platform instead."
