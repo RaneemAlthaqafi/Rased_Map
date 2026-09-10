@@ -833,6 +833,33 @@ def export_events(
     )
 
 
+@router.post("/upload/qmo-resources")
+def upload_qmo_resources(
+    request: Request,
+    real_port: UploadFile | None = File(None),
+    real_employee: UploadFile | None = File(None),
+):
+    """Replace baseline inputs across all ports, committing both files together."""
+    _require_qmo_admin(request)
+    from ..services.qmo.resource_upload import replace_resources
+
+    contents = []
+    for file in (real_port, real_employee):
+        if file is None:
+            contents.append(None)
+            continue
+        if not (file.filename or "").lower().endswith(".csv"):
+            raise HTTPException(status_code=400, detail="Resource uploads must be .csv files")
+        content = file.file.read(10 * 1024 * 1024 + 1)
+        if len(content) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Each resource file must be 10 MB or smaller")
+        contents.append(content)
+    try:
+        return replace_resources(*contents)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/qmo/resources")
 def qmo_resources(
     request: Request,
