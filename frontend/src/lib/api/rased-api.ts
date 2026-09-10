@@ -1257,7 +1257,7 @@ export async function uploadQmoResources(port: File | null, employee: File | nul
   const form = new FormData();
   if (port) form.append("real_port", port);
   if (employee) form.append("real_employee", employee);
-  const res = await fetch(`${API_BASE}/api/upload/qmo-resources`, { method: "POST", body: form });
+  const res = await rasedFetch(`${API_BASE}/api/upload/qmo-resources`, { method: "POST", body: form });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     throw new Error(body?.detail || `Resource upload failed (${res.status})`);

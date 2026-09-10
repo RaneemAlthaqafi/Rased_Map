@@ -835,10 +835,12 @@ def export_events(
 
 @router.post("/upload/qmo-resources")
 def upload_qmo_resources(
+    request: Request,
     real_port: UploadFile | None = File(None),
     real_employee: UploadFile | None = File(None),
 ):
     """Replace baseline inputs across all ports, committing both files together."""
+    _require_qmo_admin(request)
     from ..services.qmo.resource_upload import replace_resources
 
     contents = []

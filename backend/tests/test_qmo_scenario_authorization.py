@@ -155,3 +155,15 @@ def test_manager_cannot_request_forecast_dates_for_another_port(monkeypatch):
         api.qmo_forecast_dates(_request(), 7, "Al Khafji")
 
     assert exc.value.status_code == 403
+
+
+def test_resource_upload_rejects_scoped_users_before_reading_files():
+    with pytest.raises(HTTPException) as exc:
+        api.upload_qmo_resources(_request(), real_port=None, real_employee=None)
+    assert exc.value.status_code == 403
+
+
+def test_resource_upload_requires_authenticated_admin():
+    with pytest.raises(HTTPException) as exc:
+        api.upload_qmo_resources(SimpleNamespace(state=SimpleNamespace()), real_port=None, real_employee=None)
+    assert exc.value.status_code == 401
