@@ -1,6 +1,7 @@
 "use client";
 
 import "./admin.css";
+import ResourceUpload from "./ResourceUpload";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
@@ -347,6 +348,8 @@ function AdminPageContent() {
             <div className="rased-admin-alert is-loading">Checking backend…</div>
           )}
         </section>
+
+        <ResourceUpload />
 
         {/* Upload area — Aligned canonical daily forecast (PRIMARY) */}
         <section className="rased-admin-section">
