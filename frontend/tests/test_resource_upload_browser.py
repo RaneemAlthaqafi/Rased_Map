@@ -188,7 +188,7 @@ class ResourceUploadBrowserTests(unittest.TestCase):
     def test_invalid_extension_never_sends_a_request(self):
         self.page.locator('#real-port').set_input_files({'name':'wrong.txt','mimeType':'text/plain','buffer':b'not-csv'})
         self.submit()
-        expect(self.page.get_by_role('alert')).to_contain_text('CSV')
+        expect(self.page.locator('#qmo-resources').get_by_role('alert')).to_contain_text('CSV')
         self.assertEqual(self.uploads, [])
 
     def test_upload_locks_inputs_until_response(self):
