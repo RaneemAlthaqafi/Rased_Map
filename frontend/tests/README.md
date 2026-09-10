@@ -35,6 +35,12 @@ Coverage: authenticated multipart upload, both files and employee-only upload,
 empty-form prevention, validation errors, expired-session redirect, and admin
 baseline versus port-user scenario selection.
 
+The suite also verifies that the baseline files remain inside section 5 (QMO),
+Arabic/RTL and English/LTR, keyboard focus, long filenames, upload loading state,
+and responsive layouts at 1440, 1920 and 390 pixels. Set `RASED_TEST_SCREENSHOTS`
+to an output directory to capture the QMO section. CI runs these tests on the
+compiled `/staging` frontend and attaches screenshots as `qmo-upload-ui`.
+
 Run the backend suite with the backend requirements installed:
 
 ```bash

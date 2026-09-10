@@ -96,6 +96,37 @@ jobs:
           rm -rf .next
           npm run build
 
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install -r frontend/tests/requirements-browser.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Test QMO upload UI on the staging build
+        working-directory: frontend
+        env:
+          RASED_TEST_URL: http://127.0.0.1:3107/staging
+          RASED_TEST_SCREENSHOTS: ${{ runner.temp }}/qmo-upload-ui
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3107 > "$RUNNER_TEMP/qmo-upload-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent "$RASED_TEST_URL/admin" > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent "$RASED_TEST_URL/admin" > /dev/null
+          python -m unittest discover -s tests -p 'test_*_browser.py' -v
+
+      - name: Upload QMO browser verification
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qmo-upload-ui
+          path: |
+            ${{ runner.temp }}/qmo-upload-ui/*.png
+            ${{ runner.temp }}/qmo-upload-server.log
+          retention-days: 7
+
   images:
     name: Publish selected environment images
     needs: validate

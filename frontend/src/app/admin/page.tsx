@@ -349,8 +349,6 @@ function AdminPageContent() {
           )}
         </section>
 
-        <ResourceUpload />
-
         {/* Upload area — Aligned canonical daily forecast (PRIMARY) */}
         <section className="rased-admin-section">
           <h2>1. Upload Aligned Daily Forecast</h2>
@@ -787,6 +785,8 @@ function AdminPageContent() {
               </p>
             </div>
           )}
+
+          <ResourceUpload />
         </section>
 
         {/* Diagnostics — data audit + raw dump downloads */}
