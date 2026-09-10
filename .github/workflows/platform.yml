@@ -106,8 +106,14 @@ jobs:
         env:
           RASED_TEST_URL: http://127.0.0.1:3107/staging
           RASED_TEST_SCREENSHOTS: ${{ runner.temp }}/qmo-upload-ui
+          RASED_BASE_PATH: /staging
+          NEXT_PUBLIC_RASED_BASE_PATH: /staging
+          HOSTNAME: 127.0.0.1
+          PORT: "3107"
         run: |
-          npm run start -- --hostname 127.0.0.1 --port 3107 > "$RUNNER_TEMP/qmo-upload-server.log" 2>&1 &
+          cp -r public .next/standalone/public
+          cp -r .next/static .next/standalone/.next/static
+          node .next/standalone/server.js > "$RUNNER_TEMP/qmo-upload-server.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do

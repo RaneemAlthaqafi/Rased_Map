@@ -157,6 +157,7 @@ class ResourceUploadBrowserTests(unittest.TestCase):
                 if width > 640:
                     self.assertAlmostEqual(first['y'], second['y'], delta=1)
                     self.assertAlmostEqual(first['width'], second['width'], delta=1)
+                    self.assertAlmostEqual(first['height'], second['height'], delta=1)
                 else:
                     self.assertGreater(second['y'], first['y'] + first['height'])
                 self.assertLessEqual(resource.evaluate('(e) => e.scrollWidth - e.clientWidth'), 1)
