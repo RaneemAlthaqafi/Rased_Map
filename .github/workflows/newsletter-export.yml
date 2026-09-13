@@ -16,6 +16,8 @@ jobs:
       run: python -m pip install -r ops/newsletter/requirements.txt
     - name: Test production API contract and renderer
       run: PYTHONPATH=backend python -B -m unittest discover -s ops/newsletter -p 'test_*.py' -v
+      env:
+        NEWSLETTER_QA_DIR: ${{ runner.temp }}/newsletter-qa
     - name: Package standalone Docker context
       run: 'python -B ops/newsletter/package.py
 
@@ -31,7 +33,9 @@ jobs:
     - uses: actions/upload-artifact@v7
       with:
         name: newsletter-docker-source
-        path: docs/rased-newsletter-docker.zip
+        path: 'docs/rased-newsletter-docker.zip
+
+          ${{ runner.temp }}/newsletter-qa/'
         retention-days: 14
     - uses: docker/login-action@v4
       with:

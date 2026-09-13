@@ -12,7 +12,7 @@ import sys
 import zipfile
 
 from app.services.newsletter_remote import ProductionNewsletterSource, SourceError
-from app.services.weekly_newsletter import PORT_NAMES_AR, build_weekly_newsletter, render_bundle
+from app.services.weekly_newsletter import PORT_NAMES_AR, POSTER_WIDTH, build_weekly_newsletter, poster_height, render_bundle
 
 
 def next_week(today: date) -> str:
@@ -67,7 +67,8 @@ def main() -> int:
             raise SourceError("No poster generated. Update the source forecasts first.\n"
                               + "\n".join(issues) + f"\nDetails: {diagnostic}")
         print("Rendering the existing poster and email package...", flush=True)
-        bundle = BytesIO(render_bundle(digest, dashboard_url=args.dashboard_url))
+        print(f"Poster: {POSTER_WIDTH} x {poster_height(digest, expand_events=True)} px; {len(digest.events)} events", flush=True)
+        bundle = BytesIO(render_bundle(digest, dashboard_url=args.dashboard_url, expand_events=True))
         with zipfile.ZipFile(bundle, "a", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("source-data.json", raw)
             archive.writestr("source-data.sha256", hashlib.sha256(raw).hexdigest() + "\n")

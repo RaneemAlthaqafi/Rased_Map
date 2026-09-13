@@ -4,11 +4,16 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import os
+import zipfile
+import copy
+from email.parser import BytesParser
+from email import policy
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 from app.services.newsletter_remote import ProductionNewsletterSource, SourceError
-from app.services.weekly_newsletter import build_weekly_newsletter, render_png
+from app.services.weekly_newsletter import (build_weekly_newsletter, render_png, render_svg, render_bundle, poster_height, NewsletterEvent, PosterCapacityError, AR_DAYS)
 from export import next_week
 
 
@@ -138,6 +143,66 @@ class NewsletterExportTests(unittest.TestCase):
         png = render_png(digest)
         image = Image.open(BytesIO(png))
         self.assertEqual(image.size, (1097, 2031))
+
+
+    def busy_digest(self, count):
+        _, digest = self.make_source()
+        digest.events = [
+            NewsletterEvent(
+                date=(START + timedelta(days=i % 7)).isoformat(),
+                day_ar=AR_DAYS[(START + timedelta(days=i % 7)).weekday()],
+                name="\u0641\u0639\u0627\u0644\u064a\u0629 " + str(i + 1),
+            ) for i in range(count)
+        ]
+        return digest
+
+    def test_adaptive_quiet_weeks_keep_original_size(self):
+        for count in (0, 1, 8, 9, 12):
+            self.assertEqual(poster_height(self.busy_digest(count), expand_events=True), 2031)
+        digest = self.busy_digest(12)
+        self.assertEqual(render_png(digest), render_png(digest, expand_events=True))
+        self.assertEqual(render_svg(digest), render_svg(digest, expand_events=True))
+
+    def test_busy_week_keeps_all_events_and_embeds_same_png(self):
+        from PIL import Image
+        digest = self.busy_digest(16)
+        self.assertEqual(poster_height(digest, expand_events=True), 2171)
+        with self.assertRaises(PosterCapacityError):
+            render_png(digest)
+        data = render_bundle(digest, expand_events=True)
+        stem = f"rased-weekly-83-{START.isoformat()}"
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            png = archive.read(stem + ".png")
+            svg = archive.read(stem + ".svg")
+            self.assertEqual(Image.open(BytesIO(png)).size, (1097, 2171))
+            self.assertIn(b'viewBox="0 0 1097 2171"', svg)
+            saved = json.loads(archive.read(stem + ".json"))
+            self.assertEqual(saved["events"], [
+                {"date": event.date, "day_ar": event.day_ar, "name": event.name}
+                for event in digest.events
+            ])
+            for event in digest.events:
+                self.assertIn((">" + event.name + "</text>").encode(), svg)
+            eml = BytesParser(policy=policy.default).parsebytes(archive.read(stem + ".eml"))
+            attachment = next(part for part in eml.walk() if part.get_content_type() == "image/png")
+            self.assertEqual(attachment.get_payload(decode=True), png)
+            qa = os.getenv("NEWSLETTER_QA_DIR")
+            if qa:
+                output = Path(qa)
+                output.mkdir(parents=True, exist_ok=True)
+                (output / "16-events.png").write_bytes(png)
+                (output / "16-events.svg").write_bytes(svg)
+        quiet = copy.deepcopy(digest)
+        quiet.events = quiet.events[:12]
+        with Image.open(BytesIO(render_png(quiet))) as before, Image.open(BytesIO(png)) as after:
+            box = (0, 0, 1097, 1500)
+            self.assertEqual(before.crop(box).tobytes(), after.crop(box).tobytes())
+
+    def test_more_busy_weeks_and_allocation_bound(self):
+        self.assertEqual(poster_height(self.busy_digest(13), expand_events=True), 2101)
+        self.assertEqual(poster_height(self.busy_digest(20), expand_events=True), 2241)
+        with self.assertRaisesRegex(PosterCapacityError, "safety limit"):
+            poster_height(self.busy_digest(1000), expand_events=True)
 
 
 if __name__ == "__main__":

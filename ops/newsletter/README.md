@@ -66,8 +66,13 @@ newsletter API's next/current-Sunday behavior is unchanged.
   is produced. Empty events are valid and render the existing empty state.
 - This is a set of sequential API reads, not a transactional database snapshot.
   Run outside a forecast-upload window to avoid reading a dataset during update.
-- Up to 12 weekly events fit the approved poster. More events stop export with
-  the existing capacity error; none are silently dropped.
+- The standalone exporter preserves 1097 x 2031 for up to 12 events. Busier weeks
+  extend only the events area, retaining every event, the same width, font sizes,
+  charts and layout. For 16 events the PNG and SVG are 1097 x 2171.
+  The email embeds the same expanded PNG with automatic height.
+- The fixed-size renderer remains available to existing callers by default;
+  standalone export opts into expand_events=True. A 12000px safety limit prevents
+  unbounded image allocations; no event is silently dropped.
 
 ## Development
 

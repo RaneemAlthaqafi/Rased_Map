@@ -664,10 +664,10 @@ def _visible_events(events: list[NewsletterEvent]) -> tuple[list[NewsletterEvent
     return events, 0
 
 
-def _event_columns(digest: WeeklyNewsletter) -> int:
+def _event_columns(digest: WeeklyNewsletter, *, expand_events: bool = False) -> int:
     """Return the events grid column count or report a capacity conflict."""
     count = len(digest.events)
-    if count > EVENT_CAPACITY:
+    if count > EVENT_CAPACITY and not expand_events:
         raise PosterCapacityError(
             f"weekly poster capacity exceeded: {count} events for port {digest.port_cd} "
             f"week {digest.week_start} but the {POSTER_WIDTH}x{POSTER_HEIGHT} poster "
@@ -924,14 +924,14 @@ def _arc_path(cx: float, cy: float, r: float, start_deg: float, end_deg: float) 
 class _SvgSurface:
     """Serialise the poster layout as editable SVG with named layers."""
 
-    def __init__(self, digest: WeeklyNewsletter, bitmaps: dict[str, Image.Image], hrefs: dict[str, str]) -> None:
+    def __init__(self, digest: WeeklyNewsletter, bitmaps: dict[str, Image.Image], hrefs: dict[str, str], *, height: int = POSTER_HEIGHT) -> None:
         self._clip_count = 0
         self._filters: set[str] = set()
         self._bitmaps = bitmaps
         self._hrefs = hrefs
         self.chunks = [
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{POSTER_WIDTH}" height="{POSTER_HEIGHT}" '
-            f'viewBox="0 0 {POSTER_WIDTH} {POSTER_HEIGHT}" role="img" aria-labelledby="newsletter-title newsletter-desc">',
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{POSTER_WIDTH}" height="{height}" '
+            f'viewBox="0 0 {POSTER_WIDTH} {height}" role="img" aria-labelledby="newsletter-title newsletter-desc">',
             '<title id="newsletter-title">Rased weekly operational outlook</title>',
             f'<desc id="newsletter-desc">{escape(digest.alt_text_ar)}</desc>',
             f'<style>{_svg_font_faces()}text{{font-family:"{THMANYAH_FAMILY}","Somar","Segoe UI",system-ui,sans-serif;letter-spacing:0}}</style>',
@@ -1053,10 +1053,10 @@ def _shape_ar(value: object) -> str:
 class _RasterSurface:
     """Rasterise the poster layout with Pillow at a supersampling scale."""
 
-    def __init__(self, scale: int, bitmaps: dict[str, Image.Image]) -> None:
+    def __init__(self, scale: int, bitmaps: dict[str, Image.Image], *, height: int = POSTER_HEIGHT) -> None:
         self.scale = scale
         self._bitmaps = bitmaps
-        self.canvas = Image.new("RGBA", (POSTER_WIDTH * scale, POSTER_HEIGHT * scale), COLORS["background"])
+        self.canvas = Image.new("RGBA", (POSTER_WIDTH * scale, height * scale), COLORS["background"])
         self.draw = ImageDraw.Draw(self.canvas)
         self._fonts: dict[tuple[int, int], ImageFont.FreeTypeFont] = {}
 
@@ -1543,6 +1543,16 @@ def _events_card_height(digest: WeeklyNewsletter, columns: int) -> int:
     return EVENTS_ROWS_TOP + rows * EVENT_ROW_HEIGHT + EVENTS_BOTTOM_PAD
 
 
+def poster_height(digest: WeeklyNewsletter, *, expand_events: bool = False) -> int:
+    """Grow only the events area; preserve the existing canvas for quiet weeks."""
+    columns = _event_columns(digest, expand_events=expand_events)
+    extra = max(0, _events_card_height(digest, columns) - EVENTS_MAX_HEIGHT)
+    height = POSTER_HEIGHT + extra
+    if height > 12000:
+        raise PosterCapacityError("Weekly events exceed the 12000px rendering safety limit; no events were omitted.")
+    return height
+
+
 def _draw_event_rows(surface, digest: WeeklyNewsletter, columns: int, *, right: float, left: float, rows_top: float) -> None:
     """Shared soft-card event rows used by both poster styles."""
     visible_events, _ = _visible_events(digest.events)
@@ -1644,16 +1654,17 @@ def _draw_footer(surface, top: float) -> None:
     surface.text(POSTER_WIDTH / 2, top + 28, "عرض التفاصيل في راصد", 18, COLORS["white"], weight=700, anchor="middle")
 
 
-def _draw_poster(surface, digest: WeeklyNewsletter, style: PosterStyle = "detailed") -> None:
+def _draw_poster(surface, digest: WeeklyNewsletter, style: PosterStyle = "detailed", *, expand_events: bool = False) -> None:
     """Shared layout pass used by both the SVG and PNG renderers."""
     try:
         panel_renderer = _PANEL_RENDERERS[style]
         events_renderer = _EVENTS_RENDERERS[style]
     except KeyError as exc:
         raise ValueError(f"poster style must be one of {sorted(_PANEL_RENDERERS)}, got {style!r}") from exc
-    columns = _event_columns(digest)
+    columns = _event_columns(digest, expand_events=expand_events)
+    height = poster_height(digest, expand_events=expand_events)
     with surface.group("layer-background"):
-        surface.rect(0, 0, POSTER_WIDTH, POSTER_HEIGHT, COLORS["background"])
+        surface.rect(0, 0, POSTER_WIDTH, height, COLORS["background"])
     with surface.group("layer-brand"):
         _draw_header(surface, digest)
 
@@ -1676,23 +1687,21 @@ def _draw_poster(surface, digest: WeeklyNewsletter, style: PosterStyle = "detail
         _draw_footer(surface, EVENTS_TOP + _events_card_height(digest, columns) + FOOTER_GAP)
 
 
-def render_svg(digest: WeeklyNewsletter, *, style: PosterStyle = "detailed") -> bytes:
-    surface = _SvgSurface(digest, _poster_bitmaps(), _poster_hrefs())
-    _draw_poster(surface, digest, style)
+def render_svg(digest: WeeklyNewsletter, *, style: PosterStyle = "detailed", expand_events: bool = False) -> bytes:
+    height = poster_height(digest, expand_events=expand_events)
+    surface = _SvgSurface(digest, _poster_bitmaps(), _poster_hrefs(), height=height)
+    _draw_poster(surface, digest, style, expand_events=expand_events)
     return surface.finish()
 
 
-def render_png(digest: WeeklyNewsletter, *, scale: int = 2, style: PosterStyle = "detailed") -> bytes:
-    """Render the weekly poster at exactly POSTER_WIDTH x POSTER_HEIGHT pixels.
-
-    ``scale`` is the internal supersampling factor; the result is always
-    downsampled to the poster canvas so shapes and text stay anti-aliased.
-    """
-    surface = _RasterSurface(max(1, scale), _poster_bitmaps())
-    _draw_poster(surface, digest, style)
+def render_png(digest: WeeklyNewsletter, *, scale: int = 2, style: PosterStyle = "detailed", expand_events: bool = False) -> bytes:
+    """Render at the original width, optionally extending only for overflow events."""
+    height = poster_height(digest, expand_events=expand_events)
+    surface = _RasterSurface(max(1, scale), _poster_bitmaps(), height=height)
+    _draw_poster(surface, digest, style, expand_events=expand_events)
     image = surface.canvas
-    if image.size != (POSTER_WIDTH, POSTER_HEIGHT):
-        image = image.resize((POSTER_WIDTH, POSTER_HEIGHT), Image.Resampling.LANCZOS)
+    if image.size != (POSTER_WIDTH, height):
+        image = image.resize((POSTER_WIDTH, height), Image.Resampling.LANCZOS)
     output = BytesIO()
     image.convert("RGB").save(output, format="PNG", optimize=True)
     return output.getvalue()
@@ -1801,13 +1810,14 @@ def render_bundle(
     dashboard_url: str | None = None,
     sender: str = "Rased <no-reply@rased.local>",
     recipient: str = "",
+    expand_events: bool = False,
 ) -> bytes:
     stem = f"rased-weekly-{digest.port_cd}-{digest.week_start}"
-    png = render_png(digest)
+    png = render_png(digest, expand_events=expand_events)
     output = BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(f"{stem}.png", png)
-        archive.writestr(f"{stem}.svg", render_svg(digest))
+        archive.writestr(f"{stem}.svg", render_svg(digest, expand_events=expand_events))
         archive.writestr(f"{stem}.html", render_email_html(digest, dashboard_url=dashboard_url))
         archive.writestr(f"{stem}.txt", render_plain_text(digest, dashboard_url=dashboard_url))
         archive.writestr(f"{stem}.json", render_json(digest))
