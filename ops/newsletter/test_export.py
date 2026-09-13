@@ -1,0 +1,144 @@
+from datetime import date, timedelta
+from io import BytesIO
+import json
+from pathlib import Path
+import sys
+import unittest
+from urllib.error import HTTPError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+from app.services.newsletter_remote import ProductionNewsletterSource, SourceError
+from app.services.weekly_newsletter import build_weekly_newsletter, render_png
+from export import next_week
+
+
+START = date(2026, 9, 20)
+
+
+class ApiFixture(ProductionNewsletterSource):
+    """Test-only transport; the released CLI never imports this module."""
+    def _rows(self, path, params):
+        if path == "/forecast":
+            rows = [{"port_cd": 83, "group": params["group"],
+                     "date": (START + timedelta(days=day)).isoformat(),
+                     "predicted": 2400} for day in range(7)]
+        elif path == "/forecast/hourly":
+            rows = [{"port_cd": 83, "group": params["group"], "date": params["date"],
+                     "hour": hour, "predicted": 100} for hour in range(24)]
+        else:
+            rows = []
+        self.responses.append({"path": path, "params": params, "rows": rows})
+        return rows
+
+
+class Response(BytesIO):
+    pass
+
+
+class NewsletterExportTests(unittest.TestCase):
+    def make_source(self):
+        source = ApiFixture("http://example.test", token="not-a-real-token")
+        digest = build_weekly_newsletter(port_cd=83, week_start=START.isoformat(), data_source=source)
+        return source, digest
+
+    def test_next_week_on_sunday_and_saturday(self):
+        self.assertEqual(next_week(date(2026, 9, 13)), "2026-09-20")
+        self.assertEqual(next_week(date(2026, 9, 19)), "2026-09-20")
+        self.assertEqual(next_week(date(2026, 12, 31)), "2027-01-03")
+
+    def test_builder_and_complete_week(self):
+        source, digest = self.make_source()
+        self.assertEqual(source.validate_week(START.isoformat()), [])
+        self.assertEqual([section.group for section in digest.sections], [1, 2, 3, 4])
+        self.assertEqual(len(source.responses), 33)
+        self.assertTrue(all(section.quality == "complete" for section in digest.sections))
+        self.assertNotIn(source.token, json.dumps(source.responses))
+
+    def test_missing_hours_rejected_even_with_seven_days(self):
+        source, _ = self.make_source()
+        hourly = next(row for row in source.responses if row["path"] == "/forecast/hourly")
+        hourly["rows"].pop()
+        self.assertIn("incomplete hourly", " ".join(source.validate_week(START.isoformat())))
+
+    def test_missing_group_rejected(self):
+        source, _ = self.make_source()
+        source.responses = [row for row in source.responses if row["params"].get("group") != 4]
+        self.assertIn("Group 4", " ".join(source.validate_week(START.isoformat())))
+
+    def test_daily_mismatch_and_zero_handling(self):
+        source, _ = self.make_source()
+        daily = next(row for row in source.responses if row["path"] == "/forecast")
+        daily["rows"][0]["predicted"] = 0
+        self.assertIn("disagree", " ".join(source.validate_week(START.isoformat())))
+        for row in source.responses:
+            if row["path"] == "/forecast/hourly" and row["params"]["group"] == 1 and row["params"]["date"] == START.isoformat():
+                for point in row["rows"]:
+                    point["predicted"] = 0
+        self.assertEqual(source.validate_week(START.isoformat()), [])
+
+    def test_actual_values_never_replace_predictions(self):
+        source, _ = self.make_source()
+        daily = next(row for row in source.responses if row["path"] == "/forecast")
+        daily["rows"][0].update(predicted=None, actual=2400)
+        self.assertIn("daily forecasts missing", " ".join(source.validate_week(START.isoformat())))
+
+    def test_scope_is_not_silently_changed(self):
+        params = {"port_cd": 83, "group": 1, "date": "2026-09-20"}
+        for overrides in ({"port_cd": 35}, {"group": 2}, {"date": "2026-05-20"}):
+            with self.assertRaises(SourceError):
+                ProductionNewsletterSource._scope([{**params, **overrides}], params)
+
+    def test_api_errors_are_not_empty_data(self):
+        source = ProductionNewsletterSource("http://example.test", "secret")
+        class Denied:
+            def open(self, request, **kwargs):
+                raise HTTPError(request.full_url, 403, "Forbidden", {}, None)
+        source.opener = Denied()
+        with self.assertRaisesRegex(SourceError, "HTTP 403"):
+            source.get_events_for_port(port_cd=83, date_from="2026-09-20", date_to="2026-09-26")
+        self.assertEqual(source.responses, [])
+
+    def test_only_login_posts_and_never_records_secrets(self):
+        source = ProductionNewsletterSource("http://example.test")
+        requests = []
+        class Opener:
+            def open(self, request, **kwargs):
+                requests.append(request)
+                return Response(b'{"token":"secret-token"}' if request.get_method() == "POST" else b'[]')
+        source.opener = Opener()
+        source.login("example@example.test", "secret-password")
+        source.get_forecast_rows(port_cd=83, group=1, date_from="2026-09-20", date_to="2026-09-26")
+        self.assertEqual([request.get_method() for request in requests], ["POST", "GET"])
+        self.assertEqual(requests[1].headers["Authorization"], "Bearer secret-token")
+        self.assertNotIn("secret", json.dumps(source.responses))
+
+    def test_url_validation(self):
+        for url in ("file:///data", "http://user:password@example.test", "http://example.test?token=secret"):
+            with self.assertRaises(SourceError):
+                ProductionNewsletterSource(url)
+
+    def test_duplicate_hours_and_rows_rejected(self):
+        source = ProductionNewsletterSource("http://example.test")
+        params = {"port_cd": 83, "group": 1, "date": "2026-09-20"}
+        source._rows = lambda *args: [{**params, "hour": 1}] * 2
+        with self.assertRaisesRegex(SourceError, "duplicated"):
+            source.get_hourly_forecast(**params)
+        with self.assertRaisesRegex(SourceError, "Duplicate daily"):
+            source.get_forecast_rows(port_cd=83, group=1, date_from=params["date"], date_to=params["date"])
+
+    def test_events_outside_week_rejected(self):
+        source = ProductionNewsletterSource("http://example.test")
+        source._rows = lambda *args: [{"date": "2026-05-01", "name": "Old event"}]
+        with self.assertRaisesRegex(SourceError, "outside"):
+            source.get_events_for_port(port_cd=83, date_from="2026-09-20", date_to="2026-09-26")
+
+    def test_king_fahd_render_size(self):
+        from PIL import Image
+        _, digest = self.make_source()
+        png = render_png(digest)
+        image = Image.open(BytesIO(png))
+        self.assertEqual(image.size, (1097, 2031))
+
+
+if __name__ == "__main__":
+    unittest.main()

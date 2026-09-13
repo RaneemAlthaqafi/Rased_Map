@@ -1,0 +1,47 @@
+name: Standalone Newsletter Export
+on:
+  push:
+    branches: [tools/newsletter-export]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  newsletter:
+    if: github.ref == 'refs/heads/tools/newsletter-export'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install renderer dependencies
+        run: python -m pip install -r ops/newsletter/requirements.txt
+      - name: Test production API contract and renderer
+        run: PYTHONPATH=backend python -B -m unittest discover -s ops/newsletter -p 'test_*.py' -v
+      - name: Package standalone Docker context
+        run: |
+          python -B ops/newsletter/package.py
+          python -m zipfile -e docs/rased-newsletter-docker.zip /tmp/newsletter-context
+      - name: Build and smoke-test isolated image
+        run: |
+          docker build -t newsletter-qa /tmp/newsletter-context
+          docker run --rm --read-only newsletter-qa --help
+      - uses: actions/upload-artifact@v7
+        with:
+          name: newsletter-docker-source
+          path: docs/rased-newsletter-docker.zip
+          retention-days: 14
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish only the standalone exporter
+        env:
+          NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE || 'raneemalan' }}
+        run: |
+          image="$NAMESPACE/rased-newsletter:sha-${GITHUB_SHA:0:12}"
+          docker tag newsletter-qa "$image"
+          docker push "$image"
+          echo "Published standalone image: $image" >> "$GITHUB_STEP_SUMMARY"
