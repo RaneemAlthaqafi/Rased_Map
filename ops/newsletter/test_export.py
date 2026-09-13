@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 from app.services.newsletter_remote import ProductionNewsletterSource, SourceError
-from app.services.weekly_newsletter import (build_weekly_newsletter, render_png, render_svg, render_bundle, poster_height, NewsletterEvent, PosterCapacityError, AR_DAYS)
+from app.services.weekly_newsletter import (build_weekly_newsletter, render_png, render_svg, render_bundle, render_eml, poster_height, NewsletterEvent, PosterCapacityError, AR_DAYS)
 from export import next_week
 
 
@@ -45,6 +45,35 @@ class NewsletterExportTests(unittest.TestCase):
         source = ApiFixture("http://example.test", token="not-a-real-token")
         digest = build_weekly_newsletter(port_cd=83, week_start=START.isoformat(), data_source=source)
         return source, digest
+
+
+    def test_outlook_classic_draft_headers_and_arabic(self):
+        _, digest = self.make_source()
+        png = b"test-inline-image"
+        raw = render_eml(digest, png_data=png)
+        self.assertTrue(raw.startswith(b"X-Unsent: 1\r\n"))
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+        message = BytesParser(policy=policy.default).parsebytes(raw)
+        self.assertEqual(message.get_all("X-Unsent"), ["1"])
+        self.assertIsNone(message["To"])
+        self.assertIsNone(message["From"])
+        self.assertEqual(str(message["Subject"]), f"\u0631\u0627\u0635\u062f | {digest.port_name} | {digest.week_label_ar}")
+        self.assertIn(digest.port_name, message.get_body(preferencelist=("plain",)).get_content())
+        parts = list(message.walk())
+        image = next(part for part in parts if part.get_content_type() == "image/png")
+        self.assertEqual(image.get_payload(decode=True), png)
+        self.assertEqual(image["Content-ID"], "<rased-weekly-image>")
+        self.assertEqual(image.get_content_disposition(), "inline")
+        self.assertIn("cid:rased-weekly-image", message.get_body(preferencelist=("html",)).get_content())
+
+    def test_draft_preserves_explicit_addresses(self):
+        _, digest = self.make_source()
+        message = BytesParser(policy=policy.default).parsebytes(render_eml(
+            digest, sender="sender@example.test", recipient="team@example.test",
+            png_data=b"test-inline-image"))
+        self.assertEqual(str(message["From"]), "sender@example.test")
+        self.assertEqual(str(message["To"]), "team@example.test")
+        self.assertEqual(message["X-Unsent"], "1")
 
     def test_next_week_on_sunday_and_saturday(self):
         self.assertEqual(next_week(date(2026, 9, 13)), "2026-09-20")

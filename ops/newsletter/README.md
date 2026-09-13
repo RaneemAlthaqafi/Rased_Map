@@ -55,9 +55,14 @@ newsletter API's next/current-Sunday behavior is unchanged.
 - Outputs go only to `C:\Rased\exports\weekly-newsletters` in a unique run folder.
 - PNG, editable SVG, JSON, HTML, TXT, Outlook-compatible EML, plus raw read-only
   API responses in `source-data.json` and their SHA-256 for traceability.
-- The EML is a draft, not an automatic email. Its default sender is a placeholder;
-  choose the approved sender in the mail client before sending. HTML uses a CID
-  image for email, so inspect the PNG or EML rather than opening the HTML alone.
+- The EML has X-Unsent: 1 and SMTP CRLF serialization for Outlook Classic draft
+  composition. Extract the ZIP, open the EML in Outlook Classic, enter To and
+  select an authorized From account, then press Ctrl+S to save in Drafts.
+  No default sender or recipient is fabricated. Rased credentials only authorize
+  API reads; they do not grant mailbox access. Nothing is sent automatically.
+  Arabic MIME text and the inline CID image are retained. The poster itself is
+  an image, not editable email text. Outlook GUI behavior must be checked on the
+  target Classic version; automated tests verify MIME, not the desktop client.
 - No replacement sample data, no rescheduling old dates, no actuals substituted
   for predictions, no changes to the current design or original preview PNG.
 - Requires seven daily totals and 24 valid unique hourly predictions per day,

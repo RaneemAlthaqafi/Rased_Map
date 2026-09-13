@@ -12,6 +12,7 @@ from functools import lru_cache
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
+from email.policy import SMTP
 from html import escape
 from io import BytesIO
 import json
@@ -1776,14 +1777,16 @@ def render_eml(
     digest: WeeklyNewsletter,
     *,
     dashboard_url: str | None = None,
-    sender: str = "Rased <no-reply@rased.local>",
+    sender: str = "",
     recipient: str = "",
     png_data: bytes | None = None,
 ) -> bytes:
     png = png_data if png_data is not None else render_png(digest)
-    message = EmailMessage()
+    message = EmailMessage(policy=SMTP)
+    message["X-Unsent"] = "1"
     message["Subject"] = f"\u0631\u0627\u0635\u062f | {digest.port_name} | {digest.week_label_ar}"
-    message["From"] = sender
+    if sender:
+        message["From"] = sender
     if recipient:
         message["To"] = recipient
     message.set_content(render_plain_text(digest, dashboard_url=dashboard_url))
@@ -1808,7 +1811,7 @@ def render_bundle(
     digest: WeeklyNewsletter,
     *,
     dashboard_url: str | None = None,
-    sender: str = "Rased <no-reply@rased.local>",
+    sender: str = "",
     recipient: str = "",
     expand_events: bool = False,
 ) -> bytes:
@@ -1842,7 +1845,7 @@ def render_export(
     report_format: ExportFormat,
     *,
     dashboard_url: str | None = None,
-    sender: str = "Rased <no-reply@rased.local>",
+    sender: str = "",
     recipient: str = "",
 ) -> tuple[bytes, str, str]:
     stem = f"rased-weekly-{digest.port_cd}-{digest.week_start}"
