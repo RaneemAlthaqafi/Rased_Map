@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
+import { QmoRosterRulesEditor } from "@/features/rased/components/QmoRosterRulesEditor";
+import { QmoShiftRosterTable } from "@/features/rased/components/QmoShiftRosterTable";
 import { getRasedAuthUser } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 import {
@@ -625,6 +627,12 @@ function QmoWorkspace() {
           <div className="qmo-admin-content">
             <section className="qmo-admin-actions"><div><h2>{t("مصادر البيانات", "Data sources")}</h2><p>{t("هذه الإجراءات تغيّر البيانات المعتمدة. استخدمها فقط عند تحديث المصدر.", "These actions change approved data. Use them only when source data changes.")}</p></div><div className="qmo-upload-grid"><label className="qmo-file-field"><span>{t("ملف مناوبات الموظفين", "Employee shifts file")}</span><input type="file" accept=".csv,text/csv" onChange={(event) => setEmployeeFile(event.target.files?.[0] ?? null)} /></label><label className="qmo-file-field"><span>{t("ملف الحركة بالساعة", "Hourly volume file")}</span><input type="file" accept=".csv,text/csv" onChange={(event) => setVolumeFile(event.target.files?.[0] ?? null)} /></label><button type="button" onClick={uploadInputs} disabled={busy !== null || (!employeeFile && !volumeFile)}>{t("رفع الملفات", "Upload files")}</button><button type="button" onClick={syncVolume} disabled={busy !== null}>{t("مزامنة توقعات راصد", "Sync Rased forecasts")}</button><button type="button" onClick={calculateAll} disabled={busy !== null}>{t("حساب جميع المنافذ", "Calculate all ports")}</button></div></section>
             <section className="qmo-capacity-settings"><div className="qmo-section-heading"><div><h2>{t("إعداد مراحل المعالجة", "Processing-stage settings")}</h2><p>{t("إعداد تقني متقدم. لا تعدّله أثناء الاستخدام اليومي.", "Advanced technical setup. Do not change it during daily operation.")}</p></div></div><div className="qmo-table-wrap qmo-capacity-table-wrap"><table className="qmo-table qmo-capacity-table"><thead><tr><th>{t("المسار", "Track")}</th><th>{t("المرحلة", "Stage")}</th><th>{t("المسارات", "Lanes")}</th><th>{t("زمن المعالجة", "Process sec")}</th><th>{t("أقصى انتظار", "Max wait")}</th><th>{t("مسار/موظف", "Lanes/staff")}</th><th>{t("الدور", "Role")}</th><th></th></tr></thead><tbody>{configRows.map((row) => <tr key={row.id}><td>{laneLabel(row.laneType, lang)} · {directionLabel(row.direction, lang)}</td><td>{stageLabel(row.stage, lang)}</td><td><input type="number" value={row.numLanes} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { numLanes: toNumber(event.target.value, row.numLanes) })} /></td><td><input type="number" value={row.processTimeSec} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { processTimeSec: toNumber(event.target.value, row.processTimeSec) })} /></td><td><input type="number" value={row.maxWaitMin} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { maxWaitMin: toNumber(event.target.value, row.maxWaitMin) })} /></td><td><input type="number" value={row.lanesPerEmployee} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { lanesPerEmployee: toNumber(event.target.value, row.lanesPerEmployee) })} /></td><td><input value={row.employeeRole ?? ""} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { employeeRole: event.target.value || null })} /></td><td><button type="button" disabled={!canEditPortConfig || busy !== null} onClick={() => saveConfigRow(row)}>{t("حفظ", "Save")}</button></td></tr>)}</tbody></table></div></section>
+
+            <QmoRosterRulesEditor portName={selectedPort} lang={lang} canEdit={canEditPortConfig} />
+
+            <section className="qmo-capacity-settings"><div className="qmo-section-heading"><h2>{t("جدول المناوبات المُولَّد", "Generated shift roster")}</h2></div>
+              <QmoShiftRosterTable portName={selectedPort} lang={lang} canGenerate={canEditPortConfig} />
+            </section>
           </div>
         </details>
       )}

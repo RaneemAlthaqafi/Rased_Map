@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ...config import DATA_DIR
 from .. import data_store
+from .. import peak_hours
 from . import qmo_real_config as qmo
 from .engine import create_scenario_from_baseline, run_qmo
 from .importer import import_employees, import_port_config, import_volume
@@ -19,6 +21,9 @@ from .models import (
     PortConfig,
     QMODailyMetrics,
     QMOLanes,
+    QMORosterAssignment,
+    QMORosterPortSettings,
+    QMORosterRule,
     QMOShiftSummary,
     Scenario,
     VolumePrediction,
@@ -26,6 +31,7 @@ from .models import (
     get_engine,
     get_session_factory,
 )
+from . import roster as roster_engine
 
 MODULE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG_PATH = MODULE_DIR / "config" / "config.json"
@@ -302,6 +308,386 @@ def update_employee(
         cleared = _clear_results(session, scenario_id=scenario_id, port_name=row.port_name)
         session.commit()
         return {"id": row.id, "scenario_id": scenario_id, "port_name": row.port_name, "cleared_results": cleared}
+    finally:
+        session.close()
+
+
+# ---------------------------------------------------------------------------
+# Shift roster
+# ---------------------------------------------------------------------------
+def _shift_hours() -> dict[str, dict[str, int]]:
+    """Shift start/end hours, resolved from qmo_real_config's config.json --
+    the single source of truth for D/S/N boundaries across QMO."""
+    qmo.load_config(str(CONFIG_PATH))
+    return {str(idx): {"start": start, "end": end} for idx, (start, end, _name) in enumerate(qmo.SHIFTS, start=1)}
+
+
+def _shift_number_for_name(shift_name: str) -> int | None:
+    for idx, (_start, _end, name) in enumerate(qmo.SHIFTS, start=1):
+        if name == shift_name:
+            return idx
+    return None
+
+
+def _compute_peak_shift_from_volume(session: Session, port_name: str, lane_type: str) -> int | None:
+    """Determine the busiest shift for a (port, lane_type) using the shared
+    peak-hour definition (app.services.peak_hours). No scenario/calculate
+    dependency, and -- per feedback that a separate QMO-only sync shouldn't
+    be required just to pick a peak shift -- no separate QMO sync/upload
+    step either: this reads live from `data_store` (the same in-memory
+    forecast the dashboard's upcoming-peaks widget reads), which is
+    populated the moment someone uploads the main prediction file.
+
+    Falls back to QMO's own `volume_predictions` snapshot (populated via the
+    QMO-specific CSV upload or an explicit sync) only if nothing is loaded
+    in `data_store` for this port -- e.g. a QMO-only environment that never
+    uploaded through the main channel. Aggregates every available hour
+    across all dates on file (not just one day) so the result reflects the
+    port's typical pattern, since a roster rule's peak_shift is a fixed
+    choice for the whole rotation. Returns None (caller falls back to a
+    simple default) when neither source has data for this port/lane_type."""
+    qmo.load_config(str(CONFIG_PATH))
+    port_cd = qmo.PORT_NAME_TO_CODE.get(port_name)
+    if port_cd is None:
+        return None
+    group_ids = [gid for gid, type_ in qmo.GROUP_TYPE_MAP.items() if type_ == lane_type]
+    if not group_ids:
+        return None
+
+    hourly_totals = data_store.get_hourly_totals_all_dates(port_cd, group_ids)
+    if not hourly_totals:
+        rows = (
+            session.query(VolumePrediction.hour, func.sum(VolumePrediction.predict))
+            .filter(
+                VolumePrediction.port_cd == port_cd,
+                VolumePrediction.group_id.in_(group_ids),
+            )
+            .group_by(VolumePrediction.hour)
+            .all()
+        )
+        if not rows:
+            return None
+        hourly_totals = {int(hour): float(total or 0) for hour, total in rows}
+
+    best_shift_name = peak_hours.busiest_window(hourly_totals, qmo.SHIFTS)
+    if best_shift_name is None:
+        return None
+    return _shift_number_for_name(best_shift_name)
+
+
+def _roster_rule_dict(r: QMORosterRule) -> dict[str, Any]:
+    return {
+        "id": r.id,
+        "portName": r.port_name,
+        "laneType": r.lane_type,
+        "jobFamily": r.job_family,
+        "shift1Min": r.shift_1_min,
+        "shift2Min": r.shift_2_min,
+        "shift3Min": r.shift_3_min,
+        "totalEmployees": r.total_employees,
+        "onLeaveMin": r.on_leave_min,
+        "onLeaveMax": r.on_leave_max,
+        "withoutLeaveCount": r.without_leave_count,
+        "surplusCount": r.surplus_count,
+        "peakShift": r.peak_shift,
+        "notes": r.notes,
+    }
+
+
+_ROSTER_RULE_INT_FIELDS = {
+    "shift_1_min", "shift_2_min", "shift_3_min", "total_employees",
+    "on_leave_min", "on_leave_max", "without_leave_count", "surplus_count",
+}
+
+
+def _derive_peak_shift(
+    session: Session, port_name: str, lane_type: str, shift_1_min: int, shift_2_min: int, shift_3_min: int
+) -> tuple[int, str]:
+    """peak_shift is never client-editable -- always derived from real volume
+    data (falling back to the largest minimum only when no volume data
+    exists yet for this port/lane_type). Returns (peak_shift, source)."""
+    volume_peak = _compute_peak_shift_from_volume(session, port_name, lane_type)
+    if volume_peak is not None:
+        return volume_peak, "volume"
+    shifts = {1: shift_1_min, 2: shift_2_min, 3: shift_3_min}
+    return max(shifts, key=shifts.get), "default"
+
+
+def list_roster_rules(port_name: str | None = None) -> list[dict[str, Any]]:
+    session = get_session()
+    try:
+        query = session.query(QMORosterRule)
+        if port_name:
+            query = query.filter(QMORosterRule.port_name == port_name)
+        rows = query.order_by(
+            QMORosterRule.port_name, QMORosterRule.lane_type, QMORosterRule.job_family
+        ).all()
+        return [_roster_rule_dict(r) for r in rows]
+    finally:
+        session.close()
+
+
+def create_roster_rule(values: dict[str, Any]) -> dict[str, Any]:
+    session = get_session()
+    try:
+        port_name = _clean_text(values.get("port_name"))
+        lane_type = _clean_text(values.get("lane_type"))
+        job_family = _clean_text(values.get("job_family"))
+        if not port_name or not lane_type or not job_family:
+            raise ValueError("port_name, lane_type, and job_family are required")
+        existing = session.query(QMORosterRule).filter(
+            QMORosterRule.port_name == port_name,
+            QMORosterRule.lane_type == lane_type,
+            QMORosterRule.job_family == job_family,
+        ).first()
+        if existing is not None:
+            raise ValueError("A roster rule already exists for this port, lane type, and job family")
+
+        row = QMORosterRule(
+            port_name=port_name, lane_type=lane_type, job_family=job_family,
+            shift_1_min=0, shift_2_min=0, shift_3_min=0, total_employees=0, surplus_count=0,
+        )
+        for key in _ROSTER_RULE_INT_FIELDS:
+            if key in values and values[key] is not None:
+                try:
+                    setattr(row, key, int(values[key]))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be an integer") from exc
+        if "notes" in values:
+            row.notes = _clean_text(values.get("notes"))
+        row.peak_shift, peak_shift_source = _derive_peak_shift(
+            session, port_name, lane_type, row.shift_1_min, row.shift_2_min, row.shift_3_min
+        )
+        session.add(row)
+        session.commit()
+        session.refresh(row)
+        result = _roster_rule_dict(row)
+        result["peakShiftSource"] = peak_shift_source
+        return result
+    finally:
+        session.close()
+
+
+def update_roster_rule(rule_id: int, values: dict[str, Any]) -> dict[str, Any]:
+    session = get_session()
+    try:
+        row = session.query(QMORosterRule).filter(QMORosterRule.id == rule_id).first()
+        if row is None:
+            raise ValueError(f"Roster rule {rule_id} not found")
+        for key in _ROSTER_RULE_INT_FIELDS:
+            if key in values and values[key] is not None:
+                try:
+                    setattr(row, key, int(values[key]))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be an integer") from exc
+        if "notes" in values:
+            row.notes = _clean_text(values.get("notes"))
+        # peak_shift is never client-editable -- re-derive it from current
+        # volume data every time the rule is saved, so it stays current if
+        # fresh data has been uploaded since the rule was created.
+        row.peak_shift, peak_shift_source = _derive_peak_shift(
+            session, row.port_name, row.lane_type, row.shift_1_min, row.shift_2_min, row.shift_3_min
+        )
+        # Rule inputs changed: any previously generated assignments are stale.
+        deleted = session.query(QMORosterAssignment).filter(
+            QMORosterAssignment.rule_id == row.id
+        ).delete(synchronize_session=False)
+        session.commit()
+        session.refresh(row)
+        result = _roster_rule_dict(row)
+        result["cleared_assignments"] = deleted
+        result["peakShiftSource"] = peak_shift_source
+        return result
+    finally:
+        session.close()
+
+
+def delete_roster_rule(rule_id: int) -> dict[str, Any]:
+    session = get_session()
+    try:
+        row = session.query(QMORosterRule).filter(QMORosterRule.id == rule_id).first()
+        if row is None:
+            raise ValueError(f"Roster rule {rule_id} not found")
+        session.delete(row)
+        session.commit()
+        return {"id": rule_id, "deleted": True}
+    finally:
+        session.close()
+
+
+def get_roster_port_settings(port_name: str) -> dict[str, Any]:
+    session = get_session()
+    try:
+        row = session.query(QMORosterPortSettings).filter(
+            QMORosterPortSettings.port_name == port_name,
+        ).first()
+        if row is None:
+            return {
+                "portName": port_name,
+                "workDays": roster_engine.DEFAULT_WORK_DAYS,
+                "restDays": roster_engine.DEFAULT_REST_DAYS,
+            }
+        return {
+            "portName": port_name,
+            "workDays": row.work_days,
+            "restDays": row.rest_days,
+        }
+    finally:
+        session.close()
+
+
+def update_roster_port_settings(port_name: str, values: dict[str, Any]) -> dict[str, Any]:
+    session = get_session()
+    try:
+        row = session.query(QMORosterPortSettings).filter(
+            QMORosterPortSettings.port_name == port_name,
+        ).first()
+        if row is None:
+            row = QMORosterPortSettings(port_name=port_name)
+            session.add(row)
+        for key, attr in (("work_days", "work_days"), ("rest_days", "rest_days")):
+            if key in values and values[key] is not None:
+                try:
+                    value = int(values[key])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be an integer") from exc
+                if value <= 0:
+                    raise ValueError(f"{key} must be positive")
+                setattr(row, attr, value)
+        session.commit()
+        session.refresh(row)
+        return {
+            "portName": port_name,
+            "workDays": row.work_days,
+            "restDays": row.rest_days,
+        }
+    finally:
+        session.close()
+
+
+def generate_roster(port_name: str, month: str) -> dict[str, Any]:
+    session = get_session()
+    try:
+        if not port_name:
+            raise ValueError("port_name is required")
+        if not month or len(month) != 7 or month[4] != "-":
+            raise ValueError("month must be formatted as YYYY-MM")
+
+        settings = get_roster_port_settings(port_name)
+        rules = session.query(QMORosterRule).filter(
+            QMORosterRule.port_name == port_name,
+        ).all()
+
+        assignments_created = 0
+        all_warnings: list[dict[str, Any]] = []
+        for rule in rules:
+            session.query(QMORosterAssignment).filter(
+                QMORosterAssignment.rule_id == rule.id,
+                QMORosterAssignment.month == month,
+            ).delete(synchronize_session=False)
+
+            result = roster_engine.generate_month(
+                rule, month,
+                work_days=settings["workDays"],
+                rest_days=settings["restDays"],
+            )
+            for r in result.rows:
+                session.add(QMORosterAssignment(
+                    rule_id=rule.id,
+                    port_name=rule.port_name,
+                    lane_type=rule.lane_type,
+                    job_family=rule.job_family,
+                    month=month,
+                    employee_code=r.employee_code,
+                    assigned_shift=r.assigned_shift,
+                    date=r.date,
+                    code=r.code,
+                ))
+                assignments_created += 1
+            all_warnings.extend(
+                {
+                    "ruleId": w.rule_id,
+                    "laneType": w.lane_type,
+                    "jobFamily": w.job_family,
+                    "shift": w.shift,
+                    "date": w.date,
+                    "required": w.required,
+                    "available": w.available,
+                    "gap": w.gap,
+                }
+                for w in result.warnings
+            )
+        session.commit()
+        return {
+            "portName": port_name,
+            "month": month,
+            "rulesProcessed": len(rules),
+            "assignmentsCreated": assignments_created,
+            "shiftHours": _shift_hours(),
+            "warnings": all_warnings,
+        }
+    finally:
+        session.close()
+
+
+def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
+    session = get_session()
+    try:
+        rows = session.query(QMORosterAssignment).filter(
+            QMORosterAssignment.port_name == port_name,
+            QMORosterAssignment.month == month,
+        ).order_by(
+            QMORosterAssignment.job_family, QMORosterAssignment.employee_code, QMORosterAssignment.date
+        ).all()
+
+        days = [d.isoformat() for d in roster_engine.days_in_month(month)]
+        by_employee: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            entry = by_employee.setdefault(r.employee_code, {
+                "ruleId": r.rule_id,
+                "laneType": r.lane_type,
+                "jobFamily": r.job_family,
+                "employeeCode": r.employee_code,
+                "assignedShift": r.assigned_shift,
+                "cells": {},
+            })
+            entry["cells"][r.date] = r.code
+
+        # Recompute coverage warnings against the currently persisted rules,
+        # so edits to minimums are reflected without needing to regenerate.
+        rules = session.query(QMORosterRule).filter(
+            QMORosterRule.port_name == port_name,
+        ).all()
+        settings = get_roster_port_settings(port_name)
+        warnings: list[dict[str, Any]] = []
+        for rule in rules:
+            result = roster_engine.generate_month(
+                rule, month,
+                work_days=settings["workDays"],
+                rest_days=settings["restDays"],
+            )
+            warnings.extend(
+                {
+                    "ruleId": w.rule_id,
+                    "laneType": w.lane_type,
+                    "jobFamily": w.job_family,
+                    "shift": w.shift,
+                    "date": w.date,
+                    "required": w.required,
+                    "available": w.available,
+                    "gap": w.gap,
+                }
+                for w in result.warnings
+            )
+
+        return {
+            "portName": port_name,
+            "month": month,
+            "shiftHours": _shift_hours(),
+            "days": days,
+            "rows": list(by_employee.values()),
+            "warnings": warnings,
+        }
     finally:
         session.close()
 

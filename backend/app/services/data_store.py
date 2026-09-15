@@ -799,6 +799,48 @@ def get_hourly_forecast(
     return out
 
 
+def get_hourly_totals_all_dates(port_cd: int, groups: list[int]) -> dict[int, float]:
+    """Hourly prediction totals for a port, summed across every date on file
+    and across the given groups (e.g. both Arrival+Departure for one lane
+    type). Reads live from the currently-loaded upload -- no separate QMO
+    sync step needed. Used for "typical busiest hour" signals like the
+    shift roster's peak-shift detection, where a single day isn't the point.
+    """
+    with _lock:
+        if _df is None:
+            return {}
+        df = _df.copy()
+
+    if "HOUR" not in df.columns or "GROUP" not in df.columns:
+        return {}
+
+    df = df[(df["PORT_CD"] == port_cd) & (df["GROUP"].isin(groups))]
+    if df.empty:
+        return {}
+
+    def pick(r: pd.Series) -> float | None:
+        for col in ("PREDICT_HOUR", "TOTAL_PREDICT"):
+            v = r.get(col)
+            if pd.notna(v):
+                return float(v)
+        ff = r.get("PREDICTED")
+        ratio = r.get("RATIO")
+        if pd.notna(ff) and pd.notna(ratio):
+            return float(ff) * float(ratio)
+        return None
+
+    totals: dict[int, float] = {}
+    for _, r in df.iterrows():
+        if not pd.notna(r.get("HOUR")):
+            continue
+        v = pick(r)
+        if v is None:
+            continue
+        h = int(r["HOUR"])
+        totals[h] = totals.get(h, 0.0) + v
+    return totals
+
+
 def get_date_range() -> tuple[str, str] | None:
     with _lock:
         if _df is None or "DATE_STR" not in _df.columns:

@@ -120,6 +120,12 @@ class HourlyForecastPoint(BaseModel):
     date: str
     hour: int  # 0..23
     predicted: float | None = None
+    # Peak-hour info, from the shared definition also used by QMO and the
+    # shift roster (app.services.peak_hours) -- computed from this same
+    # day's 24 hourly values, not a separate/looser threshold.
+    peak_factor: float | None = None
+    is_peak_hour: bool | None = None
+    sustained_peak: bool | None = None
 
 
 class ActualsUploadResult(BaseModel):

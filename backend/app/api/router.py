@@ -44,7 +44,8 @@ from ..models.schemas import (
     QmoResourceTableResponse,
     UploadResult,
 )
-from ..services import activity_store, auth_store, data_store, event_reports, qmo_assistant, qmo_store
+from ..services import activity_store, auth_store, data_store, event_reports, peak_hours, qmo_assistant, qmo_store
+from ..services.qmo import roster_export
 from ..services.qmo import service as qmo_service
 
 router = APIRouter(prefix="/api", tags=["rased"])
@@ -605,9 +606,24 @@ def forecast_hourly(
 
     Per product spec, only hourly *predictions* are available — hourly
     actuals are intentionally not tracked.
+
+    Each row is enriched with the shared peak-hour definition (also used by
+    QMO and the shift roster) computed live from this same day's values --
+    no dependency on QMO's separately-synced volume_predictions table.
     """
     _assert_port_access(request, port_cd)
-    return data_store.get_hourly_forecast(port_cd=port_cd, group=group, date=date)
+    rows = data_store.get_hourly_forecast(port_cd=port_cd, group=group, date=date)
+    hourly_values = {
+        r["hour"]: r["predicted"] for r in rows if r.get("predicted") is not None
+    }
+    peaks_by_hour = {p.hour: p for p in peak_hours.compute_hour_peaks(hourly_values)}
+    for r in rows:
+        info = peaks_by_hour.get(r["hour"])
+        if info is not None:
+            r["peak_factor"] = round(info.peak_factor, 2)
+            r["is_peak_hour"] = info.is_peak_hour
+            r["sustained_peak"] = info.sustained_peak
+    return rows
 
 
 # ─── Actuals upload (separate channel) ─────────────────────────────────────────
@@ -985,6 +1001,162 @@ def qmo_update_employee(
         raise HTTPException(status_code=403, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/qmo/roster-rules")
+def qmo_roster_rules(
+    request: Request,
+    port_name: str | None = Query(None, description="Optional QMO port name"),
+):
+    """List editable QMO shift-roster staffing rules.
+
+    Port-scoped only -- not tied to a QMO scenario/baseline, since a shift
+    roster describes real operational staffing, not a what-if staffing
+    variant the way Employee/PortConfig rows are.
+    """
+    if not auth_store.is_admin(_current_user(request)):
+        _, port_name = _qmo_port_for_request(request, port_name=port_name)
+    else:
+        _require_qmo_user(request)
+    try:
+        return qmo_service.list_roster_rules(port_name=port_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.post("/qmo/roster-rules")
+def qmo_create_roster_rule(
+    request: Request,
+    payload: dict = Body(...),
+):
+    """Create one QMO shift-roster staffing rule row."""
+    _require_qmo_admin(request)
+    try:
+        return qmo_service.create_roster_rule(payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.patch("/qmo/roster-rules/{rule_id}")
+def qmo_update_roster_rule(
+    request: Request,
+    rule_id: int,
+    payload: dict = Body(...),
+):
+    """Update one QMO shift-roster staffing rule row and clear its stale generated assignments."""
+    _require_qmo_admin(request)
+    try:
+        return qmo_service.update_roster_rule(rule_id, payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.delete("/qmo/roster-rules/{rule_id}")
+def qmo_delete_roster_rule(
+    request: Request,
+    rule_id: int,
+):
+    """Delete one QMO shift-roster staffing rule row."""
+    _require_qmo_admin(request)
+    try:
+        return qmo_service.delete_roster_rule(rule_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/qmo/roster-port-settings")
+def qmo_roster_port_settings(
+    request: Request,
+    port_name: str = Query(..., description="QMO port name"),
+):
+    """Get the work/rest rotation length configured for a specific port."""
+    if not auth_store.is_admin(_current_user(request)):
+        _, port_name = _qmo_port_for_request(request, port_name=port_name)
+    else:
+        _require_qmo_user(request)
+    try:
+        return qmo_service.get_roster_port_settings(port_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.patch("/qmo/roster-port-settings")
+def qmo_update_roster_port_settings(
+    request: Request,
+    port_name: str = Query(..., description="QMO port name"),
+    payload: dict = Body(...),
+):
+    """Set the work/rest rotation length (e.g. 12 work / 6 rest days) for a specific port."""
+    _require_qmo_admin(request)
+    try:
+        return qmo_service.update_roster_port_settings(port_name, payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.post("/qmo/roster/generate")
+def qmo_generate_roster(
+    request: Request,
+    port_name: str = Query(..., description="QMO port name"),
+    month: str = Query(..., description="Month to generate, formatted YYYY-MM"),
+):
+    """Auto-generate the monthly employee shift roster for one port."""
+    _require_qmo_admin(request)
+    try:
+        return qmo_service.generate_roster(port_name, month)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/qmo/roster")
+def qmo_roster_grid(
+    request: Request,
+    port_name: str = Query(..., description="QMO port name"),
+    month: str = Query(..., description="Month to fetch, formatted YYYY-MM"),
+):
+    """Fetch the generated monthly shift roster grid for one port."""
+    if not auth_store.is_admin(_current_user(request)):
+        _, port_name = _qmo_port_for_request(request, port_name=port_name)
+    else:
+        _require_qmo_user(request)
+    try:
+        return qmo_service.get_roster_grid(port_name, month)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/qmo/roster/export")
+def qmo_roster_export(
+    request: Request,
+    port_name: str = Query(..., description="QMO port name"),
+    month: str = Query(..., description="Month to export, formatted YYYY-MM"),
+    lang: Literal["ar", "en"] = Query("ar"),
+):
+    """Download the generated monthly shift roster as a formatted .xlsx file."""
+    if not auth_store.is_admin(_current_user(request)):
+        _, port_name = _qmo_port_for_request(request, port_name=port_name)
+    else:
+        _require_qmo_user(request)
+    try:
+        grid = qmo_service.get_roster_grid(port_name, month)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    content = roster_export.build_roster_xlsx(grid=grid, port_name=port_name, month=month, lang=lang)
+    filename = f"rased-roster-{port_name.replace(' ', '-')}-{month}.xlsx"
+    _record_activity_safely(
+        request, "export_initiated",
+        page="qmo-roster", metadata={"format": "xlsx", "port_name": port_name, "month": month},
+    )
+    return StreamingResponse(
+        iter([content]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Report-Filename": filename,
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post("/qmo/data/import")

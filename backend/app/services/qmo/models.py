@@ -71,6 +71,99 @@ class Employee(Base):
     )
 
 
+class QMORosterPortSettings(Base):
+    """Work/rest rotation cycle for a specific port.
+
+    Scoped to the port alone, not to a QMO scenario/baseline: a shift
+    rotation describes an operational reality at a port, not a "what-if"
+    staffing variant the way Employee/PortConfig rows are compared across
+    scenarios. The rotation length (e.g. 12 work days / 6 rest days) is
+    shared by every job family and lane type at that port.
+    """
+
+    __tablename__ = "qmo_roster_port_settings"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    port_name = Column(String, nullable=False, index=True)
+    work_days = Column(Integer, nullable=False, default=12)
+    rest_days = Column(Integer, nullable=False, default=6)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("port_name", name="uq_qmo_roster_port_settings"),
+    )
+
+
+class QMORosterRule(Base):
+    """Staffing policy input for the auto-generated monthly shift roster.
+
+    One row per (port, lane_type, job_family), scoped to the port alone
+    (see QMORosterPortSettings docstring for why this isn't scenario-scoped
+    like Employee/PortConfig). Unlike Employee's plain per-shift headcounts,
+    this feeds a generation algorithm that produces dated, per-employee
+    shift assignments (QMORosterAssignment).
+    """
+
+    __tablename__ = "qmo_roster_rules"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
+    job_family = Column(String, nullable=False)
+    shift_1_min = Column(Integer, nullable=False, default=0)
+    shift_2_min = Column(Integer, nullable=False, default=0)
+    shift_3_min = Column(Integer, nullable=False, default=0)
+    total_employees = Column(Integer, nullable=False, default=0)
+    on_leave_min = Column(Integer, nullable=True)
+    on_leave_max = Column(Integer, nullable=True)
+    without_leave_count = Column(Integer, nullable=True)
+    surplus_count = Column(Integer, nullable=False, default=0)
+    peak_shift = Column(Integer, nullable=False, default=1)
+    notes = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    assignments = relationship(
+        "QMORosterAssignment", back_populates="rule", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "port_name", "lane_type", "job_family",
+            name="uq_qmo_roster_rule",
+        ),
+    )
+
+
+class QMORosterAssignment(Base):
+    """A single generated (employee, day) shift-roster cell."""
+
+    __tablename__ = "qmo_roster_assignments"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    rule_id = Column(Integer, ForeignKey("qmo_roster_rules.id"), nullable=False, index=True)
+    port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
+    job_family = Column(String, nullable=False)
+    month = Column(String, nullable=False)
+    employee_code = Column(String, nullable=False, index=True)
+    assigned_shift = Column(Integer, nullable=False)
+    date = Column(String, nullable=False)
+    code = Column(String, nullable=False)
+    status_code = Column(String, nullable=True)
+    generated_at = Column(DateTime, default=datetime.utcnow)
+
+    rule = relationship("QMORosterRule", back_populates="assignments")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "rule_id", "employee_code", "date",
+            name="uq_qmo_roster_assignment_day",
+        ),
+    )
+
+
 class VolumePrediction(Base):
     __tablename__ = "volume_predictions"
 
@@ -367,6 +460,23 @@ def _migrate_sqlite_schema(engine):
         conn.execute(text("""
             CREATE INDEX IF NOT EXISTS ix_qmo_lanes_result_lookup
             ON qmo_lanes (scenario_id, port_name, date, hour)
+        """))
+
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_roster_port_settings
+            ON qmo_roster_port_settings (port_name)
+        """))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_roster_rule
+            ON qmo_roster_rules (port_name, lane_type, job_family)
+        """))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_roster_assignment_day
+            ON qmo_roster_assignments (rule_id, employee_code, date)
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_qmo_roster_assignment_lookup
+            ON qmo_roster_assignments (port_name, month)
         """))
 
 
