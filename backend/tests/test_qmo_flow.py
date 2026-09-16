@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.api.router import router
 from app.services.qmo import service
-from app.services.qmo.models import Employee, PortConfig, Scenario, VolumePrediction, create_all_tables, get_engine, get_session_factory
+from app.services.qmo.models import Employee, PortConfig, Scenario, create_all_tables, get_engine, get_session_factory
 from app.services.qmo.resource_upload import EMPLOYEE_COLUMNS, PORT_COLUMNS
 
 
@@ -32,10 +32,9 @@ def flow(tmp_path, monkeypatch):
         session.add(baseline)
         session.flush()
         baseline_id = baseline.id
-        for name, code in [('Al Raqee', 35), ('Al Khafji', 44)]:
+        for name in ('Al Raqee', 'Al Khafji'):
             session.add(PortConfig(scenario_id=baseline_id, port_name=name, lane_type='Passenger', direction='Arrival', type_track='Common', stage='Registration', stage_pct=1, num_lanes=4, process_time_sec=60, max_wait_min=15, lanes_per_employee=1, employee_role='Inspector'))
             session.add(Employee(scenario_id=baseline_id, port_name=name, lane_type='Passenger', employee_role='Inspector', shift_1=10, shift_2=10, shift_3=10))
-            session.add(VolumePrediction(port_cd=code, port_name=name, group_id=1, date='18-Mar-26', hour=8, tran_type_name='Common', predict=20, ratio=1))
         session.commit()
     own = service.create_scenario(owner_user_id='owner', port_cd=35, port_name='Al Raqee')['id']
     other = service.create_scenario(owner_user_id='other', port_cd=35, port_name='Al Raqee')['id']
@@ -164,7 +163,18 @@ def test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload(flow):
         assert session.query(PortConfig).filter_by(scenario_id=newest).one().num_lanes == 6
 
 
-def test_recalculation_preserves_saved_baseline_edits_and_scenario_inputs(flow):
+def test_recalculation_preserves_saved_baseline_edits_and_scenario_inputs(flow, monkeypatch):
+    import pandas as pd
+    from app.services import data_store
+
+    # Volume now comes from the canonical table data_store reads (shared
+    # with Map/roster) -- no more QMO-specific volume_predictions snapshot.
+    live_rows = [
+        dict(PORT_CD=35, PORT_NAME='Al Raqee', GROUP=1, DATE_STR='2026-03-18', HOUR=hour, TOTAL_PREDICT=20.0, TRAN_TYPE_NAME='Common')
+        for hour in range(24)
+    ]
+    monkeypatch.setattr(data_store, '_df', pd.DataFrame(live_rows))
+
     baseline = flow.ids['baseline']
     # Baseline changes only via upload now -- see the note in
     # test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload.
@@ -212,28 +222,6 @@ def test_scenario_listing_permissions(flow,role,expected):
     else:
         assert response.status_code == 200
         assert {s['id'] for s in response.json()} == {flow.ids[key] for key in expected}
-
-
-@pytest.mark.parametrize('role,status', [('admin',200),('operator',403),('manager',403),(None,401)])
-def test_import_and_forecast_sync_permissions(flow,monkeypatch,role,status):
-    calls = []
-    monkeypatch.setattr(service,'sync_rased_volume_predictions',lambda: calls.append('sync') or {'volume_rows':1})
-    headers = {'x-test-role':role} if role else {}
-    response = flow.client.post('/api/qmo/sync/rased-volume',headers=headers)
-    assert response.status_code == status
-    assert calls == (['sync'] if status == 200 else [])
-
-    # /qmo/data/import now only handles the volume snapshot -- employee/port
-    # data goes through /upload/qmo-resources instead (see resource_upload.py).
-    volume_calls = []
-    monkeypatch.setattr(
-        service, 'import_csv_data',
-        lambda **kw: volume_calls.append(kw) or {'baseline_id': flow.ids['baseline'], 'volume_rows': 1},
-    )
-    content = b'PORT_CD,GROUP,DATE,HOUR,TRAN_TYPE_NAME,PREDICT\n35,1,18-Mar-26,8,Common,20\n'
-    response = flow.client.post('/api/qmo/data/import',headers=headers,files={'volume_file':('volume.csv',content,'text/csv')})
-    assert response.status_code == status
-    assert len(volume_calls) == (1 if status == 200 else 0)
 
 
 def test_admin_selected_port_calculation_scope(flow,monkeypatch):

@@ -515,6 +515,7 @@ async def upload_excel(request: Request, file: UploadFile = File(...)):
         expected_schema="hourly",
         loader=data_store.load_from_disk,
     )
+    qmo_service.invalidate_forecast_dependents()
     ports = data_store.get_ports()
     dr = data_store.get_date_range()
     segments = list({p.segment for p in ports})
@@ -609,7 +610,7 @@ def forecast_hourly(
 
     Each row is enriched with the shared peak-hour definition (also used by
     QMO and the shift roster) computed live from this same day's values --
-    no dependency on QMO's separately-synced volume_predictions table.
+    no dependency on a separate QMO volume table.
     """
     _assert_port_access(request, port_cd)
     rows = data_store.get_hourly_forecast(port_cd=port_cd, group=group, date=date)
@@ -1148,7 +1149,9 @@ def qmo_generate_roster(
     `overrides`, if given, is {rule_id: {"shift_1_min": .., "shift_2_min":
     .., "shift_3_min": ..}} -- applied only to build this one grid, never
     written back to Employee or QMORosterRule (see service.generate_roster)."""
-    _require_qmo_admin(request)
+    user = _require_qmo_user(request)
+    if not auth_store.is_admin(user):
+        _, port_name = _qmo_port_for_request(request, port_name=port_name)
     try:
         parsed_overrides = {int(k): v for k, v in (overrides or {}).items()}
     except (TypeError, ValueError) as e:
@@ -1208,50 +1211,6 @@ def qmo_roster_export(
             "Cache-Control": "no-store",
         },
     )
-
-
-@router.post("/qmo/data/import")
-async def qmo_import_data(
-    request: Request,
-    volume_file: UploadFile | None = File(None, description="QMO hourly volume CSV"),
-):
-    """Upload QMO's volume snapshot. Port config and staffing go through
-    POST /upload/qmo-resources instead (see resource_upload.py)."""
-    _require_qmo_admin(request)
-    uploads = {
-        "volume_csv": volume_file,
-    }
-    if not any(uploads.values()):
-        raise HTTPException(status_code=400, detail="Upload at least one QMO CSV file")
-
-    temp_paths: dict[str, str] = {}
-    try:
-        for field, upload in uploads.items():
-            if upload is None:
-                continue
-            if Path(upload.filename or "").suffix.lower() != ".csv":
-                raise HTTPException(status_code=400, detail=f"{upload.filename or field} must be a CSV file")
-            with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as tmp:
-                shutil.copyfileobj(upload.file, tmp)
-                temp_paths[field] = tmp.name
-        try:
-            result = qmo_service.import_csv_data(**temp_paths)
-        except (KeyError, TypeError, ValueError) as e:
-            raise HTTPException(status_code=400, detail=f"Invalid QMO CSV: {e}") from e
-        return {"status": "imported", **result}
-    finally:
-        for path in temp_paths.values():
-            Path(path).unlink(missing_ok=True)
-
-
-@router.post("/qmo/sync/rased-volume")
-def qmo_sync_rased_volume(request: Request):
-    """Sync the currently loaded Rased hourly predictions into QMO volume input."""
-    _require_qmo_admin(request)
-    try:
-        return {"status": "synced", **qmo_service.sync_rased_volume_predictions()}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.post("/qmo/scenarios/{scenario_id}/calculate")

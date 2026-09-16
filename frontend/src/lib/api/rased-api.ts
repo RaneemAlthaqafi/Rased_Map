@@ -378,14 +378,6 @@ export interface QmoRosterGenerateResponse {
   warnings: QmoRosterWarning[];
 }
 
-export interface QmoImportResult {
-  status: "imported";
-  baseline_id: number;
-  port_config_rows?: number;
-  employee_rows?: number;
-  volume_rows?: number;
-}
-
 export interface EventsUploadResult {
   status: string;
   rows_parsed: number;
@@ -1335,11 +1327,16 @@ export async function updateQmoRosterPortSettings(
 
 export async function generateQmoRoster(
   params: { port_name: string; month: string },
+  overrides?: Record<number, { shift_1_min: number; shift_2_min: number; shift_3_min: number }>,
 ): Promise<QmoRosterGenerateResponse> {
-  const sp = new URLSearchParams(params);
+  const sp = new URLSearchParams({ port_name: params.port_name, month: params.month });
   const res = await rasedFetch(
     `${API_BASE}/api/qmo/roster/generate?${sp.toString()}`,
-    { method: "POST" },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(overrides ?? {}),
+    },
   );
   if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO roster generate"));
   return res.json();
@@ -1348,7 +1345,7 @@ export async function generateQmoRoster(
 export async function fetchQmoRosterGrid(
   params: { port_name: string; month: string },
 ): Promise<QmoRosterGridResponse> {
-  const sp = new URLSearchParams(params);
+  const sp = new URLSearchParams({ port_name: params.port_name, month: params.month });
   return fetchJson<QmoRosterGridResponse>(
     `${API_BASE}/api/qmo/roster?${sp.toString()}`,
   );
@@ -1358,7 +1355,7 @@ export async function downloadQmoRosterReport(
   params: { port_name: string; month: string },
   lang: "ar" | "en",
 ): Promise<void> {
-  const sp = new URLSearchParams({ ...params, lang });
+  const sp = new URLSearchParams({ port_name: params.port_name, month: params.month, lang });
   const res = await rasedFetch(`${API_BASE}/api/qmo/roster/export?${sp.toString()}`, {
     cache: "no-store",
   });
@@ -1378,22 +1375,6 @@ export async function downloadQmoRosterReport(
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-export async function syncQmoRasedVolume(): Promise<unknown> {
-  const res = await rasedFetch(`${API_BASE}/api/qmo/sync/rased-volume`, { method: "POST" });
-  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO sync"));
-  return res.json();
-}
-
-export async function uploadQmoData(files: {
-  volume_file?: File;
-}): Promise<QmoImportResult> {
-  const form = new FormData();
-  if (files.volume_file) form.append("volume_file", files.volume_file);
-  const res = await rasedFetch(`${API_BASE}/api/qmo/data/import`, { method: "POST", body: form });
-  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO upload"));
-  return res.json();
 }
 
 export async function calculateQmoScenario(

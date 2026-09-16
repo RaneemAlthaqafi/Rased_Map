@@ -16,7 +16,7 @@ import math
 import pandas as pd
 
 from . import service
-from .models import Employee, PortConfig, QMORosterRule
+from .models import Employee, PortConfig, QMORosterAssignment, QMORosterRule
 
 PORT_COLUMNS = {
     "Port Name": "port_name",
@@ -136,6 +136,9 @@ def replace_resources(port_content: bytes | None, employee_content: bytes | None
 
         if employee_rows is not None:
             touched_ports = {row["port_name"] for row in employee_rows}
+            session.query(QMORosterAssignment).filter(
+                QMORosterAssignment.port_name.in_(touched_ports)
+            ).delete(synchronize_session=False)
 
             # Structural headcount -> Employee (baseline scenario), scoped
             # to only the ports this file mentions -- other ports' rows are

@@ -473,10 +473,15 @@ def load_volume_from_df(df: pd.DataFrame) -> pd.DataFrame:
     df["direction"]  = df["GROUP"].map(GROUP_DIR_MAP)
     df["Type/Track"] = df["TRAN_TYPE_NAME"]
     df["volume"]     = df["PREDICT"]
-    df["date"]       = pd.to_datetime(df["DATE"], format="%d-%b-%y").dt.date
+    # DATE comes from the canonical volume table's DATE_STR (ISO
+    # "YYYY-MM-DD", see data_store.load_qmo_volume_from_disk /
+    # excel_parser.py), not the legacy QMO snapshot's "%d-%b-%y" -- that
+    # format is only used by the raw-CSV load_volume() above.
+    parsed_date      = pd.to_datetime(df["DATE"], format="%Y-%m-%d")
+    df["date"]       = parsed_date.dt.date
     df["hour"]       = df["HOUR"].astype(int)
     df["shift"]      = df["hour"].apply(get_shift)
-    df["is_weekend"] = pd.to_datetime(df["DATE"], format="%d-%b-%y").dt.weekday.isin(WEEKEND_DAYS)
+    df["is_weekend"] = parsed_date.dt.weekday.isin(WEEKEND_DAYS)
 
     _build_peak_factors(df)
 

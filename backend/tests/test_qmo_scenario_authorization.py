@@ -61,24 +61,17 @@ def test_query_parameters_cannot_bypass_scenario_scope(monkeypatch):
     assert exc.value.status_code == 403
 
 
-def test_scoped_user_cannot_access_admin_sync(monkeypatch):
-    monkeypatch.setattr(
-        api.qmo_service,
-        "sync_rased_volume_predictions",
-        lambda: {"volume_rows": 1},
-    )
-
-    with pytest.raises(HTTPException) as exc:
-        api.qmo_sync_rased_volume(_request())
-
-    assert exc.value.status_code == 403
+def test_qmo_has_no_duplicate_volume_sync_route():
+    paths = {route.path for route in api.router.routes}
+    assert "/api/qmo/sync/rased-volume" not in paths
+    assert "/api/qmo/data/import" not in paths
 
 
 def test_qmo_admin_operations_require_an_authenticated_user():
     request_without_auth_middleware = SimpleNamespace(state=SimpleNamespace())
 
     with pytest.raises(HTTPException) as exc:
-        api.qmo_sync_rased_volume(request_without_auth_middleware)
+        api.qmo_create_roster_rule(request_without_auth_middleware, {})
 
     assert exc.value.status_code == 401
 

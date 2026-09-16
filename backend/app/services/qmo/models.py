@@ -196,32 +196,6 @@ class QMORosterAssignment(Base):
     )
 
 
-class VolumePrediction(Base):
-    __tablename__ = "volume_predictions"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    port_cd = Column(Integer, nullable=False, index=True)
-    port_name = Column(String, nullable=False, index=True)
-    group_id = Column(Integer, nullable=False)
-    segment = Column(String, nullable=True)
-    date = Column(String, nullable=False)
-    hour = Column(Integer, nullable=False)
-    tran_type_name = Column(String, nullable=False)
-    predict = Column(Float, nullable=False)
-    lower = Column(Float, nullable=True)
-    upper = Column(Float, nullable=True)
-    ratio = Column(Float, nullable=True)
-
-    # Forecast volume is produced by an upstream prediction service and is shared
-    # across QMO scenarios. Scenarios edit port capacity/staffing, not demand.
-    __table_args__ = (
-        UniqueConstraint(
-            "port_cd", "group_id", "date", "hour", "tran_type_name",
-            name="uq_volume",
-        ),
-    )
-
-
 # ---------------------------------------------------------------------------
 # QMO Result Tables
 # ---------------------------------------------------------------------------
@@ -568,6 +542,7 @@ def _migrate_sqlite_schema(engine):
             CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_roster_rule
             ON qmo_roster_rules (port_name, lane_type, job_family)
         """))
+        conn.execute(text("DROP INDEX IF EXISTS uq_qmo_roster_assignment_day"))
         conn.execute(text("""
             CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_roster_assignment_day
             ON qmo_roster_assignments (rule_id, employee_code, date)

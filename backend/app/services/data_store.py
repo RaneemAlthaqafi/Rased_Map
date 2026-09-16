@@ -6,6 +6,7 @@ Thread-safe via a simple lock.
 from __future__ import annotations
 
 import math
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from ..models.schemas import (
     PortMeta,
     PortSummary,
 )
-from ..config import PORT_COUNTRY_MAP
+from ..config import DATABASE_PATH, PORT_COUNTRY_MAP
 from .excel_parser import parse_excel, parse_actuals, parse_aligned_forecast, parse_events
 
 _lock = threading.Lock()
@@ -25,6 +26,50 @@ _df: pd.DataFrame | None = None
 _actuals_df: pd.DataFrame | None = None
 _aligned_df: pd.DataFrame | None = None
 _events_df: pd.DataFrame | None = None
+
+_DATASET_TABLES = {"forecast": "volume_forecasts", "actuals": "map_actuals",
+                   "aligned": "map_aligned_forecasts", "events": "map_events"}
+
+
+def _db_connect() -> sqlite3.Connection:
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    return sqlite3.connect(DATABASE_PATH)
+
+
+def _replace_dataset(kind: str, df: pd.DataFrame) -> None:
+    table = _DATASET_TABLES[kind]
+    with _db_connect() as connection:
+        staging = f"{table}__new"
+        connection.execute(f'DROP TABLE IF EXISTS "{staging}"')
+        df.to_sql(staging, connection, index=False)
+        connection.execute(f'DROP TABLE IF EXISTS "{table}"')
+        connection.execute(f'ALTER TABLE "{staging}" RENAME TO "{table}"')
+        if kind == "forecast" and {"PORT_CD", "GROUP", "DATE_STR", "HOUR"}.issubset(df.columns):
+            connection.execute(
+                'CREATE UNIQUE INDEX uq_volume_forecast_slot '
+                'ON volume_forecasts (PORT_CD, "GROUP", DATE_STR, HOUR)'
+            )
+
+
+def initialize_from_database() -> dict[str, int]:
+    global _df, _actuals_df, _aligned_df, _events_df
+    if not DATABASE_PATH.exists():
+        return {}
+    frames: dict[str, pd.DataFrame] = {}
+    with _db_connect() as connection:
+        existing = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "volume_forecasts" not in existing and "map_forecasts" in existing:
+            connection.execute('ALTER TABLE "map_forecasts" RENAME TO "volume_forecasts"')
+            existing.remove("map_forecasts")
+            existing.add("volume_forecasts")
+        for kind, table in _DATASET_TABLES.items():
+            if table in existing:
+                frames[kind] = pd.read_sql_query(f'SELECT * FROM "{table}"', connection)
+    targets = {"forecast": "_df", "actuals": "_actuals_df", "aligned": "_aligned_df", "events": "_events_df"}
+    with _lock:
+        for kind, frame in frames.items():
+            globals()[targets[kind]] = frame
+    return {kind: len(frame) for kind, frame in frames.items()}
 
 
 def load_from_disk(path: Path) -> int:
@@ -34,15 +79,48 @@ def load_from_disk(path: Path) -> int:
     """
     global _df
     df = parse_excel(path)
+    _replace_dataset("forecast", df)
     with _lock:
         _df = df
     return len(df)
+
+
+def load_qmo_volume_from_disk(path: Path) -> int:
+    """Load the QMO volume CSV into the canonical Map/QMO forecast table."""
+    global _df
+    df = pd.read_csv(path)
+    df = df.rename(columns={"GGROUP": "GROUP", "DDATE": "DATE", "HHOUR": "HOUR",
+                            "LLOWER": "LOWER", "UUPPER": "UPPER"})
+    required = {"PORT_CD", "GROUP", "DATE", "HOUR", "PREDICT"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"volume file missing columns: {sorted(missing)}")
+    df["DATE_STR"] = pd.to_datetime(df["DATE"], errors="raise").dt.strftime("%Y-%m-%d")
+    df["PREDICT_HOUR"] = pd.to_numeric(df["PREDICT"], errors="raise")
+    df["GROUP"] = pd.to_numeric(df["GROUP"], errors="raise").astype(int)
+    df["PORT_CD"] = pd.to_numeric(df["PORT_CD"], errors="raise").astype(int)
+    df["HOUR"] = pd.to_numeric(df["HOUR"], errors="raise").astype(int)
+    if "SEGMENT" not in df:
+        df["SEGMENT"] = df["GROUP"].map({1: "passengers", 2: "passengers", 3: "cargo", 4: "cargo"})
+    if "PORT_NAME" not in df:
+        df["PORT_NAME"] = df["PORT_CD"].astype(str)
+    df = df.drop_duplicates(subset=["PORT_CD", "GROUP", "DATE_STR", "HOUR"], keep="last")
+    _replace_dataset("forecast", df)
+    with _lock:
+        _df = df
+    return len(df)
+
+
+def get_forecast_dataframe() -> pd.DataFrame:
+    with _lock:
+        return _df.copy() if _df is not None else pd.DataFrame()
 
 
 def load_actuals_from_disk(path: Path) -> int:
     """Parse and load the daily-actuals file (second upload channel)."""
     global _actuals_df
     df = parse_actuals(path)
+    _replace_dataset("actuals", df)
     with _lock:
         _actuals_df = df
     return int(df["ACTUAL"].notna().sum())
@@ -62,6 +140,7 @@ def load_aligned_from_disk(path: Path) -> int:
     """Parse and load the canonical daily-aligned forecast file."""
     global _aligned_df
     df = parse_aligned_forecast(path)
+    _replace_dataset("aligned", df)
     with _lock:
         _aligned_df = df
     return len(df)
@@ -81,6 +160,7 @@ def load_events_from_disk(path: Path) -> int:
     """Parse and load the regional-events file (KSA + neighbours)."""
     global _events_df
     df = parse_events(path)
+    _replace_dataset("events", df)
     with _lock:
         _events_df = df
     return len(df)

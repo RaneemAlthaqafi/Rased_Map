@@ -9,7 +9,7 @@ from app.api.router import router
 from app.services.qmo import roster as roster_engine
 from app.services.qmo import service
 from app.services.qmo.models import (
-    Employee, PortConfig, Scenario, VolumePrediction, create_all_tables, get_engine, get_session_factory,
+    Employee, PortConfig, Scenario, create_all_tables, get_engine, get_session_factory,
 )
 
 
@@ -111,57 +111,21 @@ def test_duplicate_rule_rejected(flow):
     assert second.status_code == 400
 
 
-def test_peak_shift_falls_back_to_volume_predictions_when_no_live_data(flow):
-    # No upload loaded into data_store (the live source) for this test, so
-    # this exercises the fallback: QMO's own volume_predictions snapshot.
+def test_peak_shift_uses_live_data_store(flow, monkeypatch):
+    # peak_shift is derived from data_store, the canonical volume table
+    # shared with Map -- populated the moment someone uploads the main
+    # prediction file, no separate QMO sync/snapshot involved.
     # Al Raqee = port_cd 35; Cargo = group_ids 3 (Arrival) / 4 (Departure)
-    # per config.json's group_mappings. Hours 16-18 are a deliberate spike
-    # so Shift 2 (15-23) should win via the shared peak_hours definition.
-    with flow.factory() as session:
-        for hour in range(24):
-            value = 400.0 if hour in (16, 17, 18) else 100.0
-            session.add(VolumePrediction(
-                port_cd=35, port_name="Al Raqee", group_id=3, segment="cargo",
-                date="1-Aug-26", hour=hour, tran_type_name="Common", predict=value,
-            ))
-        session.commit()
-
-    resp = flow.client.post(
-        "/api/qmo/roster-rules",
-        headers=ADMIN,
-        json={"port_name": "Al Raqee", "lane_type": "Cargo", "job_family": "Customs Inspection",
-              "shift_1_min": 1, "shift_2_min": 1, "shift_3_min": 1},
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["peakShift"] == 2
-    assert body["peakShiftSource"] == "volume"
-
-
-def test_peak_shift_prefers_live_data_store_over_volume_predictions(flow, monkeypatch):
-    # Live data_store (populated the moment someone uploads the main
-    # prediction file, no separate QMO sync needed) should win over a
-    # stale/absent volume_predictions snapshot -- and even over a
-    # volume_predictions snapshot that disagrees, since the live source is
-    # authoritative.
+    # per config.json's group_mappings. Hours 0-2 are a deliberate spike so
+    # Shift 3 (23-7) should win via the shared peak_hours definition.
     import pandas as pd
     from app.services import data_store
 
     live_rows = []
     for hour in range(24):
-        value = 500.0 if hour in (0, 1, 2) else 50.0  # Shift 3 spike (23-7)
+        value = 500.0 if hour in (0, 1, 2) else 50.0
         live_rows.append(dict(PORT_CD=35, GROUP=3, DATE_STR="2026-08-01", HOUR=hour, PREDICT_HOUR=value))
     monkeypatch.setattr(data_store, "_df", pd.DataFrame(live_rows))
-
-    # A stale/disagreeing volume_predictions snapshot pointing at Shift 1 instead.
-    with flow.factory() as session:
-        for hour in range(24):
-            value = 400.0 if hour in (8, 9, 10) else 100.0
-            session.add(VolumePrediction(
-                port_cd=35, port_name="Al Raqee", group_id=3, segment="cargo",
-                date="1-Aug-26", hour=hour, tran_type_name="Common", predict=value,
-            ))
-        session.commit()
 
     resp = flow.client.post(
         "/api/qmo/roster-rules",
@@ -171,7 +135,7 @@ def test_peak_shift_prefers_live_data_store_over_volume_predictions(flow, monkey
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["peakShift"] == 3  # from live data_store, not the stale snapshot's Shift 1
+    assert body["peakShift"] == 3
     assert body["peakShiftSource"] == "volume"
 
 

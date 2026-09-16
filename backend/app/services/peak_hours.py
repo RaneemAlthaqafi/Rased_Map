@@ -7,7 +7,7 @@ RATIO is each hour's share of that day's total volume. That is mathematically
 identical to `hour_value / day_average` (since day_average = day_total / 24),
 so this module works directly off a list of hourly values -- it doesn't need
 a RATIO column, and applies the same definition whether the values come from
-QMO's `volume_predictions` table or the main dashboard's live forecast data.
+the canonical volume forecast table shared by QMO, Map, and roster.
 
 Definition (matches QMO's existing `enrich_sustained_peak`):
   - peak_factor(hour) = hour_value / mean(nonzero hourly values that day)

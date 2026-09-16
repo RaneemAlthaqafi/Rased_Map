@@ -20,8 +20,6 @@ import {
   fetchQmoPortConfig,
   fetchQmoScenarios,
   fetchQmoShifts,
-  syncQmoRasedVolume,
-  uploadQmoData,
   updateQmoEmployee,
   updateQmoPortConfig,
   type QmoDailyMetricResult,
@@ -36,11 +34,9 @@ import {
 type BusyAction =
   | "loading"
   | "scenario"
-  | "sync"
   | "save-config"
   | "calculate"
   | "results"
-  | "upload"
   | "calculate-all"
   | null;
 
@@ -256,7 +252,6 @@ function QmoWorkspace() {
   const [lanes, setLanes] = useState<QmoLaneResult[]>([]);
   const [dailyMetrics, setDailyMetrics] = useState<QmoDailyMetricResult[]>([]);
   const [shifts, setShifts] = useState<QmoShiftResult[]>([]);
-  const [volumeFile, setVolumeFile] = useState<File | null>(null);
 
   const t = useCallback((ar: string, en: string) => lang === "ar" ? ar : en, [lang]);
   const selectedScenario = useMemo(() => scenarios.find((scenario) => scenario.id === scenarioId) ?? null, [scenarioId, scenarios]);
@@ -415,40 +410,6 @@ function QmoWorkspace() {
       await loadResults(scenarioId, selectedPort, selectedDate, true);
       setScenarios((rows) => rows.map((scenario) => scenario.id === scenarioId ? { ...scenario, has_results: true } : scenario));
       setMessage(t("تم حفظ الأعداد وتحديث احتياج المنفذ.", "Staffing was saved and the port requirement was updated."));
-    } catch (caught) {
-      setError(errorText(caught, lang));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const syncVolume = async () => {
-    setBusy("sync");
-    setError(null);
-    setMessage(null);
-    try {
-      await syncQmoRasedVolume();
-      setMessage(t("تمت مزامنة توقعات راصد مع بيانات الاحتياج.", "Rased forecasts were synchronized with QMO."));
-      await loadScenarios();
-    } catch (caught) {
-      setError(errorText(caught, lang));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const uploadInputs = async () => {
-    if (!volumeFile) return;
-    setBusy("upload");
-    setError(null);
-    setMessage(null);
-    try {
-      const result = await uploadQmoData({ volume_file: volumeFile ?? undefined });
-      setScenarioId(result.baseline_id);
-      setVolumeFile(null);
-      setMessage(t("تم تحديث البيانات المعتمدة بنجاح.", "The approved data was updated successfully."));
-      await loadScenarios();
-      await loadScenarioConfig(result.baseline_id);
     } catch (caught) {
       setError(errorText(caught, lang));
     } finally {
@@ -619,11 +580,23 @@ function QmoWorkspace() {
         </details>
       )}
 
+      {!isAdmin && scenarioId != null && selectedPort && (
+        <section className="qmo-capacity-settings">
+          <div className="qmo-section-heading">
+            <div>
+              <h2>{t("إنشاء جدول المناوبات من خطتك", "Generate roster from your plan")}</h2>
+              <p>{t("يستخدم الجدول أعداد الموظفين المحفوظة في نسختك فقط، ولا يغيّر الإعداد المعتمد.", "The roster uses staffing saved in your scenario only and does not change the approved baseline.")}</p>
+            </div>
+          </div>
+          <QmoShiftRosterTable portName={selectedPort} lang={lang} canGenerate />
+        </section>
+      )}
+
       {isAdmin && scenarioId != null && (
         <details className="qmo-details qmo-admin-details">
           <summary>{t("إعدادات المشرف المتقدمة", "Advanced administrator settings")}</summary>
           <div className="qmo-admin-content">
-            <section className="qmo-admin-actions"><div><h2>{t("مصادر البيانات", "Data sources")}</h2><p>{t("هذه الإجراءات تغيّر البيانات المعتمدة. استخدمها فقط عند تحديث المصدر. لتحديث إعدادات المنافذ ومناوبات الموظفين، استخدم رفع الموارد في لوحة الإدارة.", "These actions change approved data. Use them only when source data changes. To update port config and employee staffing, use the resource upload in the admin panel.")}</p></div><div className="qmo-upload-grid"><label className="qmo-file-field"><span>{t("ملف الحركة بالساعة", "Hourly volume file")}</span><input type="file" accept=".csv,text/csv" onChange={(event) => setVolumeFile(event.target.files?.[0] ?? null)} /></label><button type="button" onClick={uploadInputs} disabled={busy !== null || !volumeFile}>{t("رفع الملف", "Upload file")}</button><button type="button" onClick={syncVolume} disabled={busy !== null}>{t("مزامنة توقعات راصد", "Sync Rased forecasts")}</button><button type="button" onClick={calculateAll} disabled={busy !== null}>{t("حساب جميع المنافذ", "Calculate all ports")}</button></div></section>
+            <section className="qmo-admin-actions"><div><h2>{t("مصادر البيانات", "Data sources")}</h2><p>{t("تُرفع بيانات الحركة مرة واحدة من لوحة الإدارة، ثم تستخدم الخريطة وQMO وجدول المناوبات الجدول نفسه مباشرة. تُدار بيانات الموظفين والموارد من اللوحة نفسها.", "Volume is uploaded once from the admin page, then Map, QMO, and roster consume the same table directly. Staffing and resources are managed there as well.")}</p></div><div className="qmo-upload-grid"><Link href="/admin">{t("فتح لوحة الإدارة", "Open admin page")}</Link><button type="button" onClick={calculateAll} disabled={busy !== null}>{t("حساب جميع المنافذ", "Calculate all ports")}</button></div></section>
             <section className="qmo-capacity-settings"><div className="qmo-section-heading"><div><h2>{t("إعداد مراحل المعالجة", "Processing-stage settings")}</h2><p>{t("إعداد تقني متقدم. لا تعدّله أثناء الاستخدام اليومي.", "Advanced technical setup. Do not change it during daily operation.")}</p></div></div><div className="qmo-table-wrap qmo-capacity-table-wrap"><table className="qmo-table qmo-capacity-table"><thead><tr><th>{t("المسار", "Track")}</th><th>{t("المرحلة", "Stage")}</th><th>{t("المسارات", "Lanes")}</th><th>{t("زمن المعالجة", "Process sec")}</th><th>{t("أقصى انتظار", "Max wait")}</th><th>{t("مسار/موظف", "Lanes/staff")}</th><th>{t("الدور", "Role")}</th><th></th></tr></thead><tbody>{configRows.map((row) => <tr key={row.id}><td>{laneLabel(row.laneType, lang)} · {directionLabel(row.direction, lang)}</td><td>{stageLabel(row.stage, lang)}</td><td><input type="number" value={row.numLanes} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { numLanes: toNumber(event.target.value, row.numLanes) })} /></td><td><input type="number" value={row.processTimeSec} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { processTimeSec: toNumber(event.target.value, row.processTimeSec) })} /></td><td><input type="number" value={row.maxWaitMin} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { maxWaitMin: toNumber(event.target.value, row.maxWaitMin) })} /></td><td><input type="number" value={row.lanesPerEmployee} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { lanesPerEmployee: toNumber(event.target.value, row.lanesPerEmployee) })} /></td><td><input value={row.employeeRole ?? ""} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { employeeRole: event.target.value || null })} /></td><td><button type="button" disabled={!canEditPortConfig || busy !== null} onClick={() => saveConfigRow(row)}>{t("حفظ", "Save")}</button></td></tr>)}</tbody></table></div></section>
 
             <QmoRosterRulesEditor portName={selectedPort} lang={lang} canEdit={canEditPortConfig} />

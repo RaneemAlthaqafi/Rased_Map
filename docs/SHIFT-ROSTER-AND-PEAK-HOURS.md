@@ -114,31 +114,11 @@ This one function is now called from three places:
 
 ### The "no need to upload again for QMO/roster" change
 
-QMO has always kept a **separate snapshot** of forecast data
-(`volume_predictions` table), populated either by a QMO-specific CSV upload
-or by an explicit `POST /qmo/sync/rased-volume` sync — a manual step,
-disconnected from the main upload.
-
-The dashboard, meanwhile, reads **live** from `data_store` (in-memory,
-populated the moment someone uploads the main prediction file via
-`POST /upload`) — no sync step at all.
-
-This meant the roster's peak-shift detection needed a manual QMO sync before
-it could see fresh data, while the map didn't. That's now fixed for the
-roster specifically: `_compute_peak_shift_from_volume()` (`service.py`)
-reads **live from `data_store` first** (`data_store.get_hourly_totals_all_dates`,
-a new helper), and only falls back to the `volume_predictions` snapshot if
-nothing is loaded live for that port (e.g. a QMO-only environment that never
-used the main upload channel).
-
-**Deliberately not changed**: QMO's core `calculate` pipeline (the engine
-that produces `PortConfig`/`Employee`-driven lane and staffing results)
-still reads from its own `volume_predictions` snapshot, not live
-`data_store`. That snapshot-then-sync pattern is intentional — a QMO
-scenario is meant to be a stable, reproducible plan; it shouldn't silently
-shift every time new forecast data lands. Only the roster's peak-shift
-*lookup* was changed to be live, since it's a simple "which shift is busier"
-signal with no scenario/reproducibility concerns attached.
+The admin forecast upload writes the canonical `volume_forecasts` table.
+Map queries, QMO calculations, roster peak detection, and surplus suggestions
+all read those same rows. There is no QMO-specific upload, snapshot table, or
+manual synchronization endpoint. Replacing the forecast invalidates derived
+QMO results and generated rosters so stale outputs are not presented as current.
 
 ### `peak_shift` is not editable
 
