@@ -26,6 +26,25 @@ _CODE_FILL = {
     "REST": "EDEDED",
 }
 
+# Stable per-job-family color, assigned by order of first appearance --
+# mirrors the same palette-by-appearance logic used in the on-screen roster
+# table (QmoShiftRosterTable.tsx's FAMILY_PALETTE) so the export matches
+# what the user sees on screen. job_family is free text (see
+# QMORosterRule.job_family), so this can't be a fixed lookup.
+_FAMILY_FILLS = [
+    "FDEBD3", "D6EAF8", "E8DAEF", "D5F5E3",
+    "FADBD8", "D6DBDF", "FCF3CF", "FADCE8",
+]
+
+
+def _family_color_map(rows: list[dict[str, Any]]) -> dict[str, str]:
+    colors: dict[str, str] = {}
+    for row in rows:
+        family = row["jobFamily"]
+        if family not in colors:
+            colors[family] = _FAMILY_FILLS[len(colors) % len(_FAMILY_FILLS)]
+    return colors
+
 _TEAL = "07545E"
 _TEAL_DARK = "063B43"
 _TEAL_SOFT = "DDEFF1"
@@ -171,8 +190,13 @@ def build_roster_xlsx(
         cell.border = Border(bottom=thin)
     ws.row_dimensions[header_row].height = 30
 
+    family_colors = _family_color_map(rows)
+    thick = Side(style="thick", color=_TEAL)
+
     for row_offset, row in enumerate(rows):
         r = header_row + 1 + row_offset
+        is_new_group = row_offset == 0 or rows[row_offset - 1]["jobFamily"] != row["jobFamily"]
+        family_fill = family_colors[row["jobFamily"]]
         values = [
             row["employeeCode"],
             row["jobFamily"],
@@ -183,7 +207,16 @@ def build_roster_xlsx(
             cell = ws.cell(row=r, column=col_index, value=value)
             cell.font = Font(color="17353C", size=10)
             cell.alignment = Alignment(horizontal="right" if rtl else "left", vertical="center")
-            cell.border = Border(bottom=thin)
+            # Job-family column gets the group's color; every leading column
+            # gets a thicker top border at the start of a new family group,
+            # so groups stay visually separated even without merged cells.
+            cell.border = Border(
+                bottom=thin,
+                top=thick if is_new_group else None,
+                left=Side(style="thick", color=family_fill) if col_index == 1 else None,
+            )
+            if col_index == 2:
+                cell.fill = PatternFill("solid", fgColor=family_fill)
 
         for day_index, day in enumerate(days):
             col = leading_cols + 1 + day_index
@@ -194,7 +227,7 @@ def build_roster_xlsx(
                 cell.fill = PatternFill("solid", fgColor=fill_color)
             cell.font = Font(color="17353C", size=9, bold=code not in ("REST", ""))
             cell.alignment = Alignment(horizontal="center", vertical="center")
-            cell.border = Border(bottom=thin)
+            cell.border = Border(bottom=thin, top=thick if is_new_group else None)
 
     ws.column_dimensions[get_column_letter(1)].width = 30
     ws.column_dimensions[get_column_letter(2)].width = 22

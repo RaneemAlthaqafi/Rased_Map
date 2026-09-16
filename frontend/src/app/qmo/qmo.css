@@ -877,6 +877,61 @@ select:disabled {
   text-align: center !important;
 }
 
+/* Shift roster: D/S/N/REST cell colors */
+.qmo-roster-grid td {
+  text-align: center;
+  font-weight: 700;
+}
+
+.qmo-roster-cell-d {
+  color: #bff5e8;
+  background: #14584f;
+}
+
+.qmo-roster-cell-s {
+  color: #ffe3aa;
+  background: #684f22;
+}
+
+.qmo-roster-cell-n {
+  color: #cfd4ff;
+  background: #3c3a70;
+}
+
+.qmo-roster-cell-rest {
+  color: #9ebbbf;
+  background: #0d3a40;
+  font-weight: 400;
+}
+
+/* Shift roster: job-family grouping */
+.qmo-roster-family-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qmo-roster-family-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.qmo-roster-grid tbody th[data-family] {
+  border-inline-start: 4px solid var(--roster-family-color, transparent);
+}
+
+.qmo-roster-group-row th,
+.qmo-roster-group-row td {
+  padding: 6px 10px;
+  background: #062f34;
+  color: #c6dadd;
+  font-size: 11px;
+  font-weight: 800;
+  border-bottom: 1px solid #24565d;
+}
+
 .qmo-admin-details {
   border-color: #4b6265;
 }

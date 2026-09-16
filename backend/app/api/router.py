@@ -950,7 +950,10 @@ def qmo_update_port_config(
     config_id: int,
     payload: dict = Body(...),
 ):
-    """Update one QMO port configuration row and clear stale calculated results."""
+    """Update one QMO port configuration row. PortConfig has no
+    what-if-editable form (baseline_only=True, unchanged), and baseline
+    itself is now read-only too (see service.update_port_config) -- so
+    this endpoint always rejects; upload a file to change it."""
     _require_qmo_admin(request)
     _assert_qmo_scenario_access(request, scenario_id, baseline_only=True)
     try:
@@ -982,14 +985,18 @@ def qmo_update_employee(
     employee_id: int,
     payload: dict = Body(...),
 ):
-    """Update one QMO employee row and clear stale calculated results."""
+    """Update one QMO employee row on a what-if scenario and clear stale
+    calculated results. Admins manage staffing via file upload, not direct
+    edits (baseline is read-only, and admins have no owned what-if scenario
+    to edit either -- see service.update_employee); this is unchanged for
+    non-admins editing their own what-if scenario."""
     scenario = _assert_qmo_scenario_access(request, scenario_id)
-    allowed_port_name = None
     if auth_store.is_admin(_current_user(request)):
-        if not scenario["is_baseline"]:
-            raise HTTPException(status_code=403, detail="Administrators edit staffing on the baseline only")
-    else:
-        _, allowed_port_name = _qmo_port_for_request(request, port_cd=scenario.get("port_cd"))
+        raise HTTPException(
+            status_code=403,
+            detail="Administrators manage staffing via file upload (POST /upload/qmo-resources), not direct edits",
+        )
+    _, allowed_port_name = _qmo_port_for_request(request, port_cd=scenario.get("port_cd"))
     try:
         return qmo_service.update_employee(
             scenario_id,
@@ -1022,6 +1029,21 @@ def qmo_roster_rules(
         return qmo_service.list_roster_rules(port_name=port_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/qmo/port-employee-roles")
+def qmo_port_employee_roles(
+    request: Request,
+    port_name: str = Query(..., description="QMO port name"),
+):
+    """The port's configured employee roles (from PortConfig), used to
+    populate a roster rule's job_family dropdown -- job_family must match
+    one of these (see qmo_service._validate_job_family)."""
+    if not auth_store.is_admin(_current_user(request)):
+        _, port_name = _qmo_port_for_request(request, port_name=port_name)
+    else:
+        _require_qmo_user(request)
+    return qmo_service.list_employee_roles_for_port(port_name)
 
 
 @router.post("/qmo/roster-rules")
@@ -1064,6 +1086,24 @@ def qmo_delete_roster_rule(
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
+@router.get("/qmo/roster-rules/{rule_id}/surplus-suggestion")
+def qmo_roster_rule_surplus_suggestion(
+    request: Request,
+    rule_id: int,
+):
+    """Advisory suggestion for a roster rule's surplus_count, derived from
+    real traffic volume and the peak shift's configured productivity.
+    Never applied automatically -- surplus_count stays manual."""
+    _require_qmo_user(request)
+    try:
+        result = qmo_service.get_roster_rule_surplus_suggestion(rule_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if not auth_store.is_admin(_current_user(request)):
+        _qmo_port_for_request(request, port_name=result["portName"])
+    return result
+
+
 @router.get("/qmo/roster-port-settings")
 def qmo_roster_port_settings(
     request: Request,
@@ -1099,11 +1139,22 @@ def qmo_generate_roster(
     request: Request,
     port_name: str = Query(..., description="QMO port name"),
     month: str = Query(..., description="Month to generate, formatted YYYY-MM"),
+    overrides: dict[str, dict[str, int]] | None = Body(
+        None, description="Optional one-time per-rule shift overrides -- never persisted"
+    ),
 ):
-    """Auto-generate the monthly employee shift roster for one port."""
+    """Auto-generate the monthly employee shift roster for one port.
+
+    `overrides`, if given, is {rule_id: {"shift_1_min": .., "shift_2_min":
+    .., "shift_3_min": ..}} -- applied only to build this one grid, never
+    written back to Employee or QMORosterRule (see service.generate_roster)."""
     _require_qmo_admin(request)
     try:
-        return qmo_service.generate_roster(port_name, month)
+        parsed_overrides = {int(k): v for k, v in (overrides or {}).items()}
+    except (TypeError, ValueError) as e:
+        raise HTTPException(status_code=400, detail="overrides keys must be rule ids") from e
+    try:
+        return qmo_service.generate_roster(port_name, month, overrides=parsed_overrides)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
@@ -1162,13 +1213,12 @@ def qmo_roster_export(
 @router.post("/qmo/data/import")
 async def qmo_import_data(
     request: Request,
-    employee_file: UploadFile | None = File(None, description="QMO employee CSV"),
     volume_file: UploadFile | None = File(None, description="QMO hourly volume CSV"),
 ):
-    """Upload mutable employee and volume inputs for QMO."""
+    """Upload QMO's volume snapshot. Port config and staffing go through
+    POST /upload/qmo-resources instead (see resource_upload.py)."""
     _require_qmo_admin(request)
     uploads = {
-        "employee_csv": employee_file,
         "volume_csv": volume_file,
     }
     if not any(uploads.values()):

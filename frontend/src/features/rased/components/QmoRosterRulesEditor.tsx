@@ -4,12 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import {
   createQmoRosterRule,
   deleteQmoRosterRule,
+  fetchQmoPortEmployeeRoles,
   fetchQmoRosterPortSettings,
   fetchQmoRosterRules,
+  fetchQmoRosterSurplusSuggestion,
   updateQmoRosterPortSettings,
   updateQmoRosterRule,
   type QmoRosterPortSettings,
   type QmoRosterRuleRow,
+  type QmoRosterSurplusSuggestion,
 } from "@/lib/api/rased-api";
 
 type Lang = "ar" | "en";
@@ -30,6 +33,7 @@ const LABELS = {
     saveCycle: "حفظ نمط العمل",
     laneType: "نوع المسار",
     jobFamily: "العائلة الوظيفية",
+    jobFamilyNoRoles: "ارفع ملف سعة المنفذ أولًا لتحديد الأدوار الوظيفية",
     shift1: "الوردية الأولى",
     shift2: "الوردية الثانية",
     shift3: "الوردية الثالثة",
@@ -37,6 +41,8 @@ const LABELS = {
     onLeave: "المجازون",
     withoutLeave: "بدون المجازين",
     surplus: "الفائض عن الحد الأدنى",
+    productivity: "الإنتاجية/ساعة",
+    productivityHint: "عدد المركبات في الساعة التي يتوقع أن يتعامل معها موظف واحد",
     peakShift: "المناوبة الأكثر ذروة",
     notes: "ملاحظات",
     save: "حفظ",
@@ -49,6 +55,9 @@ const LABELS = {
     savedRule: "تم الحفظ.",
     jobFamilyRequired: "يرجى إدخال العائلة الوظيفية أولًا.",
     peakShiftAuto: "تُحدَّد تلقائيًا",
+    suggest: "اقتراح",
+    apply: "تطبيق",
+    needsReview: "يحتاج مراجعة بشرية",
   },
   en: {
     heading: "Shift Roster Rules",
@@ -59,6 +68,7 @@ const LABELS = {
     saveCycle: "Save work pattern",
     laneType: "Lane type",
     jobFamily: "Job family",
+    jobFamilyNoRoles: "Upload the port capacity file first to set job roles",
     shift1: "Shift 1",
     shift2: "Shift 2",
     shift3: "Shift 3",
@@ -66,6 +76,8 @@ const LABELS = {
     onLeave: "On leave",
     withoutLeave: "Without leave",
     surplus: "Surplus over minimum",
+    productivity: "Productivity/hr",
+    productivityHint: "Vehicles/hour one employee is expected to handle",
     peakShift: "Peak shift",
     notes: "Notes",
     save: "Save",
@@ -78,6 +90,9 @@ const LABELS = {
     savedRule: "Saved.",
     jobFamilyRequired: "Enter a job family first.",
     peakShiftAuto: "Auto-determined",
+    suggest: "Suggest",
+    apply: "Apply",
+    needsReview: "Needs human review",
   },
 } as const;
 
@@ -94,6 +109,7 @@ function emptyDraft() {
     shift_2_min: 0,
     shift_3_min: 0,
     surplus_count: 0,
+    productivity_per_hour: "" as number | "",
   };
 }
 
@@ -106,17 +122,22 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<Record<number, QmoRosterSurplusSuggestion>>({});
+  const [suggestBusy, setSuggestBusy] = useState<Record<number, boolean>>({});
+  const [employeeRoles, setEmployeeRoles] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     if (!portName) return;
     try {
-      const [ruleRows, portSettings] = await Promise.all([
+      const [ruleRows, portSettings, roles] = await Promise.all([
         fetchQmoRosterRules({ port_name: portName }),
         fetchQmoRosterPortSettings(portName),
+        fetchQmoPortEmployeeRoles(portName),
       ]);
       setRules(ruleRows);
       setSettings(portSettings);
       setCycleDraft({ workDays: portSettings.workDays, restDays: portSettings.restDays });
+      setEmployeeRoles(roles);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -126,6 +147,7 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
     setRules([]);
     setSettings(null);
     setError(null);
+    setEmployeeRoles([]);
     void load();
   }, [load]);
 
@@ -164,6 +186,7 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
         on_leave_max: row.onLeaveMax,
         without_leave_count: row.withoutLeaveCount,
         surplus_count: row.surplusCount,
+        productivity_per_hour: row.productivityPerHour,
         notes: row.notes,
       });
       setMessage(L.savedRule);
@@ -173,6 +196,25 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function suggestSurplus(row: QmoRosterRuleRow) {
+    setSuggestBusy((prev) => ({ ...prev, [row.id]: true }));
+    setError(null);
+    try {
+      const suggestion = await fetchQmoRosterSurplusSuggestion(row.id);
+      setSuggestions((prev) => ({ ...prev, [row.id]: suggestion }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSuggestBusy((prev) => ({ ...prev, [row.id]: false }));
+    }
+  }
+
+  function applySuggestion(row: QmoRosterRuleRow) {
+    const suggestion = suggestions[row.id];
+    if (!suggestion) return;
+    saveRuleField(row, { surplusCount: suggestion.suggestedSurplus });
   }
 
   async function removeRule(row: QmoRosterRuleRow) {
@@ -205,6 +247,7 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
         shift_2_min: draft.shift_2_min,
         shift_3_min: draft.shift_3_min,
         surplus_count: draft.surplus_count,
+        productivity_per_hour: draft.productivity_per_hour === "" ? null : draft.productivity_per_hour,
       });
       setDraft(emptyDraft());
       await load();
@@ -271,6 +314,7 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
               <th>{L.shift2}</th>
               <th>{L.shift3}</th>
               <th>{L.surplus}</th>
+              <th title={L.productivityHint}>{L.productivity}</th>
               <th>{L.peakShift}</th>
               <th />
             </tr>
@@ -307,13 +351,64 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
                     onChange={(e) => saveRuleField(row, { shift3Min: Number(e.target.value) || 0 })}
                   />
                 </td>
+                <td style={{ whiteSpace: "normal" }}>
+                  <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <input
+                      type="number"
+                      min={0}
+                      value={row.surplusCount}
+                      disabled={!canEdit}
+                      onChange={(e) => saveRuleField(row, { surplusCount: Number(e.target.value) || 0 })}
+                    />
+                    {canEdit && (
+                      <button
+                        type="button"
+                        disabled={suggestBusy[row.id]}
+                        onClick={() => suggestSurplus(row)}
+                        title={L.productivityHint}
+                      >
+                        {L.suggest}
+                      </button>
+                    )}
+                  </div>
+                  {suggestions[row.id] && (
+                    <div
+                      style={{
+                        fontSize: 12,
+                        marginTop: 4,
+                        color: suggestions[row.id].needsHumanReview ? "#c77b1f" : "#6b8a8d",
+                        maxWidth: 220,
+                        whiteSpace: "normal",
+                        wordBreak: "break-word",
+                      }}
+                    >
+                      {/* Reasoning is always plain English from the backend
+                          (roster.suggest_surplus), regardless of page
+                          language -- force LTR so Arabic bidi reordering
+                          doesn't scramble it inside an RTL page. */}
+                      <div dir="ltr" style={{ textAlign: "start" }}>{suggestions[row.id].reasoning}</div>
+                      {suggestions[row.id].needsHumanReview && <strong>{L.needsReview}</strong>}
+                      {canEdit && (
+                        <button type="button" onClick={() => applySuggestion(row)}>
+                          {L.apply} ({suggestions[row.id].suggestedSurplus})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </td>
                 <td>
                   <input
                     type="number"
                     min={0}
-                    value={row.surplusCount}
+                    step="0.1"
+                    value={row.productivityPerHour ?? ""}
                     disabled={!canEdit}
-                    onChange={(e) => saveRuleField(row, { surplusCount: Number(e.target.value) || 0 })}
+                    placeholder={L.productivityHint}
+                    onChange={(e) =>
+                      saveRuleField(row, {
+                        productivityPerHour: e.target.value === "" ? null : Number(e.target.value),
+                      })
+                    }
                   />
                 </td>
                 <td>{{ 1: L.shift1, 2: L.shift2, 3: L.shift3 }[row.peakShift]}</td>
@@ -325,7 +420,7 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
             ))}
             {rules.length === 0 && (
               <tr>
-                <td colSpan={8} className="qmo-empty-cell">{L.empty}</td>
+                <td colSpan={9} className="qmo-empty-cell">{L.empty}</td>
               </tr>
             )}
             {canEdit && (
@@ -337,11 +432,23 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
                   </select>
                 </td>
                 <td>
-                  <input
-                    value={draft.job_family}
-                    placeholder={L.jobFamily}
-                    onChange={(e) => setDraft((d) => ({ ...d, job_family: e.target.value }))}
-                  />
+                  {employeeRoles.length > 0 ? (
+                    <select
+                      value={draft.job_family}
+                      onChange={(e) => setDraft((d) => ({ ...d, job_family: e.target.value }))}
+                    >
+                      <option value="">{L.jobFamily}</option>
+                      {employeeRoles.map((role) => (
+                        <option key={role} value={role}>{role}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      value={draft.job_family}
+                      placeholder={L.jobFamilyNoRoles}
+                      onChange={(e) => setDraft((d) => ({ ...d, job_family: e.target.value }))}
+                    />
+                  )}
                 </td>
                 <td>
                   <input
@@ -373,6 +480,21 @@ export function QmoRosterRulesEditor({ portName, lang, canEdit }: Props) {
                     min={0}
                     value={draft.surplus_count}
                     onChange={(e) => setDraft((d) => ({ ...d, surplus_count: Number(e.target.value) || 0 }))}
+                  />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.1"
+                    value={draft.productivity_per_hour}
+                    placeholder={L.productivityHint}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        productivity_per_hour: e.target.value === "" ? "" : Number(e.target.value),
+                      }))
+                    }
                   />
                 </td>
                 <td style={{ color: "#9ebbbf", fontStyle: "italic" }}>{L.peakShiftAuto}</td>

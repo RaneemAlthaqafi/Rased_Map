@@ -18,6 +18,7 @@ import calendar
 from dataclasses import dataclass, field
 from datetime import date
 
+from ..peak_hours import compute_hour_peaks
 from .models import QMORosterRule
 
 # Fixed reference date the work/rest cycle is anchored to, so a roster
@@ -57,6 +58,149 @@ class AssignmentRow:
 class GenerationResult:
     rows: list[AssignmentRow] = field(default_factory=list)
     warnings: list[CoverageWarning] = field(default_factory=list)
+
+
+@dataclass
+class SurplusSuggestion:
+    """Advisory-only suggestion for `QMORosterRule.surplus_count`, derived
+    from real peak-hour traffic volume and the business-supplied
+    `productivity_per_hour` config (vehicles/hour one employee of this
+    job_family handles for this lane_type -- see QMORosterRule docstring).
+    Never applied automatically -- `surplus_count` stays a manual field;
+    this is a number + explanation for a human to accept, adjust, or ignore.
+    """
+    suggested_surplus: int
+    current_surplus: int
+    peak_shift: int
+    productivity_per_employee: float | None
+    peak_hour_volume: float | None
+    baseline_hourly_volume: float | None
+    reasoning: str
+    needs_human_review: bool
+    review_reasons: list[str] = field(default_factory=list)
+
+
+def _hours_in_window(start: int, end: int) -> list[int]:
+    if start < end:
+        return list(range(start, end))
+    return list(range(start, 24)) + list(range(0, end))
+
+
+def _unreviewed(
+    *, current_surplus: int, peak_shift: int, reasoning: str, review_reason: str,
+    productivity_per_employee: float | None = None, baseline_hourly_volume: float | None = None,
+) -> SurplusSuggestion:
+    return SurplusSuggestion(
+        suggested_surplus=current_surplus,
+        current_surplus=current_surplus,
+        peak_shift=peak_shift,
+        productivity_per_employee=productivity_per_employee,
+        peak_hour_volume=None,
+        baseline_hourly_volume=baseline_hourly_volume,
+        reasoning=reasoning,
+        needs_human_review=True,
+        review_reasons=[review_reason],
+    )
+
+
+def suggest_surplus(
+    *,
+    hourly_totals: dict[int, float],
+    shift_windows: list[tuple[int, int, str]],
+    peak_shift: int,
+    shift_1_min: int,
+    shift_2_min: int,
+    shift_3_min: int,
+    current_surplus: int,
+    productivity_per_employee: float | None,
+) -> SurplusSuggestion:
+    """Suggest how many extra employees the peak shift may need, from real
+    traffic volume and the business-configured `productivity_per_employee`
+    (vehicles/hour one employee of this job_family/lane_type handles).
+    Special/unclear cases are flagged for a human to decide instead of
+    guessing -- see `review_reasons`.
+    """
+    shift_min = {1: shift_1_min, 2: shift_2_min, 3: shift_3_min}.get(peak_shift, 0)
+
+    if productivity_per_employee is None or productivity_per_employee <= 0:
+        return _unreviewed(
+            current_surplus=current_surplus, peak_shift=peak_shift,
+            reasoning="No productivity config set for this job family/lane type -- can't suggest a number yet.",
+            review_reason="no_productivity_config",
+        )
+
+    if not hourly_totals:
+        return _unreviewed(
+            current_surplus=current_surplus, peak_shift=peak_shift,
+            reasoning="No traffic data available yet for this port/lane type -- keeping the current value.",
+            review_reason="no_volume_data",
+            productivity_per_employee=productivity_per_employee,
+        )
+
+    # shift_windows is ordered [Shift 1, Shift 2, Shift 3] -- same convention
+    # as qmo.SHIFTS / _shift_hours(), so peak_shift (1-3) indexes directly.
+    window = shift_windows[peak_shift - 1] if 1 <= peak_shift <= len(shift_windows) else None
+    if window is None:
+        return _unreviewed(
+            current_surplus=current_surplus, peak_shift=peak_shift,
+            reasoning="Could not resolve the peak shift's hour window -- keeping the current value.",
+            review_reason="no_shift_window",
+            productivity_per_employee=productivity_per_employee,
+        )
+
+    start, end, _name = window
+    window_hours = [h for h in _hours_in_window(start, end) if h in hourly_totals]
+    window_values = {h: hourly_totals[h] for h in window_hours}
+    if not window_values:
+        return _unreviewed(
+            current_surplus=current_surplus, peak_shift=peak_shift,
+            reasoning="No traffic data falls within the peak shift's hours -- keeping the current value.",
+            review_reason="no_volume_in_window",
+            productivity_per_employee=productivity_per_employee,
+        )
+
+    baseline_hourly_volume = sum(window_values.values()) / len(window_values)
+
+    peaks = compute_hour_peaks(window_values)
+    sustained = [p for p in peaks if p.sustained_peak]
+    instantaneous = [p for p in peaks if p.is_peak_hour]
+    signal = sustained or instantaneous
+    if not signal:
+        return _unreviewed(
+            current_surplus=current_surplus, peak_shift=peak_shift,
+            reasoning="No clear peak pattern in the data for this shift -- keeping the current value.",
+            review_reason="no_peak_pattern",
+            productivity_per_employee=productivity_per_employee,
+            baseline_hourly_volume=round(baseline_hourly_volume, 2),
+        )
+
+    peak_hour_volume = max(p.value for p in signal)
+    needed_at_peak = int(-(-peak_hour_volume // productivity_per_employee))  # ceil
+    suggested_surplus = max(0, needed_at_peak - shift_min)
+
+    review: list[str] = []
+    if suggested_surplus > current_surplus + shift_min:
+        review.append("large_increase")
+
+    reasoning = (
+        f"Peak-shift traffic reaches ~{peak_hour_volume:.0f}/hr; at "
+        f"~{productivity_per_employee:.1f}/hr per employee, that implies {needed_at_peak} staff "
+        f"needed at peak vs. {shift_min} configured -> suggested surplus {suggested_surplus}."
+    )
+    if "large_increase" in review:
+        reasoning += " This is a large jump from the current value -- please verify before applying."
+
+    return SurplusSuggestion(
+        suggested_surplus=suggested_surplus,
+        current_surplus=current_surplus,
+        peak_shift=peak_shift,
+        productivity_per_employee=round(productivity_per_employee, 2),
+        peak_hour_volume=round(peak_hour_volume, 2),
+        baseline_hourly_volume=round(baseline_hourly_volume, 2),
+        reasoning=reasoning,
+        needs_human_review=bool(review),
+        review_reasons=review,
+    )
 
 
 def employee_code(job_family: str, lane_type: str, index: int) -> str:

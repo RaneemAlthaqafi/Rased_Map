@@ -113,6 +113,7 @@ def test_stage_percentage_accepts_whole_percent_without_multiplying_volume():
     }])
     employee_df = pd.DataFrame([{
         qmo.PORT_COL: "Test Port",
+        qmo.LANE_TYPE_COL: "Passenger",
         qmo.EMP_ROLE_COL: "Inspector",
         "shift": "Shift 1",
         "count": 5,

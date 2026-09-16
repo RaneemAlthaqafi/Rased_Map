@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   downloadQmoRosterReport,
   fetchQmoRosterGrid,
@@ -60,6 +60,27 @@ const CODE_CLASS: Record<QmoRosterShiftCode, string> = {
   N: "qmo-roster-cell-n",
   REST: "qmo-roster-cell-rest",
 };
+
+// Fixed, distinguishable palette so each job family gets a stable color.
+// Assigned by order of first appearance, not hashed -- keeps colors stable
+// across re-renders without needing to hardcode job family names (they're
+// free text set by the business, see QMORosterRule.job_family).
+const FAMILY_PALETTE = [
+  "#4fd1c5", "#f6ad55", "#b794f4", "#68d391",
+  "#fc8181", "#63b3ed", "#f6e05e", "#ed64a6",
+];
+
+function familyColorMap(jobFamilies: string[]): Map<string, string> {
+  const map = new Map<string, string>();
+  let next = 0;
+  for (const family of jobFamilies) {
+    if (!map.has(family)) {
+      map.set(family, FAMILY_PALETTE[next % FAMILY_PALETTE.length]);
+      next += 1;
+    }
+  }
+  return map;
+}
 
 function defaultMonth(): string {
   const now = new Date();
@@ -135,6 +156,14 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
     };
   }, [grid]);
 
+  // Rows arrive from the backend already ordered by job_family (see
+  // get_roster_grid's query order_by), so grouping here just has to detect
+  // where one family's block ends and the next begins -- no re-sorting.
+  const familyColors = useMemo(
+    () => familyColorMap(grid?.rows.map((r) => r.jobFamily) ?? []),
+    [grid],
+  );
+
   if (!portName) return null;
 
   return (
@@ -181,29 +210,56 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {grid.rows.map((row) => (
-                  <tr key={row.employeeCode}>
-                    <th scope="row">{row.employeeCode}</th>
-                    <td>{row.jobFamily}</td>
-                    <td>
-                      {shiftHoursLabel
-                        ? row.assignedShift === 1
-                          ? shiftHoursLabel.D
-                          : row.assignedShift === 2
-                            ? shiftHoursLabel.S
-                            : shiftHoursLabel.N
-                        : row.assignedShift}
-                    </td>
-                    {grid.days.map((d) => {
-                      const code = row.cells[d] ?? "REST";
-                      return (
-                        <td key={d} className={CODE_CLASS[code]}>
-                          {code === "REST" ? (lang === "ar" ? "راحة" : "R") : code}
+                {grid.rows.map((row, idx) => {
+                  const color = familyColors.get(row.jobFamily) ?? "transparent";
+                  const isNewGroup = idx === 0 || grid.rows[idx - 1].jobFamily !== row.jobFamily;
+                  return (
+                    <Fragment key={row.employeeCode}>
+                      {isNewGroup && (
+                        <tr className="qmo-roster-group-row">
+                          <th colSpan={3 + grid.days.length} style={{ textAlign: "start" }}>
+                            <span className="qmo-roster-family-badge">
+                              <span className="qmo-roster-family-dot" style={{ background: color }} />
+                              {row.jobFamily}
+                            </span>
+                          </th>
+                        </tr>
+                      )}
+                      <tr>
+                        <th
+                          scope="row"
+                          data-family={row.jobFamily}
+                          style={{ "--roster-family-color": color } as CSSProperties}
+                        >
+                          {row.employeeCode}
+                        </th>
+                        <td>
+                          <span className="qmo-roster-family-badge">
+                            <span className="qmo-roster-family-dot" style={{ background: color }} />
+                            {row.jobFamily}
+                          </span>
                         </td>
-                      );
-                    })}
-                  </tr>
-                ))}
+                        <td>
+                          {shiftHoursLabel
+                            ? row.assignedShift === 1
+                              ? shiftHoursLabel.D
+                              : row.assignedShift === 2
+                                ? shiftHoursLabel.S
+                                : shiftHoursLabel.N
+                            : row.assignedShift}
+                        </td>
+                        {grid.days.map((d) => {
+                          const code = row.cells[d] ?? "REST";
+                          return (
+                            <td key={d} className={CODE_CLASS[code]}>
+                              {code === "REST" ? (lang === "ar" ? "راحة" : "R") : code}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

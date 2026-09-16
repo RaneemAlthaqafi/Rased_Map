@@ -49,6 +49,7 @@ def _employees_to_df(session: Session, scenario_id: int, port_name: str = None) 
             if count > 0:
                 long_rows.append({
                     qmo.PORT_COL:      r.port_name,
+                    qmo.LANE_TYPE_COL: r.lane_type,
                     qmo.EMP_ROLE_COL:  r.employee_role,
                     "shift":           shift_name,
                     "count":           count,
@@ -332,6 +333,7 @@ def create_scenario_from_baseline(
         session.add(Employee(
             scenario_id=new_scenario.id,
             port_name=emp.port_name,
+            lane_type=emp.lane_type,
             employee_role=emp.employee_role,
             shift_1=emp.shift_1,
             shift_2=emp.shift_2,

@@ -34,7 +34,7 @@ def flow(tmp_path, monkeypatch):
         baseline_id = baseline.id
         for name, code in [('Al Raqee', 35), ('Al Khafji', 44)]:
             session.add(PortConfig(scenario_id=baseline_id, port_name=name, lane_type='Passenger', direction='Arrival', type_track='Common', stage='Registration', stage_pct=1, num_lanes=4, process_time_sec=60, max_wait_min=15, lanes_per_employee=1, employee_role='Inspector'))
-            session.add(Employee(scenario_id=baseline_id, port_name=name, employee_role='Inspector', shift_1=10, shift_2=10, shift_3=10))
+            session.add(Employee(scenario_id=baseline_id, port_name=name, lane_type='Passenger', employee_role='Inspector', shift_1=10, shift_2=10, shift_3=10))
             session.add(VolumePrediction(port_cd=code, port_name=name, group_id=1, date='18-Mar-26', hour=8, tran_type_name='Common', predict=20, ratio=1))
         session.commit()
     own = service.create_scenario(owner_user_id='owner', port_cd=35, port_name='Al Raqee')['id']
@@ -56,8 +56,14 @@ def flow(tmp_path, monkeypatch):
 
 
 # Each entry is an independently asserted policy decision at the HTTP boundary.
+# Baseline is read-only now (confirmed business decision: baseline data
+# changes only via an explicit admin file upload, never direct edits) --
+# admin+baseline staff/capacity are no longer 200. staff=403 (blocked at
+# the router -- admins have no direct-edit path at all now); capacity=400
+# (PortConfig's baseline_only=True still lets admin+baseline through the
+# router, same as always, but the service layer now rejects it).
 @pytest.mark.parametrize('role,target,read,staff,capacity,calculate', [
-    ('admin', 'baseline', 200, 200, 200, 200),
+    ('admin', 'baseline', 200, 403, 400, 200),
     ('admin', 'own', 200, 403, 403, 403),
     ('operator', 'baseline', 403, 403, 403, 403),
     ('operator', 'own', 200, 200, 403, 200),
@@ -107,27 +113,39 @@ def test_create_scenario_permissions(flow, role, status):
 
 @pytest.mark.parametrize('role,status', [('admin',200),('operator',403),('manager',403),(None,401)])
 def test_upload_permissions_and_full_replacement(flow, role, status):
-    employee = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee','Inspector',22,23,24]])
+    employee = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee','Passenger','Inspector',22,23,24,20]])
     port = csv_file(PORT_COLUMNS, [['Al Raqee','Passenger','Arrival','Common','Registration',1,8,60,15,1,'Inspector']])
     response = flow.client.post('/api/upload/qmo-resources', headers={'x-test-role':role} if role else {}, files={'real_port':('port.csv',port,'text/csv'),'real_employee':('employee.csv',employee,'text/csv')})
     assert response.status_code == status
     with flow.factory() as session:
-        rows = session.query(Employee).filter_by(scenario_id=flow.ids['baseline']).all()
+        # PortConfig still fully replaces the baseline (unscoped). The
+        # roster/employee upload is scoped to only the ports it mentions
+        # (see resource_upload.replace_resources) -- Al Khafji's employee
+        # row, set up directly by this fixture rather than via the roster,
+        # is left untouched either way.
         ports = session.query(PortConfig).filter_by(scenario_id=flow.ids['baseline']).all()
-        assert len(rows) == len(ports) == (1 if status == 200 else 2)
-        assert rows[0].shift_1 == (22 if status == 200 else 10)
+        assert len(ports) == (1 if status == 200 else 2)
         assert ports[0].num_lanes == (8 if status == 200 else 4)
+        raqee = session.query(Employee).filter_by(scenario_id=flow.ids['baseline'], port_name='Al Raqee').one()
+        khafji = session.query(Employee).filter_by(scenario_id=flow.ids['baseline'], port_name='Al Khafji').one()
+        assert raqee.shift_1 == (22 if status == 200 else 10)
+        assert khafji.shift_1 == 10
         assert session.query(Employee).filter_by(scenario_id=flow.ids['own']).one().shift_1 == 10
         assert session.query(PortConfig).filter_by(scenario_id=flow.ids['own']).one().num_lanes == 4
 
 
 def test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload(flow):
     baseline = flow.ids['baseline']
-    with flow.factory() as session:
-        employee = session.query(Employee).filter_by(scenario_id=baseline,port_name='Al Raqee').one().id
-        config = session.query(PortConfig).filter_by(scenario_id=baseline,port_name='Al Raqee').one().id
-    service.update_employee(baseline,employee,{'shift_1':15})
-    service.update_port_config(baseline,config,{'num_lanes':6})
+    # Baseline changes only via upload now (confirmed decision) -- not
+    # service.update_employee/update_port_config, which are for what-if
+    # scenarios only (baseline is read-only there, see service.py).
+    port = csv_file(PORT_COLUMNS, [['Al Raqee', 'Passenger', 'Arrival', 'Common', 'Registration', 1, 6, 60, 15, 1, 'Inspector']])
+    employee = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee', 'Passenger', 'Inspector', 15, 15, 15, 20]])
+    resp = flow.client.post(
+        '/api/upload/qmo-resources', headers={'x-test-role': 'admin'},
+        files={'real_port': ('port.csv', port, 'text/csv'), 'real_employee': ('employee.csv', employee, 'text/csv')},
+    )
+    assert resp.status_code == 200, resp.text
     new = service.create_scenario(owner_user_id='owner',port_cd=35,port_name='Al Raqee')['id']
     with flow.factory() as session:
         assert session.query(Employee).filter_by(scenario_id=flow.ids['own']).one().shift_1 == 10
@@ -136,7 +154,7 @@ def test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload(flow):
         assert session.query(PortConfig).filter_by(scenario_id=new).one().num_lanes == 6
         eid = session.query(Employee).filter_by(scenario_id=new).one().id
     service.update_employee(new,eid,{'shift_1':7})
-    replacement = csv_file(EMPLOYEE_COLUMNS,[['Al Raqee','Inspector',20,20,20]])
+    replacement = csv_file(EMPLOYEE_COLUMNS,[['Al Raqee','Passenger','Inspector',20,20,20,20]])
     response = flow.client.post('/api/upload/qmo-resources',headers={'x-test-role':'admin'},files={'real_employee':('employee.csv',replacement,'text/csv')})
     assert response.status_code == 200
     newest = service.create_scenario(owner_user_id='owner',port_cd=35,port_name='Al Raqee')['id']
@@ -148,11 +166,18 @@ def test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload(flow):
 
 def test_recalculation_preserves_saved_baseline_edits_and_scenario_inputs(flow):
     baseline = flow.ids['baseline']
+    # Baseline changes only via upload now -- see the note in
+    # test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload.
+    port = csv_file(PORT_COLUMNS, [['Al Raqee', 'Passenger', 'Arrival', 'Common', 'Registration', 1, 6, 60, 15, 1, 'Inspector']])
+    employee_csv = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee', 'Passenger', 'Inspector', 15, 15, 15, 20]])
+    resp = flow.client.post(
+        '/api/upload/qmo-resources', headers={'x-test-role': 'admin'},
+        files={'real_port': ('port.csv', port, 'text/csv'), 'real_employee': ('employee.csv', employee_csv, 'text/csv')},
+    )
+    assert resp.status_code == 200, resp.text
     with flow.factory() as session:
         employee = session.query(Employee).filter_by(scenario_id=baseline,port_name='Al Raqee').one().id
         config = session.query(PortConfig).filter_by(scenario_id=baseline,port_name='Al Raqee').one().id
-    service.update_employee(baseline,employee,{'shift_1':15})
-    service.update_port_config(baseline,config,{'num_lanes':6})
     for _ in range(2):
         result = service.calculate(baseline,port_name='Al Raqee',date='2026-03-18')
         assert result['lanes_rows'] > 0
@@ -197,12 +222,18 @@ def test_import_and_forecast_sync_permissions(flow,monkeypatch,role,status):
     response = flow.client.post('/api/qmo/sync/rased-volume',headers=headers)
     assert response.status_code == status
     assert calls == (['sync'] if status == 200 else [])
-    content = csv_file(EMPLOYEE_COLUMNS,[['Al Raqee','Inspector',25,25,25]])
-    response = flow.client.post('/api/qmo/data/import',headers=headers,files={'employee_file':('employees.csv',content,'text/csv')})
+
+    # /qmo/data/import now only handles the volume snapshot -- employee/port
+    # data goes through /upload/qmo-resources instead (see resource_upload.py).
+    volume_calls = []
+    monkeypatch.setattr(
+        service, 'import_csv_data',
+        lambda **kw: volume_calls.append(kw) or {'baseline_id': flow.ids['baseline'], 'volume_rows': 1},
+    )
+    content = b'PORT_CD,GROUP,DATE,HOUR,TRAN_TYPE_NAME,PREDICT\n35,1,18-Mar-26,8,Common,20\n'
+    response = flow.client.post('/api/qmo/data/import',headers=headers,files={'volume_file':('volume.csv',content,'text/csv')})
     assert response.status_code == status
-    with flow.factory() as session:
-        assert session.query(Employee).filter_by(scenario_id=flow.ids['baseline'],port_name='Al Raqee').one().shift_1 == (25 if status == 200 else 10)
-        assert session.query(Employee).filter_by(scenario_id=flow.ids['own']).one().shift_1 == 10
+    assert len(volume_calls) == (1 if status == 200 else 0)
 
 
 def test_admin_selected_port_calculation_scope(flow,monkeypatch):

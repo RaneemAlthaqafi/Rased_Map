@@ -307,8 +307,23 @@ export interface QmoRosterRuleRow {
   onLeaveMax: number | null;
   withoutLeaveCount: number | null;
   surplusCount: number;
+  productivityPerHour: number | null;
   peakShift: 1 | 2 | 3;
   notes: string | null;
+}
+
+export interface QmoRosterSurplusSuggestion {
+  ruleId: number;
+  portName: string;
+  suggestedSurplus: number;
+  currentSurplus: number;
+  peakShift: 1 | 2 | 3;
+  productivityPerEmployee: number | null;
+  peakHourVolume: number | null;
+  baselineHourlyVolume: number | null;
+  reasoning: string;
+  needsHumanReview: boolean;
+  reviewReasons: string[];
 }
 
 export interface QmoRosterPortSettings {
@@ -1210,6 +1225,11 @@ export async function updateQmoEmployee(
   return res.json();
 }
 
+export async function fetchQmoPortEmployeeRoles(portName: string): Promise<string[]> {
+  const sp = new URLSearchParams({ port_name: portName });
+  return fetchJson<string[]>(`${API_BASE}/api/qmo/port-employee-roles?${sp.toString()}`);
+}
+
 export async function fetchQmoRosterRules(
   params?: { port_name?: string },
 ): Promise<QmoRosterRuleRow[]> {
@@ -1234,6 +1254,7 @@ export async function createQmoRosterRule(
     on_leave_max?: number | null;
     without_leave_count?: number | null;
     surplus_count?: number;
+    productivity_per_hour?: number | null;
     notes?: string | null;
   },
 ): Promise<QmoRosterRuleRow> {
@@ -1257,6 +1278,7 @@ export async function updateQmoRosterRule(
     on_leave_max: number | null;
     without_leave_count: number | null;
     surplus_count: number;
+    productivity_per_hour: number | null;
     notes: string | null;
   }>,
 ): Promise<unknown> {
@@ -1275,6 +1297,14 @@ export async function deleteQmoRosterRule(ruleId: number): Promise<unknown> {
   });
   if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO roster rule delete"));
   return res.json();
+}
+
+export async function fetchQmoRosterSurplusSuggestion(
+  ruleId: number,
+): Promise<QmoRosterSurplusSuggestion> {
+  return fetchJson<QmoRosterSurplusSuggestion>(
+    `${API_BASE}/api/qmo/roster-rules/${ruleId}/surplus-suggestion`,
+  );
 }
 
 export async function fetchQmoRosterPortSettings(
@@ -1357,11 +1387,9 @@ export async function syncQmoRasedVolume(): Promise<unknown> {
 }
 
 export async function uploadQmoData(files: {
-  employee_file?: File;
   volume_file?: File;
 }): Promise<QmoImportResult> {
   const form = new FormData();
-  if (files.employee_file) form.append("employee_file", files.employee_file);
   if (files.volume_file) form.append("volume_file", files.volume_file);
   const res = await rasedFetch(`${API_BASE}/api/qmo/data/import`, { method: "POST", body: form });
   if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO upload"));

@@ -532,7 +532,13 @@ def compute_lanes_and_manpower(
     employee_df: pd.DataFrame,
     volume_df: pd.DataFrame,
 ) -> pd.DataFrame:
-    emp_by_port = {port: grp for port, grp in employee_df.groupby(PORT_COL)}
+    # Grouped by (port, lane_type), not port alone -- the same role can have
+    # different headcounts per lane type at the same port (confirmed in
+    # real data), so pooling by port only would let a Cargo shortage be
+    # silently covered by Passenger headcount and vice versa.
+    emp_by_port_lane = {
+        key: grp for key, grp in employee_df.groupby([PORT_COL, LANE_TYPE_COL])
+    } if not employee_df.empty else {}
     results = []
 
     for _, port_row in port_df.iterrows():
@@ -643,7 +649,7 @@ def compute_lanes_and_manpower(
                 employees_assigned   = 0
                 ideal_emp_uncapped   = 0
             else:
-                emp_port = emp_by_port.get(port_name, pd.DataFrame())
+                emp_port = emp_by_port_lane.get((port_name, lane_type), pd.DataFrame())
                 if not emp_port.empty:
                     role_mask          = emp_port[EMP_ROLE_COL] == required_role
                     available_manpower = int(
@@ -1000,9 +1006,18 @@ def compute_shift_summary(lanes_df: pd.DataFrame) -> pd.DataFrame:
         role_peak = role_hour.groupby(
             shift_cols + [EMP_ROLE_COL], as_index=False
         )["ideal_emp_needed"].max()
-        role_available = staffed.groupby(
-            shift_cols + [EMP_ROLE_COL], as_index=False
+        # available_manpower is now lane_type-specific (see
+        # compute_lanes_and_manpower's emp_by_port_lane fix), so it's
+        # duplicated across stage rows *within* a lane type (dedupe via
+        # max) but genuinely different *across* lane types (sum them) --
+        # taking a flat max across all rows would silently drop every
+        # lane type's pool except the single largest one.
+        role_available_by_lane = staffed.groupby(
+            shift_cols + [LANE_TYPE_COL, EMP_ROLE_COL], as_index=False
         )["available_manpower"].max()
+        role_available = role_available_by_lane.groupby(
+            shift_cols + [EMP_ROLE_COL], as_index=False
+        )["available_manpower"].sum()
         role_summary = role_peak.merge(
             role_available,
             on=shift_cols + [EMP_ROLE_COL],

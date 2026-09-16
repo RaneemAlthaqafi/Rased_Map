@@ -47,11 +47,28 @@ just without the baseline/scenario indirection.
 Employees are generic, deterministic IDs, not real names — the business
 decided this explicitly rather than integrating with an HR system.
 
+### Surplus-count suggestion (advisory)
+
+`QMORosterRule.productivity_per_hour` is a business-supplied number —
+vehicles/hour one employee of this job_family is expected to handle for
+this lane_type (Cargo/Passenger). Combined with real traffic volume
+(the same live-then-snapshot lookup peak-shift detection uses), it powers
+an advisory suggestion for `surplus_count`:
+`peak-hour volume / productivity_per_hour`, compared against the peak
+shift's own configured minimum. See `qmo.roster.suggest_surplus` for the
+full logic. The suggestion is never written back automatically — a human
+reviews it via the roster rules editor's "Suggest" button and applies it
+explicitly. Cases the algorithm can't handle confidently (no productivity
+config, no traffic data, no clear peak pattern, or an unusually large
+jump) are flagged via `needsHumanReview` rather than guessed.
+
 ### API surface
 
 All under `/api/qmo/...`, no `scenario_id` in any path:
 
 - `GET/POST /roster-rules`, `PATCH/DELETE /roster-rules/{id}`
+- `GET /roster-rules/{id}/surplus-suggestion` — advisory only, never
+  applied automatically
 - `GET/PATCH /roster-port-settings`
 - `POST /roster/generate`, `GET /roster`
 - `GET /roster/export` (`.xlsx` download)
@@ -134,20 +151,37 @@ could accidentally leave stale or contradicting the actual traffic pattern.
 
 ## 3. Open items — do not guess, confirm with the business first
 
-1. **R / L / M status-code meanings** — seen in real attendance exports
-   (V = vacation is confirmed). The generator only ever outputs `D`/`S`/`N`/
-   `REST`; a `status_code` column is reserved on `QMORosterAssignment` for
-   these once confirmed.
-2. **`surplus_count` stays manual** — not derived from peak severity or
-   QMO's own `staff_gap`. Raised as a possible future enhancement (tie
-   surplus headcount to actual demand), but the business wasn't sure yet
-   what shape that config should take — parked, not decided against.
+1. ~~R / L / M status-code meanings~~ — **resolved**: the business decided
+   to work with `D`/`S`/`N`/`REST`/`V` only. `R`/`L`/`M` are dropped; no
+   further work needed on them.
+2. ~~`surplus_count` stays manual~~ — **partially resolved**: a new
+   business-supplied field, `QMORosterRule.productivity_per_hour`
+   (vehicles/hour one employee of this job_family is expected to handle for
+   this lane_type — Cargo/Passenger), combined with real traffic volume,
+   now drives an **advisory suggestion** for `surplus_count` via
+   `GET /api/qmo/roster-rules/{id}/surplus-suggestion`
+   (`qmo.roster.suggest_surplus`). It is never written back automatically —
+   `surplus_count` stays a manual field; the suggestion is a number +
+   plain-language reasoning for a human to accept, adjust, or ignore.
+   Cases the algorithm can't handle confidently (no productivity config set,
+   no traffic data yet, no clear peak pattern, or an unusually large jump
+   from the current value) are explicitly flagged via `needsHumanReview` /
+   `reviewReasons` rather than guessed.
 3. **`on_leave_min/max` / `without_leave_count`** — stored as given but not
-   consumed by generation; would need R/L/M semantics first.
+   consumed by generation; would need R/L/M semantics, and since those are
+   now dropped (item 1), this is likely moot unless `V` needs similar
+   min/max tracking — confirm with the business if that's still wanted.
 4. **Cycle continuity** — the 12/6 (or custom) work/rest rotation is
    anchored to a fixed epoch date, so it continues seamlessly across month
    boundaries rather than resetting on the 1st of each month. Confirmed
    business decision, not an assumption.
+5. **Employee/shift config duplication** — `Employee` (scenario-scoped,
+   keyed by `employee_role`) and `QMORosterRule` (port-scoped, keyed by
+   `lane_type`+`job_family`) are two separate places that both describe
+   "how many employees per shift," with no shared key between them and
+   nothing keeping them in sync. Raised during this work; the business
+   wants to think through the right way to unify them before committing to
+   an approach — parked, not decided against.
 
 ## Verification
 

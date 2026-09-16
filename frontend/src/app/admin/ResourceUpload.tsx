@@ -47,7 +47,7 @@ export default function ResourceUpload() {
         <div className="rased-admin-qmo-files">
           {[
             { id: "real-port", label: t("سعة المنفذ وأوقات المعالجة", "Port capacity and processing times"), filename: "real_port.csv", file: port, setFile: setPort },
-            { id: "real-employee", label: t("الموظفون حسب المناوبة", "Employees by shift"), filename: "real_employee.csv", file: employee, setFile: setEmployee },
+            { id: "real-employee", label: t("مناوبات الموظفين (جدول المناوبات)", "Employee shift roster"), filename: "real_employee.csv", file: employee, setFile: setEmployee },
           ].map(field => (
             <div className="rased-admin-qmo-file" key={field.id}>
               <label htmlFor={field.id}>{field.label}</label>
@@ -63,7 +63,10 @@ export default function ResourceUpload() {
           ))}
         </div>
         <p className="rased-admin-qmo-warning" id="qmo-upload-warning">
-          {t("كل ملف يستبدل بياناته المعتمدة لجميع المنافذ. أدرج جميع المنافذ المطلوب الاحتفاظ بها.", "Each file replaces its approved data for all ports. Include every port you want to retain.")}
+          {t(
+            "ملف سعة المنفذ يستبدل بيانات جميع المنافذ. ملف مناوبات الموظفين يستبدل بيانات المنافذ المذكورة في الملف فقط؛ المنافذ الأخرى تبقى كما هي.",
+            "The port capacity file replaces data for all ports. The employee shift roster file only replaces data for the ports listed in it; other ports are left untouched.",
+          )}
         </p>
         <div className="rased-admin-qmo-actions">
           <button className="rased-admin-diag-btn rased-admin-qmo-submit" type="submit" disabled={busy || (!port && !employee)}>
@@ -79,7 +82,8 @@ export default function ResourceUpload() {
         <h4 dir="ltr">real_port.csv</h4>
         <code dir="ltr">Port Name, Lane Type (Trucks / Passenger Vehicles), Journey Direction, Type/Track, Stage in correct order, % of vehicles to complete this stage (% of total), Number of Lanes, Time Spent on Process (seconds), Maximum Acceptable Wait Time (Minutes), Lanes/Vehicles  handled per employee, Employee Roles</code>
         <h4 dir="ltr">real_employee.csv</h4>
-        <code dir="ltr">Port Name, Employee Roles, Shift 1, Shift 2, Shift 3</code>
+        <code dir="ltr">Port Name, Lane Type (Trucks / Passenger Vehicles), Employee Roles, Shift 1, Shift 2, Shift 3, Productivity per Hour</code>
+        <p>{t("يجب أن يطابق كل دور وظيفي دورًا معرَّفًا في ملف سعة المنفذ لنفس المنفذ.", "Each role must match a role already configured in the port capacity file for that same port.")}</p>
       </details>
       {error && <div className="rased-admin-alert is-error" role="alert"><strong>{t("تعذّر رفع الملفات", "Upload failed")}</strong><p dir="auto">{error}</p></div>}
       {result && <div className="rased-admin-alert is-success" role="status">
