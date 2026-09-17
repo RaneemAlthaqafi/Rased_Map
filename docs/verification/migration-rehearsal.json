@@ -1,0 +1,12 @@
+{
+  "source_schema": "origin/staging",
+  "legacy_employee_rows": 1,
+  "migrated_employee_rows": 1,
+  "sqlite_backup_integrity": "ok",
+  "migration_repeated_safely": true,
+  "unknown_totals_not_invented": true,
+  "rollback_integrity": "ok",
+  "original_schema_and_values_restored": true,
+  "legacy_orm_reads_restored_database": true,
+  "original_user_database_modified": false
+}

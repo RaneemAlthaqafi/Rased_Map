@@ -101,7 +101,8 @@ function pickUpcomingPeaks(
     const nonZero = values.filter((value) => value > 0);
     if (nonZero.length === 0) return;
 
-    const avg = nonZero.reduce((sum, value) => sum + value, 0) / nonZero.length;
+    const observed = rows.filter(row => row.predicted != null);
+    const avg = observed.reduce((sum, row) => sum + (row.predicted ?? 0), 0) / observed.length;
 
     // Use the shared peak-hour definition (same one QMO and the shift
     // roster use), computed server-side from this same day's values.
@@ -137,24 +138,6 @@ function pickUpcomingPeaks(
           avg > 0 && peakHourValue / avg - 1 >= 0.05 ? Math.round((peakHourValue / avg - 1) * 100) : null,
       });
     });
-
-    if (groupPeaks.length === 0) {
-      values
-        .map((value, hour) => ({ value, hour }))
-        .filter(({ value, hour }) => value > 0 && (!isToday || hour * 60 >= nowMinutes))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 1)
-        .forEach(({ value, hour }) => {
-          groupPeaks.push({
-            group,
-            hour,
-            value,
-            minutesUntil: isToday ? Math.max(0, hour * 60 - nowMinutes) : hour * 60,
-            durationMinutes: 15,
-            pctAboveAvg: avg > 0 && value / avg - 1 >= 0.05 ? Math.round((value / avg - 1) * 100) : null,
-          });
-        });
-    }
 
     candidates.push(...groupPeaks);
   });

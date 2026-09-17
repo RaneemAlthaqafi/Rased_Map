@@ -3,6 +3,18 @@
 Versions follow Semantic Versioning. Release tags are immutable source snapshots,
 not evidence that a running server has been updated.
 
+## 1.1.0-rc.2 - 2026-09-17
+
+Staging candidate for employee staffing and shift-roster planning. Not a production promotion or deployment approval.
+
+- Added a dedicated Arabic/English roster page with selected-port staffing, inline editing, validated CSV preview/save, and Excel export.
+- Employee rows own shift minimums, independent total staff and role productivity; forecast data is shared by Map, QMO and roster. Added fixed/rotating team settings, cycle reference date and group overrides.
+- Added per-shift coverage warnings, daily rest/available/surplus/shortage totals and numeric employee ordering. Rotation can expose shortages and is not an operational coverage guarantee.
+- Unified peak detection from forecast volume, preserving QMO's two-decimal threshold comparison. Forecasts override conflicting RATIO values in the reviewed implementation; this is a documented behavioral change, not an assertion of unchanged equations for inconsistent inputs.
+- Scoped Admin capacity/employee replacement to ports in each file; roster CSV updates matching selected-port groups. Invalid uploads preserve saved inputs.
+- Schema/contract notes: Employee CSV now requires Total Employees and Productivity per Hour; roster CSV additionally requires Work Days and Rest Days. Legacy unknown totals require completion before roster generation. Forecast storage and roster schema migrate on startup; back up before upgrading.
+- Migration and rollback: [QMO roster migration runbook](docs/QMO-ROSTER-MIGRATION.md). Test evidence and calculation-policy limitations: [verification report](docs/QMO-ROSTER-VERIFICATION.md).
+
 ## 1.1.0-rc.1 - 2026-09-09
 
 First formal Staging candidate, based on `4b0dbe47397c9a6df2975e813627fc23b812bb42`.

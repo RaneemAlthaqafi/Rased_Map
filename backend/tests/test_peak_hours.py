@@ -76,3 +76,47 @@ def test_busiest_window_handles_overnight_wraparound_shift():
 
 def test_busiest_window_empty_data_returns_none():
     assert busiest_window({}, [(7, 15, "Shift 1")]) is None
+
+
+def test_zero_traffic_hours_are_included_and_missing_hours_break_runs():
+    factors = compute_peak_factors({0: 0, 1: 100})
+    assert factors == {0: 0, 1: 2}
+    peaks = compute_hour_peaks({0: 0, 1: 400, 3: 400, 5: 400, 6: 0, 7: 0})
+    assert not any(p.sustained_peak for p in peaks)
+    assert busiest_window({h: 0 for h in range(24)}, [(7, 15, 'day')]) is None
+
+
+def test_qmo_uses_same_factors_as_dashboard_even_with_conflicting_ratios():
+    import pandas as pd
+    from app.services.qmo import qmo_real_config as qmo
+    hourly = {h: (400 if h in (12, 13, 14) else 0 if h < 6 else 100) for h in range(24)}
+    data = pd.DataFrame([{'port': 'Test', 'date': '2026-09-01', 'hour': h, 'volume': v, 'RATIO': 1/24, 'is_weekend': False, 'port_type': 'Passenger', 'direction': 'Arrival', 'Type/Track': 'Common'} for h, v in hourly.items()])
+    qmo._build_peak_factors(data)
+    actual = qmo.PEAK_FACTORS['Test']['weekday']['_stream_dates'][('Passenger', 'Arrival', 'Common')]['2026-09-01']
+    assert actual == {str(h): v for h, v in compute_peak_factors(hourly).items()}
+
+
+def test_typical_hourly_profile_does_not_multiply_volume_by_number_of_days(monkeypatch):
+    import pandas as pd
+    from app.services import data_store
+    rows = [{'PORT_CD':35, 'GROUP':3, 'DATE_STR':day, 'HOUR':h, 'PREDICT_HOUR':100 if h == 0 else 200} for day in ('2026-09-01','2026-09-02') for h in (0,1)]
+    monkeypatch.setattr(data_store, '_df', pd.DataFrame(rows))
+    assert data_store.get_hourly_totals_all_dates(35, [3], average=True) == {0:100, 1:200}
+
+
+
+def test_threshold_preserves_qmo_rounding_before_peak_classification():
+    hourly = {h: (129.6 if h in (12, 13, 14) else (2400 - 3 * 129.6) / 21) for h in range(24)}
+    peaks = {p.hour:p for p in compute_hour_peaks(hourly)}
+    assert peaks[12].peak_factor == 1.3
+    assert all(peaks[h].sustained_peak for h in (12, 13, 14))
+
+
+
+def test_shared_peak_threshold_honors_same_config_override_as_qmo(tmp_path, monkeypatch):
+    import json
+    from app.services.peak_hours import configured_peak_options
+    path = tmp_path / 'config.json'
+    path.write_text(json.dumps({'sustained_peak': {'peak_factor_threshold': 1.7, 'min_consecutive_hours': 3}}))
+    monkeypatch.setenv('QMO_CONFIG_PATH', str(path))
+    assert configured_peak_options() == {'threshold': 1.7, 'min_consecutive_hours': 3}

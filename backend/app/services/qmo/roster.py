@@ -1,20 +1,15 @@
-"""Auto-generated monthly employee shift roster.
+"""Monthly anonymous staffing plans with fixed or rotating shifts.
 
-Given staffing rules (minimum headcount per shift, per port + lane_type +
-job_family — QMORosterRule) and a port-level work/rest rotation length
-(QMORosterPortSettings), this generates a fixed D/S/N shift assignment for
-each generic employee slot, plus a REST marker for days off, for every day
-of a requested month.
-
-Employees are permanently ("fixed") assigned to one shift for the whole
-rotation — only their work/rest calendar days rotate, staggered across the
-pool so rest days don't all cluster on the same calendar days. This mirrors
-QMO's existing "shift" business concept (D/S/N headcounts) but produces
-dated, per-employee assignments, which nothing else in QMO does today.
+Fixed mode staggers rest within each shift. Rotating mode uses three
+staggered teams and changes shifts only after each complete rest block.
+Both modes retain the uploaded pool size, preserve calendar continuity from
+an explicit reference date, and report uncovered minimums.
 """
 from __future__ import annotations
 
 import calendar
+import math
+import re
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -113,6 +108,8 @@ def suggest_surplus(
     shift_3_min: int,
     current_surplus: int,
     productivity_per_employee: float | None,
+    threshold: float = 1.3,
+    min_consecutive_hours: int = 2,
 ) -> SurplusSuggestion:
     """Suggest how many extra employees the peak shift may need, from real
     traffic volume and the business-configured `productivity_per_employee`
@@ -161,7 +158,7 @@ def suggest_surplus(
 
     baseline_hourly_volume = sum(window_values.values()) / len(window_values)
 
-    peaks = compute_hour_peaks(window_values)
+    peaks = [p for p in compute_hour_peaks(hourly_totals, threshold=threshold, min_consecutive_hours=min_consecutive_hours) if p.hour in window_values]
     sustained = [p for p in peaks if p.sustained_peak]
     instantaneous = [p for p in peaks if p.is_peak_hour]
     signal = sustained or instantaneous
@@ -207,7 +204,7 @@ def employee_code(job_family: str, lane_type: str, index: int) -> str:
     return f"{job_family.strip()}-{lane_type.strip()} Emp{index}"
 
 
-def build_pool(rule: QMORosterRule) -> list[tuple[str, int]]:
+def build_pool(rule: QMORosterRule, work_days: int = DEFAULT_WORK_DAYS, rest_days: int = DEFAULT_REST_DAYS) -> list[tuple[str, int]]:
     """Returns [(employee_code, assigned_shift), ...] in deterministic order.
 
     Numbering order: shift_1 pool, then shift_2, then shift_3, then the
@@ -215,16 +212,26 @@ def build_pool(rule: QMORosterRule) -> list[tuple[str, int]]:
     unchanged rule inputs reproduces identical employee codes.
     """
     pool: list[tuple[str, int]] = []
+    counts = [rule.shift_1_min or 0, rule.shift_2_min or 0, rule.shift_3_min or 0]
+    total = getattr(rule, "total_employees", None)
+    if total is not None:
+        # Reserve relief staff for each fixed shift before assigning the
+        # remaining pool to peak demand. Never invent staff beyond the upload.
+        remaining = total - sum(counts)
+        if remaining < 0:
+            raise ValueError("Shift minimums cannot exceed Total Employees")
+        targets = [math.ceil(n * (work_days + rest_days) / work_days) for n in counts]
+        while remaining and any(counts[i] < targets[i] for i in range(3)):
+            index = max(range(3), key=lambda i: (targets[i] - counts[i], i == (rule.peak_shift or 1) - 1))
+            counts[index] += 1
+            remaining -= 1
+        counts[(rule.peak_shift or 1) - 1] += remaining
     n = 1
-    for shift_no, count in (
-        (1, rule.shift_1_min or 0),
-        (2, rule.shift_2_min or 0),
-        (3, rule.shift_3_min or 0),
-    ):
+    for shift_no, count in enumerate(counts, 1):
         for _ in range(count):
             pool.append((employee_code(rule.job_family, rule.lane_type, n), shift_no))
             n += 1
-    for _ in range(rule.surplus_count or 0):
+    for _ in range((rule.surplus_count or 0) if total is None else 0):
         pool.append((employee_code(rule.job_family, rule.lane_type, n), rule.peak_shift or 1))
         n += 1
     return pool
@@ -260,6 +267,8 @@ def generate_month(
     *,
     work_days: int = DEFAULT_WORK_DAYS,
     rest_days: int = DEFAULT_REST_DAYS,
+    rotation_pattern: str = "fixed",
+    cycle_start_date: str = "2026-01-01",
 ) -> GenerationResult:
     """Generate D/S/N/REST assignments for one rule row across one month.
 
@@ -268,8 +277,13 @@ def generate_month(
     necessarily dip below that minimum on some days. This is surfaced as
     warnings rather than hidden.
     """
+    if rotation_pattern not in ("fixed", "rotate_after_rest"):
+        raise ValueError("Unknown rotation pattern")
+    anchor = date.fromisoformat(cycle_start_date)
+    if rotation_pattern == "rotate_after_rest":
+        return generate_rotating_month(rule, month, work_days, rest_days, anchor)
     cycle_len = work_days + rest_days
-    pool = build_pool(rule)
+    pool = build_pool(rule, work_days, rest_days)
     days = days_in_month(month)
 
     by_shift: dict[int, list[str]] = {1: [], 2: [], 3: []}
@@ -284,7 +298,7 @@ def generate_month(
         member_offsets = list(zip(members, offsets))
         required = shift_min[shift_no]
         for day in days:
-            epoch_idx = _epoch_day_index(day)
+            epoch_idx = (day - anchor).days
             working_count = 0
             for code, offset in member_offsets:
                 working = is_working_day(offset, epoch_idx, work_days, cycle_len)
@@ -313,3 +327,41 @@ def generate_month(
                     )
                 )
     return result
+
+
+def generate_rotating_month(rule, month, work_days, rest_days, anchor):
+    """Three staggered teams; D -> rest -> S -> rest -> N -> rest.
+
+    Initial shift pools include relief staffing. Rotation happens only after
+    the full rest block, never mid-block. Unequal minima may produce gaps:
+    preserve rest and rotation and report those gaps rather than invent staff.
+    """
+    pool = build_pool(rule, work_days, rest_days)
+    cycle = work_days + rest_days
+    members = {shift: [code for code, initial in pool if initial == shift] for shift in (1, 2, 3)}
+    result = GenerationResult()
+    minimum = [rule.shift_1_min or 0, rule.shift_2_min or 0, rule.shift_3_min or 0]
+    for day in days_in_month(month):
+        available = [0, 0, 0]
+        for initial, codes in members.items():
+            for index, code in enumerate(codes):
+                team = index % 3
+                elapsed = (day - anchor).days + (team * cycle) // 3
+                block, position = divmod(elapsed, cycle)
+                shift = (initial - 1 + block) % 3 + 1
+                working = position < work_days
+                result.rows.append(AssignmentRow(f"{code} [{chr(65 + team)}]", shift, day.isoformat(), SHIFT_CODE[shift] if working else REST_CODE))
+                available[shift - 1] += int(working)
+        for shift in (1, 2, 3):
+            if available[shift - 1] < minimum[shift - 1]:
+                result.warnings.append(CoverageWarning(rule.id, rule.lane_type, rule.job_family, shift, day.isoformat(), minimum[shift - 1], available[shift - 1], minimum[shift - 1] - available[shift - 1]))
+    return result
+
+
+def roster_row_sort_key(row: dict) -> tuple:
+    """Keep role/lane groups together and order generated slots numerically."""
+    code = row["employeeCode"]
+    match = re.search(r" Emp(\d+)(?: \[([ABC])\])?$", code)
+    return (row["jobFamily"], row["laneType"],
+            code[:match.start()] if match else code,
+            int(match.group(1)) if match else 0, code)

@@ -6,8 +6,6 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
-import { QmoRosterRulesEditor } from "@/features/rased/components/QmoRosterRulesEditor";
-import { QmoShiftRosterTable } from "@/features/rased/components/QmoShiftRosterTable";
 import { getRasedAuthUser } from "@/lib/auth/rased-auth";
 import { useI18n } from "@/lib/i18n/context";
 import {
@@ -21,7 +19,6 @@ import {
   fetchQmoScenarios,
   fetchQmoShifts,
   updateQmoEmployee,
-  updateQmoPortConfig,
   type QmoDailyMetricResult,
   type QmoEmployeeRow,
   type QmoLaneResult,
@@ -255,8 +252,7 @@ function QmoWorkspace() {
 
   const t = useCallback((ar: string, en: string) => lang === "ar" ? ar : en, [lang]);
   const selectedScenario = useMemo(() => scenarios.find((scenario) => scenario.id === scenarioId) ?? null, [scenarioId, scenarios]);
-  const canEditPortConfig = isAdmin && Boolean(selectedScenario?.is_baseline);
-  const canEditEmployees = Boolean(selectedScenario) && (isAdmin ? Boolean(selectedScenario?.is_baseline) : !selectedScenario?.is_baseline);
+  const canEditEmployees = Boolean(selectedScenario) && !isAdmin && !selectedScenario?.is_baseline;
   const hasEmployeeChanges = employeeSignature(employees) !== savedEmployeeSignature;
   const ports = useMemo(() => Array.from(new Set(allConfig.map((row) => row.portName))).sort(), [allConfig]);
   // Historical QMO summaries can be aggregate rows without a date. They remain
@@ -434,28 +430,6 @@ function QmoWorkspace() {
     }
   };
 
-  const saveConfigRow = async (row: QmoPortConfigRow) => {
-    if (!scenarioId || !canEditPortConfig) return;
-    setBusy("save-config");
-    setError(null);
-    try {
-      await updateQmoPortConfig(scenarioId, row.id, {
-        stage_pct: row.stagePct,
-        num_lanes: row.numLanes,
-        process_time_sec: row.processTimeSec,
-        max_wait_min: row.maxWaitMin,
-        lanes_per_employee: row.lanesPerEmployee,
-        employee_role: row.employeeRole,
-      });
-      setMessage(t("تم حفظ إعداد المرحلة.", "Stage settings were saved."));
-    } catch (caught) {
-      setError(errorText(caught, lang));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const updateConfigLocal = (id: number, patch: Partial<QmoPortConfigRow>) => setConfigRows((rows) => rows.map((row) => row.id === id ? { ...row, ...patch } : row));
   const updateEmployeeLocal = (id: number, patch: Partial<QmoEmployeeRow>) => setEmployees((rows) => rows.map((row) => row.id === id ? { ...row, ...patch } : row));
 
   if (adminRequested && !isAdmin) {
@@ -476,12 +450,13 @@ function QmoWorkspace() {
     <main className="qmo-page" dir={lang === "ar" ? "rtl" : "ltr"}>
       <header className="qmo-header">
         <div className="qmo-title-block">
-          <p className="qmo-kicker">QMO</p>
+          <p className="qmo-kicker">{t("تخطيط الطاقة التشغيلية", "QMO")}</p>
           <h1>{t("تخطيط احتياج المنفذ", "Port resource planning")}</h1>
           <p>{t("حدّث أعداد الموظفين ثم احسب احتياج المسارات والمناوبات.", "Update staffing, then calculate lane and shift requirements.")}</p>
         </div>
         <nav className="qmo-nav" aria-label={t("التنقل", "Navigation")}>
           <Link href="/rased" className="qmo-back-link">{lang === "ar" ? "→" : "←"} {t("العودة إلى راصد", "Back to Rased")}</Link>
+          <Link href={selectedPort ? `/roster?port=${encodeURIComponent(selectedPort)}` : "/roster"} className="qmo-back-link">{t("جدول المناوبات", "Shift roster")}</Link>
           <div className="qmo-language" aria-label={t("اللغة", "Language")}>
             <button type="button" className={lang === "ar" ? "is-active" : ""} onClick={() => setLang("ar")}>العربية</button>
             <button type="button" className={lang === "en" ? "is-active" : ""} onClick={() => setLang("en")}>English</button>
@@ -514,7 +489,7 @@ function QmoWorkspace() {
           <section className="qmo-staffing" aria-labelledby="qmo-staffing-title">
             <div className="qmo-section-heading">
               <span className="qmo-step-number">2</span>
-              <div><h2 id="qmo-staffing-title">{t("راجع الموظفين المتاحين", "Review available staff")}</h2><p>{t("عدّل الرقم عند الحاجة. اتركه كما هو إذا كان صحيحًا.", "Change a number only when needed.")}</p></div>
+              <div><h2 id="qmo-staffing-title">{t("راجع الموظفين المتاحين", "Review available staff")}</h2><p>{isAdmin ? t("أعداد معتمدة من جدول الموظفين. تُحدَّث من صفحة المناوبات أو برفع CSV.", "Approved counts from the employee table. Update them on the roster page or upload CSV.") : t("عدّل الرقم عند الحاجة. اتركه كما هو إذا كان صحيحًا.", "Change a number only when needed.")}</p></div>
               {hasEmployeeChanges && <span className="qmo-unsaved">{t("تعديلات غير محفوظة", "Unsaved changes")}</span>}
             </div>
             <div className="qmo-staff-table-wrap">
@@ -526,7 +501,7 @@ function QmoWorkspace() {
                 </tbody>
               </table>
             </div>
-            <div className="qmo-calculate-bar"><div><strong>{t("جاهز للحساب؟", "Ready to calculate?")}</strong><span>{t("سيتم حفظ الأعداد وحساب اليوم المحدد فقط.", "Staffing will be saved and only the selected day will be calculated.")}</span></div><button type="button" className="qmo-primary qmo-calculate" onClick={saveAndCalculate} disabled={!scenarioId || !selectedPort || !forecastDates.includes(selectedDate) || busy !== null || employees.length === 0}>{busy === "calculate" ? t("جارٍ الحساب...", "Calculating...") : t("حفظ وحساب الاحتياج", "Save and calculate")}</button></div>
+            <div className="qmo-calculate-bar"><div><strong>{t("جاهز للحساب؟", "Ready to calculate?")}</strong><span>{isAdmin ? t("سيُحسب اليوم المحدد باستخدام البيانات المعتمدة.", "Calculate the selected day using approved staffing.") : t("سيتم حفظ الأعداد وحساب اليوم المحدد فقط.", "Staffing will be saved and only the selected day will be calculated.")}</span></div><button type="button" className="qmo-primary qmo-calculate" onClick={saveAndCalculate} disabled={!scenarioId || !selectedPort || !forecastDates.includes(selectedDate) || busy !== null || employees.length === 0}>{busy === "calculate" ? t("جارٍ الحساب...", "Calculating...") : isAdmin ? t("حساب الاحتياج", "Calculate requirements") : t("حفظ وحساب الاحتياج", "Save and calculate")}</button></div>
           </section>
 
           <section className="qmo-results" aria-labelledby="qmo-results-title" aria-busy={busy === "results" || busy === "calculate"}>
@@ -580,30 +555,18 @@ function QmoWorkspace() {
         </details>
       )}
 
-      {!isAdmin && scenarioId != null && selectedPort && (
-        <section className="qmo-capacity-settings">
-          <div className="qmo-section-heading">
-            <div>
-              <h2>{t("إنشاء جدول المناوبات من خطتك", "Generate roster from your plan")}</h2>
-              <p>{t("يستخدم الجدول أعداد الموظفين المحفوظة في نسختك فقط، ولا يغيّر الإعداد المعتمد.", "The roster uses staffing saved in your scenario only and does not change the approved baseline.")}</p>
-            </div>
-          </div>
-          <QmoShiftRosterTable portName={selectedPort} lang={lang} canGenerate />
-        </section>
-      )}
-
       {isAdmin && scenarioId != null && (
         <details className="qmo-details qmo-admin-details">
-          <summary>{t("إعدادات المشرف المتقدمة", "Advanced administrator settings")}</summary>
+          <summary>{t("مرجع سعة المنفذ — للعرض فقط", "Port capacity reference — read only")}</summary>
           <div className="qmo-admin-content">
-            <section className="qmo-admin-actions"><div><h2>{t("مصادر البيانات", "Data sources")}</h2><p>{t("تُرفع بيانات الحركة مرة واحدة من لوحة الإدارة، ثم تستخدم الخريطة وQMO وجدول المناوبات الجدول نفسه مباشرة. تُدار بيانات الموظفين والموارد من اللوحة نفسها.", "Volume is uploaded once from the admin page, then Map, QMO, and roster consume the same table directly. Staffing and resources are managed there as well.")}</p></div><div className="qmo-upload-grid"><Link href="/admin">{t("فتح لوحة الإدارة", "Open admin page")}</Link><button type="button" onClick={calculateAll} disabled={busy !== null}>{t("حساب جميع المنافذ", "Calculate all ports")}</button></div></section>
-            <section className="qmo-capacity-settings"><div className="qmo-section-heading"><div><h2>{t("إعداد مراحل المعالجة", "Processing-stage settings")}</h2><p>{t("إعداد تقني متقدم. لا تعدّله أثناء الاستخدام اليومي.", "Advanced technical setup. Do not change it during daily operation.")}</p></div></div><div className="qmo-table-wrap qmo-capacity-table-wrap"><table className="qmo-table qmo-capacity-table"><thead><tr><th>{t("المسار", "Track")}</th><th>{t("المرحلة", "Stage")}</th><th>{t("المسارات", "Lanes")}</th><th>{t("زمن المعالجة", "Process sec")}</th><th>{t("أقصى انتظار", "Max wait")}</th><th>{t("مسار/موظف", "Lanes/staff")}</th><th>{t("الدور", "Role")}</th><th></th></tr></thead><tbody>{configRows.map((row) => <tr key={row.id}><td>{laneLabel(row.laneType, lang)} · {directionLabel(row.direction, lang)}</td><td>{stageLabel(row.stage, lang)}</td><td><input type="number" value={row.numLanes} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { numLanes: toNumber(event.target.value, row.numLanes) })} /></td><td><input type="number" value={row.processTimeSec} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { processTimeSec: toNumber(event.target.value, row.processTimeSec) })} /></td><td><input type="number" value={row.maxWaitMin} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { maxWaitMin: toNumber(event.target.value, row.maxWaitMin) })} /></td><td><input type="number" value={row.lanesPerEmployee} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { lanesPerEmployee: toNumber(event.target.value, row.lanesPerEmployee) })} /></td><td><input value={row.employeeRole ?? ""} disabled={!canEditPortConfig} onChange={(event) => updateConfigLocal(row.id, { employeeRole: event.target.value || null })} /></td><td><button type="button" disabled={!canEditPortConfig || busy !== null} onClick={() => saveConfigRow(row)}>{t("حفظ", "Save")}</button></td></tr>)}</tbody></table></div></section>
-
-            <QmoRosterRulesEditor portName={selectedPort} lang={lang} canEdit={canEditPortConfig} />
-
-            <section className="qmo-capacity-settings"><div className="qmo-section-heading"><h2>{t("جدول المناوبات المُولَّد", "Generated shift roster")}</h2></div>
-              <QmoShiftRosterTable portName={selectedPort} lang={lang} canGenerate={canEditPortConfig} />
+            <section className="qmo-admin-actions">
+              <p>{t("تُستخدم هذه المراحل لحساب الطاقة التشغيلية، ولا تحتاج إلى تعديلها لتوليد جدول المناوبات. تُحدَّث السعة بتحميل الملف من لوحة الإدارة.", "These stages are inputs to QMO calculations. You do not need to edit them to generate a roster. Update capacity through the Admin upload.")}</p>
+              <div className="qmo-upload-grid"><Link href="/admin#qmo-resources">{t("تحديث ملفات السعة والموظفين", "Update capacity and employee files")}</Link><button type="button" onClick={calculateAll} disabled={busy !== null}>{t("حساب الطاقة التشغيلية لجميع المنافذ", "Calculate QMO for all ports")}</button></div>
             </section>
+            <div className="qmo-table-wrap qmo-capacity-table-wrap"><table className="qmo-table qmo-capacity-table">
+              <thead><tr><th>{t("المسار", "Track")}</th><th>{t("المرحلة", "Stage")}</th><th>{t("المسارات", "Lanes")}</th><th>{t("زمن المعالجة", "Process sec")}</th><th>{t("أقصى انتظار", "Max wait")}</th><th>{t("مسار/موظف", "Lanes/staff")}</th><th>{t("الدور", "Role")}</th></tr></thead>
+              <tbody>{configRows.map(row => <tr key={row.id}><td>{laneLabel(row.laneType, lang)} · {directionLabel(row.direction, lang)}</td><td>{stageLabel(row.stage, lang)}</td><td>{row.numLanes}</td><td>{row.processTimeSec}</td><td>{row.maxWaitMin}</td><td>{row.lanesPerEmployee}</td><td>{roleLabel(row.employeeRole ?? "", lang)}</td></tr>)}</tbody>
+            </table></div>
           </div>
         </details>
       )}

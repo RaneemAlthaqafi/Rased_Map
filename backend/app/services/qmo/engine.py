@@ -340,6 +340,8 @@ def create_scenario_from_baseline(
             shift_1=emp.shift_1,
             shift_2=emp.shift_2,
             shift_3=emp.shift_3,
+            total_employees=emp.total_employees,
+            productivity_per_hour=emp.productivity_per_hour,
         ))
 
     session.commit()

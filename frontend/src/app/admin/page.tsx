@@ -319,6 +319,9 @@ function AdminPageContent() {
             <Link href="/admin/qmo" className="rased-admin-link">
               QMO Manager
             </Link>
+            <Link href="/roster" className="rased-admin-link">
+              جدول المناوبات / Shift roster
+            </Link>
             <Link href="/rased" className="rased-admin-link">
               ← {" "} الخريطة / Map
             </Link>

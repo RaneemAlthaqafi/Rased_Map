@@ -879,7 +879,7 @@ def get_hourly_forecast(
     return out
 
 
-def get_hourly_totals_all_dates(port_cd: int, groups: list[int]) -> dict[int, float]:
+def get_hourly_totals_all_dates(port_cd: int, groups: list[int], *, average: bool = False) -> dict[int, float]:
     """Hourly prediction totals for a port, summed across every date on file
     and across the given groups (e.g. both Arrival+Departure for one lane
     type). Reads live from the currently-loaded upload -- no separate QMO
@@ -910,6 +910,7 @@ def get_hourly_totals_all_dates(port_cd: int, groups: list[int]) -> dict[int, fl
         return None
 
     totals: dict[int, float] = {}
+    dates_by_hour: dict[int, set] = {}
     for _, r in df.iterrows():
         if not pd.notna(r.get("HOUR")):
             continue
@@ -918,7 +919,8 @@ def get_hourly_totals_all_dates(port_cd: int, groups: list[int]) -> dict[int, fl
             continue
         h = int(r["HOUR"])
         totals[h] = totals.get(h, 0.0) + v
-    return totals
+        dates_by_hour.setdefault(h, set()).add(str(r.get("DATE_STR", r.get("DATE", "unknown"))))
+    return {h: value / len(dates_by_hour[h]) for h, value in totals.items()} if average else totals
 
 
 def get_date_range() -> tuple[str, str] | None:

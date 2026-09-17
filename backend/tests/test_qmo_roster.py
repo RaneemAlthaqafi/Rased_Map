@@ -55,6 +55,7 @@ def seed_employee(flow, port_name, lane_type, job_family, shift_1=0, shift_2=0, 
         session.add(Employee(
             scenario_id=baseline.id, port_name=port_name, lane_type=lane_type,
             employee_role=job_family, shift_1=shift_1, shift_2=shift_2, shift_3=shift_3,
+            total_employees=shift_1 + shift_2 + shift_3,
         ))
         session.commit()
         return baseline.id
@@ -222,7 +223,7 @@ def test_roster_port_settings_default_and_update(flow):
         headers=ADMIN, params={"port_name": "Al Raqee"},
     )
     assert default.status_code == 200
-    assert default.json() == {"portName": "Al Raqee", "workDays": 12, "restDays": 6}
+    assert default.json() == {"portName": "Al Raqee", "workDays": 12, "restDays": 6, "rotationPattern": "fixed", "cycleStartDate": "2026-01-01"}
 
     updated = flow.client.patch(
         "/api/qmo/roster-port-settings",
@@ -544,7 +545,7 @@ def test_roster_rule_without_any_port_config_is_not_blocked(flow):
     assert resp.status_code == 200, resp.text
 
 
-def test_total_employees_is_server_derived_not_client_settable(flow):
+def test_total_employees_is_employee_owned_not_rule_settable(flow):
     seed_employee(flow, "Al Raqee", "Cargo", "Customs Inspection", 5, 3, 2)
     resp = flow.client.post(
         "/api/qmo/roster-rules",
@@ -554,7 +555,7 @@ def test_total_employees_is_server_derived_not_client_settable(flow):
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["totalEmployees"] == 11  # 5+3+2+1, not the client-supplied 999
+    assert body["totalEmployees"] == 10  # Employee pool, never minimums plus legacy surplus
 
     # Simulates a fresh admin upload changing baseline headcount -- the
     # roster rule itself is never the source of this number, so total
@@ -572,7 +573,7 @@ def test_total_employees_is_server_derived_not_client_settable(flow):
         headers=ADMIN, json={"total_employees": 1},
     )
     assert update.status_code == 200
-    assert update.json()["totalEmployees"] == 16  # 10+3+2+1, not 1
+    assert update.json()["totalEmployees"] == 10  # Independent Employee pool remains unchanged
 
 
 def test_roster_rule_writes_never_touch_baseline_employee(flow):
@@ -618,3 +619,54 @@ def test_roster_rule_writes_never_touch_baseline_employee(flow):
         ).one()
         # Untouched by all three roster operations above.
         assert (emp.shift_1, emp.shift_2, emp.shift_3) == (99, 99, 99)
+
+
+def test_rotating_teams_continue_across_months_and_change_only_after_rest():
+    rule = SimpleNamespace(id=1, job_family='Inspector', lane_type='Cargo', shift_1_min=2, shift_2_min=2, shift_3_min=2, total_employees=9, surplus_count=0, peak_shift=1)
+    rows = []
+    for month in ('2026-01', '2026-02', '2026-03'):
+        result = roster_engine.generate_month(rule, month, rotation_pattern='rotate_after_rest')
+        assert not result.warnings
+        rows.extend(result.rows)
+    codes = {row.employee_code for row in rows}
+    assert len(codes) == 9
+    for code in codes:
+        employee = sorted([r for r in rows if r.employee_code == code], key=lambda r: r.date)
+        runs = []
+        for row in employee:
+            if runs and runs[-1][0] == row.code:
+                runs[-1][1] += 1
+            else:
+                runs.append([row.code, 1])
+        for label, length in runs[1:-1]:
+            assert length == (6 if label == 'REST' else 12)
+        shifts = [label for label, _ in runs if label != 'REST']
+        assert all({'D': 'S', 'S': 'N', 'N': 'D'}[a] == b for a, b in zip(shifts, shifts[1:]))
+    feb = roster_engine.generate_month(rule, '2026-02', rotation_pattern='rotate_after_rest')
+    assert feb.rows == [r for r in rows if r.date.startswith('2026-02')]
+
+
+def test_rotation_keeps_real_pool_and_reports_unequal_shift_shortages():
+    rule = SimpleNamespace(id=1, job_family='Inspector', lane_type='Cargo', shift_1_min=6, shift_2_min=4, shift_3_min=2, total_employees=20, surplus_count=0, peak_shift=1)
+    result = roster_engine.generate_month(rule, '2026-09', rotation_pattern='rotate_after_rest', cycle_start_date='2026-08-01')
+    assert len(result.rows) == 20 * 30
+    assert result.warnings
+    assert all(w.gap == w.required - w.available > 0 for w in result.warnings)
+
+
+def test_rotation_settings_validation_and_group_override(flow):
+    endpoint = '/api/qmo/roster-port-settings'
+    for patch in ({'rotation_pattern': 'unknown'}, {'cycle_start_date': '2026-02-30'}):
+        assert flow.client.patch(endpoint, headers=ADMIN, params={'port_name': 'Al Raqee'}, json=patch).status_code == 400
+    response = flow.client.patch(endpoint, headers=ADMIN, params={'port_name': 'Al Raqee'}, json={'rotation_pattern': 'rotate_after_rest', 'cycle_start_date': '2026-08-01'})
+    assert response.status_code == 200
+    assert response.json()['cycleStartDate'] == '2026-08-01'
+    seed_employee(flow, 'Al Raqee', 'Cargo', 'Customs Inspection', 3, 2, 2)
+    rule = service.create_roster_rule({'port_name': 'Al Raqee', 'lane_type': 'Cargo', 'job_family': 'Customs Inspection'})
+    service.update_roster_rule(rule['id'], {'rotation_pattern': 'fixed'})
+    service.generate_roster('Al Raqee', '2026-09')
+    assert all(row['assignedShift'] != 0 for row in service.get_roster_grid('Al Raqee', '2026-09')['rows'])
+    service.update_roster_rule(rule['id'], {'rotation_pattern': 'inherit'})
+    assert service.get_roster_grid('Al Raqee', '2026-09')['rows'] == []
+    service.generate_roster('Al Raqee', '2026-09')
+    assert any(row['assignedShift'] == 0 for row in service.get_roster_grid('Al Raqee', '2026-09')['rows'])

@@ -14,6 +14,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from .roster import roster_row_sort_key
+
 ReportLanguage = Literal["ar", "en"]
 
 _AR_DAYS_SHORT = ("اث", "ثل", "أر", "خم", "جم", "سب", "أح")  # Mon..Sun
@@ -64,7 +66,7 @@ def _labels(lang: ReportLanguage) -> dict[str, str]:
             "employee": "الموظف",
             "jobFamily": "العائلة الوظيفية",
             "laneType": "نوع المسار",
-            "assignedShift": "المناوبة الثابتة",
+            "assignedShift": "المناوبة",
             "warnJobFamily": "العائلة الوظيفية",
             "warnLaneType": "نوع المسار",
             "warnShift": "المناوبة",
@@ -87,7 +89,7 @@ def _labels(lang: ReportLanguage) -> dict[str, str]:
         "employee": "Employee",
         "jobFamily": "Job family",
         "laneType": "Lane type",
-        "assignedShift": "Fixed shift",
+        "assignedShift": "Shift",
         "warnJobFamily": "Job family",
         "warnLaneType": "Lane type",
         "warnShift": "Shift",
@@ -103,6 +105,8 @@ def _labels(lang: ReportLanguage) -> dict[str, str]:
 
 
 def _shift_label(shift_num: int, shift_hours: dict, lang: ReportLanguage) -> str:
+    if shift_num == 0:
+        return "متغيرة حسب اليوم" if lang == "ar" else "Varies by day"
     code = {1: "D", 2: "S", 3: "N"}.get(shift_num, str(shift_num))
     hours = shift_hours.get(str(shift_num))
     if not hours:
@@ -132,7 +136,7 @@ def build_roster_xlsx(
 
     days: list[str] = grid["days"]
     rows: list[dict[str, Any]] = sorted(
-        grid["rows"], key=lambda r: (r["jobFamily"], r["laneType"], r["employeeCode"])
+        grid["rows"], key=roster_row_sort_key
     )
     warnings: list[dict[str, Any]] = grid.get("warnings", [])
     shift_hours = grid.get("shiftHours", {})

@@ -111,20 +111,16 @@ def test_create_scenario_permissions(flow, role, status):
 
 
 @pytest.mark.parametrize('role,status', [('admin',200),('operator',403),('manager',403),(None,401)])
-def test_upload_permissions_and_full_replacement(flow, role, status):
-    employee = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee','Passenger','Inspector',22,23,24,20]])
+def test_upload_permissions_and_port_scoped_replacement(flow, role, status):
+    employee = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee','Passenger','Inspector',22,23,24,104,20]])
     port = csv_file(PORT_COLUMNS, [['Al Raqee','Passenger','Arrival','Common','Registration',1,8,60,15,1,'Inspector']])
     response = flow.client.post('/api/upload/qmo-resources', headers={'x-test-role':role} if role else {}, files={'real_port':('port.csv',port,'text/csv'),'real_employee':('employee.csv',employee,'text/csv')})
     assert response.status_code == status
     with flow.factory() as session:
-        # PortConfig still fully replaces the baseline (unscoped). The
-        # roster/employee upload is scoped to only the ports it mentions
-        # (see resource_upload.replace_resources) -- Al Khafji's employee
-        # row, set up directly by this fixture rather than via the roster,
-        # is left untouched either way.
+        # Both uploads replace only the ports mentioned; other ports survive.
         ports = session.query(PortConfig).filter_by(scenario_id=flow.ids['baseline']).all()
-        assert len(ports) == (1 if status == 200 else 2)
-        assert ports[0].num_lanes == (8 if status == 200 else 4)
+        assert len(ports) == 2
+        assert next(p for p in ports if p.port_name == 'Al Raqee').num_lanes == (8 if status == 200 else 4)
         raqee = session.query(Employee).filter_by(scenario_id=flow.ids['baseline'], port_name='Al Raqee').one()
         khafji = session.query(Employee).filter_by(scenario_id=flow.ids['baseline'], port_name='Al Khafji').one()
         assert raqee.shift_1 == (22 if status == 200 else 10)
@@ -139,7 +135,7 @@ def test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload(flow):
     # service.update_employee/update_port_config, which are for what-if
     # scenarios only (baseline is read-only there, see service.py).
     port = csv_file(PORT_COLUMNS, [['Al Raqee', 'Passenger', 'Arrival', 'Common', 'Registration', 1, 6, 60, 15, 1, 'Inspector']])
-    employee = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee', 'Passenger', 'Inspector', 15, 15, 15, 20]])
+    employee = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee', 'Passenger', 'Inspector', 15, 15, 15, 68, 20]])
     resp = flow.client.post(
         '/api/upload/qmo-resources', headers={'x-test-role': 'admin'},
         files={'real_port': ('port.csv', port, 'text/csv'), 'real_employee': ('employee.csv', employee, 'text/csv')},
@@ -153,7 +149,7 @@ def test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload(flow):
         assert session.query(PortConfig).filter_by(scenario_id=new).one().num_lanes == 6
         eid = session.query(Employee).filter_by(scenario_id=new).one().id
     service.update_employee(new,eid,{'shift_1':7})
-    replacement = csv_file(EMPLOYEE_COLUMNS,[['Al Raqee','Passenger','Inspector',20,20,20,20]])
+    replacement = csv_file(EMPLOYEE_COLUMNS,[['Al Raqee','Passenger','Inspector',20,20,20,90,20]])
     response = flow.client.post('/api/upload/qmo-resources',headers={'x-test-role':'admin'},files={'real_employee':('employee.csv',replacement,'text/csv')})
     assert response.status_code == 200
     newest = service.create_scenario(owner_user_id='owner',port_cd=35,port_name='Al Raqee')['id']
@@ -179,7 +175,7 @@ def test_recalculation_preserves_saved_baseline_edits_and_scenario_inputs(flow, 
     # Baseline changes only via upload now -- see the note in
     # test_old_scenario_keeps_values_new_scenario_inherits_edits_and_upload.
     port = csv_file(PORT_COLUMNS, [['Al Raqee', 'Passenger', 'Arrival', 'Common', 'Registration', 1, 6, 60, 15, 1, 'Inspector']])
-    employee_csv = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee', 'Passenger', 'Inspector', 15, 15, 15, 20]])
+    employee_csv = csv_file(EMPLOYEE_COLUMNS, [['Al Raqee', 'Passenger', 'Inspector', 15, 15, 15, 68, 20]])
     resp = flow.client.post(
         '/api/upload/qmo-resources', headers={'x-test-role': 'admin'},
         files={'real_port': ('port.csv', port, 'text/csv'), 'real_employee': ('employee.csv', employee_csv, 'text/csv')},
@@ -230,3 +226,28 @@ def test_admin_selected_port_calculation_scope(flow,monkeypatch):
     response = flow.client.post(f"/api/qmo/scenarios/{flow.ids['baseline']}/calculate",headers={'x-test-role':'admin'},params={'port_cd':44,'date':'2026-03-18'})
     assert response.status_code == 200
     assert calls == [(flow.ids['baseline'],{'port_name':'Al Khafji','date':'2026-03-18'})]
+
+
+@pytest.mark.parametrize('role,status', [('admin', 200), ('operator', 403), ('manager', 403), (None, 401)])
+def test_roster_baseline_employee_edit_permissions(flow, role, status):
+    with flow.factory() as session:
+        employee_id = session.query(Employee).filter_by(scenario_id=flow.ids['baseline'], port_name='Al Raqee').one().id
+    response = flow.client.patch(
+        f'/api/qmo/baseline-employees/{employee_id}',
+        headers={'x-test-role': role} if role else {},
+        json={'shift_1': 10, 'shift_2': 10, 'shift_3': 10, 'total_employees': 45, 'productivity_per_hour': 30},
+    )
+    assert response.status_code == status, response.text
+    with flow.factory() as session:
+        employee = session.get(Employee, employee_id)
+        assert employee.total_employees == (45 if role == 'admin' else None)
+
+
+def test_roster_baseline_edit_cannot_modify_a_custom_scenario(flow):
+    with flow.factory() as session:
+        employee_id = session.query(Employee).filter_by(scenario_id=flow.ids['own']).first().id
+    response = flow.client.patch(
+        f'/api/qmo/baseline-employees/{employee_id}', headers={'x-test-role': 'admin'},
+        json={'shift_1': 10, 'shift_2': 10, 'shift_3': 10, 'total_employees': 45, 'productivity_per_hour': 30},
+    )
+    assert response.status_code == 400

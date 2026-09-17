@@ -71,7 +71,7 @@ def test_temporary_roster_counts_do_not_change_baseline(tmp_path, monkeypatch):
         session.flush()
         session.add(Employee(
             scenario_id=baseline.id, port_name="Al Raqee", lane_type="Passenger",
-            employee_role="Inspector", shift_1=10, shift_2=0, shift_3=0,
+            employee_role="Inspector", shift_1=10, shift_2=0, shift_3=0, total_employees=10,
         ))
         rule = QMORosterRule(
             port_name="Al Raqee", lane_type="Passenger", job_family="Inspector",
@@ -86,7 +86,7 @@ def test_temporary_roster_counts_do_not_change_baseline(tmp_path, monkeypatch):
     }})
     grid = service.get_roster_grid("Al Raqee", "2026-09")
 
-    assert len(grid["rows"]) == 6
+    assert len(grid["rows"]) == 10  # Override changes minimums, never the uploaded pool.
     with factory() as session:
         baseline_employee = session.query(Employee).filter_by(scenario_id=baseline_id).one()
         assert baseline_employee.shift_1 == 10

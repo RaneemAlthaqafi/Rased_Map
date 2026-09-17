@@ -1,5 +1,7 @@
 "use client";
 
+import { QmoRosterRulesEditor } from "./QmoRosterRulesEditor";
+
 import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   downloadQmoRosterReport,
@@ -14,6 +16,7 @@ import {
 type Lang = "ar" | "en";
 
 interface Props {
+  canEditSettings?: boolean;
   portName: string;
   lang: Lang;
   canGenerate: boolean;
@@ -93,7 +96,7 @@ function dayNumber(date: string): string {
   return date.slice(-2);
 }
 
-export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
+export function QmoShiftRosterTable({ portName, lang, canGenerate, canEditSettings = false }: Props) {
   const L = LABELS[lang];
   const [month, setMonth] = useState(defaultMonth());
   const [grid, setGrid] = useState<QmoRosterGridResponse | null>(null);
@@ -102,7 +105,8 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rules, setRules] = useState<QmoRosterRuleRow[]>([]);
-  const [counts, setCounts] = useState<Record<number, [number, number, number]>>({});
+  const [summaryDate, setSummaryDate] = useState("");
+  const [settingsPending, setSettingsPending] = useState(false);
 
   const load = useCallback(async () => {
     if (!portName || !month) return;
@@ -115,7 +119,7 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
       ]);
       setGrid(data);
       setRules(rosterRules);
-      setCounts(Object.fromEntries(rosterRules.map((rule) => [rule.id, [rule.shift1Min, rule.shift2Min, rule.shift3Min]])));
+      setSummaryDate(current => data.days.includes(current) ? current : data.days[0] ?? "");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -133,10 +137,7 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const overrides = Object.fromEntries(Object.entries(counts).map(([id, values]) => [Number(id), {
-        shift_1_min: values[0], shift_2_min: values[1], shift_3_min: values[2],
-      }]));
-      await generateQmoRoster({ port_name: portName, month }, overrides);
+      await generateQmoRoster({ port_name: portName, month });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -158,33 +159,6 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
     }
   }
 
-  async function loadTemporaryCounts(file: File) {
-    setError(null);
-    try {
-      const lines = (await file.text()).split(/\r?\n/).filter((line) => line.trim());
-      const cells = lines.map((line) => line.split(",").map((value) => value.trim().replace(/^"|"$/g, "")));
-      const header = cells.shift() ?? [];
-      const column = (name: string) => header.indexOf(name);
-      const roleIndex = column("Employee Roles");
-      const laneIndex = column("Lane Type (Trucks / Passenger Vehicles)");
-      const shifts = [column("Shift 1"), column("Shift 2"), column("Shift 3")];
-      if (roleIndex < 0 || laneIndex < 0 || shifts.some((index) => index < 0)) {
-        throw new Error("CSV must contain Employee Roles, Lane Type, Shift 1, Shift 2, and Shift 3 columns");
-      }
-      setCounts((current) => {
-        const next = { ...current };
-        for (const row of cells) {
-          const rule = rules.find((item) => item.jobFamily === row[roleIndex] && item.laneType === row[laneIndex]);
-          if (!rule) continue;
-          next[rule.id] = shifts.map((index) => Math.max(0, Number(row[index]) || 0)) as [number, number, number];
-        }
-        return next;
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }
-
   const shiftHoursLabel = useMemo(() => {
     if (!grid) return null;
     const fmt = (h: number) => `${String(h).padStart(2, "0")}:00`;
@@ -203,21 +177,30 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
     [grid],
   );
 
+  const staffingReady = !loading && !error && rules.length > 0 && rules.every(row => row.totalEmployees != null);
+
   if (!portName) return null;
 
   return (
     <div className="qmo-roster-table">
-      <div className="qmo-detail-toolbar" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <QmoRosterRulesEditor key={portName} portName={portName} lang={lang} canEdit={canEditSettings} onSettingsSaved={load} onPendingChange={setSettingsPending} />
+      {!loading && !error && !staffingReady && <div className="qmo-roster-upload-needed" role="alert">
+        <strong>{lang === "ar" ? "الخطوة التالية: استكمال بيانات الموظفين" : "Next step: complete employee staffing"}</strong>
+        <p>{lang === "ar" ? "إجمالي الموظفين غير مكتمل. يمكن للمشرف إدخاله عبر «تعديل» أعلاه أو رفع CSV يتضمن Total Employees. النتائج القديمة مخفية حتى تكتمل البيانات." : "Total Employees is missing. Admins can enter it using Edit above or upload CSV including Total Employees. Previous results are hidden until staffing is complete."}</p>
+        {canEditSettings ? <button type="button" onClick={() => { const input = document.getElementById("roster-csv-file"); input?.scrollIntoView({ behavior: "smooth", block: "center" }); input?.focus(); }}>{lang === "ar" ? "تحميل ملف CSV هنا" : "Load CSV on this page"}</button> : <p>{lang === "ar" ? "اطلب من المشرف تحديث ملف الموظفين." : "Ask your administrator to update the employee file."}</p>}
+      </div>}
+      <h3 className="qmo-roster-step">{lang === "ar" ? "٣. اختيار الشهر وتوليد الجدول" : "3. Select the month and generate"}</h3>
+      <div className="qmo-detail-toolbar qmo-roster-controls">
         <label>
           {L.month}
           <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
         </label>
         {canGenerate && (
-          <button type="button" disabled={busy || loading} onClick={generate}>
+          <button type="button" disabled={busy || !staffingReady || settingsPending} onClick={generate}>
             {busy ? L.generating : L.generate}
           </button>
         )}
-        {grid && grid.rows.length > 0 && (
+        {staffingReady && grid && grid.rows.length > 0 && (
           <button
             type="button"
             disabled={exporting || loading}
@@ -229,27 +212,17 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
         )}
       </div>
 
-      {canGenerate && rules.length > 0 && (
-        <div className="qmo-table-wrap">
-          <p>{lang === "ar" ? "أعداد مؤقتة لهذا التوليد فقط — لن تغيّر بيانات QMO المعتمدة." : "Temporary counts for this generation only — QMO baseline data will not change."}</p>
-          <label className="qmo-file-field">
-            <span>{lang === "ar" ? "تحميل أعداد مؤقتة من CSV" : "Load temporary counts from CSV"}</span>
-            <input type="file" accept=".csv,text/csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void loadTemporaryCounts(file); }} />
-          </label>
-          <table className="qmo-table">
-            <thead><tr><th>{L.jobFamily}</th><th>{lang === "ar" ? "المناوبة 1" : "Shift 1"}</th><th>{lang === "ar" ? "المناوبة 2" : "Shift 2"}</th><th>{lang === "ar" ? "المناوبة 3" : "Shift 3"}</th></tr></thead>
-            <tbody>{rules.map((rule) => <tr key={rule.id}><td>{rule.jobFamily} · {rule.laneType}</td>{[0, 1, 2].map((index) => <td key={index}><input type="number" min="0" value={counts[rule.id]?.[index] ?? 0} onChange={(event) => setCounts((current) => { const next = [...(current[rule.id] ?? [0, 0, 0])] as [number, number, number]; next[index] = Math.max(0, Number(event.target.value) || 0); return { ...current, [rule.id]: next }; })} /></td>)}</tr>)}</tbody>
-          </table>
-        </div>
-      )}
-
       {error && <p className="qmo-error">{error}</p>}
       {loading && <p>{L.loading}</p>}
 
-      {!loading && grid && grid.rows.length === 0 && <p className="qmo-empty-cell">{L.empty}</p>}
+      {staffingReady && grid && grid.rows.length === 0 && <p className="qmo-empty-cell">{L.empty}</p>}
 
-      {!loading && grid && grid.rows.length > 0 && (
+      {staffingReady && grid && grid.rows.length > 0 && (
         <>
+          {!!grid.dailySummary?.length && <div className="qmo-table-wrap">
+            <label className="qmo-roster-summary-date">{lang === "ar" ? "ملخص التغطية اليومية" : "Daily coverage summary"} <select value={summaryDate} onChange={e => setSummaryDate(e.target.value)}>{grid.days.map(day => <option key={day} value={day}>{day}</option>)}</select></label>
+            <table className="qmo-table"><thead><tr>{(lang === "ar" ? ["نوع المسار / الدور", "الإجمالي", "راحة دورية", "المتاح", "الحد الأدنى", "الفائض", "العجز"] : ["Lane / Role", "Total", "Scheduled rest", "Available", "Minimum", "Surplus", "Shortage"]).map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{grid.dailySummary.filter(row => row.date === summaryDate).map(row => <tr key={row.ruleId}><td>{row.laneType === "Cargo" ? (lang === "ar" ? "شاحنات" : "Cargo") : (lang === "ar" ? "مركبات" : "Passenger")} · {row.jobFamily}</td><td>{row.totalEmployees}</td><td>{row.resting}</td><td>{row.available}</td><td>{row.minimum}</td><td>{row.surplus}</td><td>{row.shortage}</td></tr>)}</tbody></table>
+          </div>}
           <div className="qmo-table-wrap" style={{ overflowX: "auto" }}>
             <table className="qmo-table qmo-roster-grid">
               <thead>
@@ -294,7 +267,9 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate }: Props) {
                         </td>
                         <td>
                           {shiftHoursLabel
-                            ? row.assignedShift === 1
+                            ? row.assignedShift === 0
+                              ? (lang === "ar" ? "متغيرة حسب اليوم" : "Varies by day")
+                              : row.assignedShift === 1
                               ? shiftHoursLabel.D
                               : row.assignedShift === 2
                                 ? shiftHoursLabel.S

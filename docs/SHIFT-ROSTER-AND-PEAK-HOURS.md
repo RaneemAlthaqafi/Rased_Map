@@ -1,3 +1,5 @@
+> Updated data ownership and peak semantics: see [BRANCH-CONSISTENCY-REVIEW.md](BRANCH-CONSISTENCY-REVIEW.md). The earlier design below is historical where it describes nonzero-hour averages, rule-owned productivity, or derived employee totals.
+
 # Shift Roster & Consistent Peak-Hour Detection
 
 ## Purpose

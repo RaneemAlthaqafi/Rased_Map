@@ -1,0 +1,121 @@
+{
+  "source": "/home/eman/WorkSpace/Rased_Map/data/local-flow/rased.sqlite3",
+  "output_directory": "/tmp/rased-verification-rb2ufgbu",
+  "data_note": "Existing uploaded forecast; explicit synthetic workforce totals (20 per group). Not a certified operational roster.",
+  "port": "Al Raqee",
+  "month": "2026-09",
+  "source_database_modified": false,
+  "forecast_rows_for_port": 2880,
+  "csv_preview_save_and_invalid_upload": "passed",
+  "qmo_comparison": {
+    "origin/staging": {
+      "rows": 5760,
+      "metrics": {
+        "peak_factor": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        },
+        "ideal_lanes": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        },
+        "employees_assigned": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        },
+        "vehicles_to_wait": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        },
+        "sustained_peak": {
+          "different_rows": 0
+        },
+        "suggested_extra_staff": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        }
+      }
+    },
+    "HEAD": {
+      "rows": 5760,
+      "metrics": {
+        "peak_factor": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        },
+        "ideal_lanes": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        },
+        "employees_assigned": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        },
+        "vehicles_to_wait": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        },
+        "sustained_peak": {
+          "different_rows": 0
+        },
+        "suggested_extra_staff": {
+          "different_rows": 0,
+          "max_absolute_difference": 0.0
+        }
+      }
+    }
+  },
+  "comparison_adapter": "Legacy engines receive identical dates formatted as DD-Mon-YY, which staging requires.",
+  "qmo_calculation": {
+    "scenario_id": 1,
+    "port": "Al Raqee",
+    "lanes_rows": 5760,
+    "daily_metrics_rows": 120,
+    "shift_summary_rows": 90,
+    "dates_processed": 30,
+    "duration_ms": 21950
+  },
+  "map_qmo_peak_comparison": {
+    "checked_lane_rows": 2880,
+    "max_absolute_error": 0.0
+  },
+  "fixed": {
+    "employees": 80,
+    "assignments": 2400,
+    "coverage_warning_count": 0,
+    "total_daily_gap": 0,
+    "excel_bytes": 14240,
+    "repeat_generation_identical": true
+  },
+  "rotate_after_rest": {
+    "employees": 80,
+    "assignments": 2400,
+    "coverage_warning_count": 92,
+    "total_daily_gap": 140,
+    "excel_bytes": 17431,
+    "repeat_generation_identical": true
+  },
+  "peak_shifts": [
+    {
+      "lane": "Cargo",
+      "role": "Inspector",
+      "shift": 2
+    },
+    {
+      "lane": "Cargo",
+      "role": "Registration Officer",
+      "shift": 2
+    },
+    {
+      "lane": "Passenger",
+      "role": "Inspector",
+      "shift": 2
+    },
+    {
+      "lane": "Passenger",
+      "role": "Registration Officer",
+      "shift": 2
+    }
+  ],
+  "edit_invalidation_and_scenario_isolation": "passed"
+}

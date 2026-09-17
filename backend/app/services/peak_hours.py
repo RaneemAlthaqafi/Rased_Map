@@ -1,23 +1,16 @@
-"""Shared "is this hour a peak hour" definition, used consistently by the
-QMO engine, the auto-generated shift roster, and the Rased dashboard's
-upcoming-peaks widget.
+"""Canonical hourly peak definition for forecast, QMO and roster.
 
-QMO's engine (qmo_real_config.py) computes peak_factor as RATIO * 24, where
-RATIO is each hour's share of that day's total volume. That is mathematically
-identical to `hour_value / day_average` (since day_average = day_total / 24),
-so this module works directly off a list of hourly values -- it doesn't need
-a RATIO column, and applies the same definition whether the values come from
-the canonical volume forecast table shared by QMO, Map, and roster.
-
-Definition (matches QMO's existing `enrich_sustained_peak`):
-  - peak_factor(hour) = hour_value / mean(nonzero hourly values that day)
-  - an hour is "instantaneously" peak if peak_factor >= threshold (default 1.3)
-  - an hour is "sustained peak" only if it's part of a run of MORE THAN
-    min_consecutive_hours (default 2, i.e. 3+ hours) of instantaneous peaks
+Factor = forecast volume / mean of observed hourly volumes, including zeros.
+Factors are rounded to two decimals before threshold comparison, preserving
+QMO’s existing boundary rule. Missing hours break consecutive peak runs.
+Sustained means more than the configured minimum (default 2: three hours).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
 
 DEFAULT_PEAK_FACTOR_THRESHOLD = 1.3
 DEFAULT_MIN_CONSECUTIVE_HOURS = 2
@@ -33,14 +26,14 @@ class HourPeakInfo:
 
 
 def compute_peak_factors(hourly_values: dict[int, float]) -> dict[int, float]:
-    """hour -> peak_factor (value / mean of nonzero hourly values)."""
-    nonzero = [v for v in hourly_values.values() if v and v > 0]
-    if not nonzero:
+    """hour -> factor relative to observed hours, including zero traffic."""
+    observed = list(hourly_values.values())
+    if not observed:
         return {hour: 0.0 for hour in hourly_values}
-    avg = sum(nonzero) / len(nonzero)
+    avg = sum(observed) / len(observed)
     if avg <= 0:
         return {hour: 0.0 for hour in hourly_values}
-    return {hour: (value / avg if value else 0.0) for hour, value in hourly_values.items()}
+    return {hour: round(value / avg, 2) if value else 0.0 for hour, value in hourly_values.items()}
 
 
 def compute_hour_peaks(
@@ -64,6 +57,9 @@ def compute_hour_peaks(
                 sustained[h] = True
 
     for hour in hours:
+        if streak and hour != streak[-1] + 1:
+            flush_streak()
+            streak.clear()
         if instantaneous[hour]:
             streak.append(hour)
         else:
@@ -93,7 +89,7 @@ def busiest_window(
     """Given hour windows like QMO's shifts [(7,15,"Shift 1"), (15,23,"Shift 2"),
     (23,7,"Shift 3")], return the window name with the most sustained-peak
     hours (ties broken by mean peak_factor). Returns None if there's no data."""
-    if not hourly_values:
+    if not hourly_values or not any(value > 0 for value in hourly_values.values()):
         return None
     peaks = compute_hour_peaks(hourly_values, threshold=threshold, min_consecutive_hours=min_consecutive_hours)
     by_hour = {p.hour: p for p in peaks}
@@ -116,3 +112,12 @@ def busiest_window(
             best_score = score
             best_name = name
     return best_name
+
+
+def configured_peak_options() -> dict:
+    """Read the same QMO configuration used by its sustained-peak calculation."""
+    config_path = Path(os.getenv("QMO_CONFIG_PATH", str(Path(__file__).parent / "qmo/config/config.json")))
+    config = json.loads(config_path.read_text())
+    settings = config.get("sustained_peak", {})
+    return {"threshold": settings.get("peak_factor_threshold", DEFAULT_PEAK_FACTOR_THRESHOLD),
+            "min_consecutive_hours": settings.get("min_consecutive_hours", DEFAULT_MIN_CONSECUTIVE_HOURS)}

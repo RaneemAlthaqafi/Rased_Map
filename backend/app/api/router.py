@@ -617,7 +617,7 @@ def forecast_hourly(
     hourly_values = {
         r["hour"]: r["predicted"] for r in rows if r.get("predicted") is not None
     }
-    peaks_by_hour = {p.hour: p for p in peak_hours.compute_hour_peaks(hourly_values)}
+    peaks_by_hour = {p.hour: p for p in peak_hours.compute_hour_peaks(hourly_values, **peak_hours.configured_peak_options())}
     for r in rows:
         info = peaks_by_hour.get(r["hour"])
         if info is not None:
@@ -995,7 +995,7 @@ def qmo_update_employee(
     if auth_store.is_admin(_current_user(request)):
         raise HTTPException(
             status_code=403,
-            detail="Administrators manage staffing via file upload (POST /upload/qmo-resources), not direct edits",
+            detail="Administrators manage baseline staffing through the roster employee editor or CSV upload",
         )
     _, allowed_port_name = _qmo_port_for_request(request, port_cd=scenario.get("port_cd"))
     try:
@@ -1009,6 +1009,34 @@ def qmo_update_employee(
         raise HTTPException(status_code=403, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.patch("/qmo/baseline-employees/{employee_id}")
+def qmo_update_baseline_employee(request: Request, employee_id: int, payload: dict = Body(...)):
+    """Admin update of baseline staffing; same validation as the employee CSV."""
+    _require_qmo_admin(request)
+    from ..services.qmo.resource_upload import update_baseline_employee
+    try:
+        return update_baseline_employee(employee_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/qmo/roster/import")
+async def qmo_import_roster_csv(
+    request: Request, port_name: str = Query(...), preview: bool = Query(True), file: UploadFile = File(...),
+):
+    _require_qmo_admin(request)
+    if not (file.filename or "").lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Select a CSV file")
+    content = await file.read(10 * 1024 * 1024 + 1)
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="CSV must be 10 MB or smaller")
+    from ..services.qmo.roster_upload import import_roster_csv
+    try:
+        return import_roster_csv(content, port_name, preview=preview)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/qmo/roster-rules")
