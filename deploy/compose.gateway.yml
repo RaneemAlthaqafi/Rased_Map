@@ -62,6 +62,7 @@ services:
       HOSTNAME: 0.0.0.0
       PORT: "3000"
       RASED_BACKEND_URL: http://production-backend:8000
+      CARTO_BASEMAP_API_KEY: ${CARTO_BASEMAP_API_KEY:-}
     expose:
       - "3000"
     depends_on:
@@ -222,6 +223,7 @@ services:
       HOSTNAME: 0.0.0.0
       PORT: "3000"
       RASED_BACKEND_URL: http://staging-backend:8000
+      CARTO_BASEMAP_API_KEY: ${CARTO_BASEMAP_API_KEY:-}
     expose:
       - "3000"
     # Direct staging access (in addition to edge routing): host 18080 -> 3000.
