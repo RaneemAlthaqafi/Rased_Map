@@ -294,12 +294,99 @@ export interface QmoEmployeeRow {
   shift3: number;
 }
 
-export interface QmoImportResult {
-  status: "imported";
-  baseline_id: number;
-  port_config_rows?: number;
-  employee_rows?: number;
-  volume_rows?: number;
+export interface QmoRosterRuleRow {
+  rotationPattern?: "inherit" | "fixed" | "rotate_after_rest";
+  id: number;
+  employeeId: number;
+  portName: string;
+  laneType: string;
+  jobFamily: string;
+  shift1Min: number;
+  shift2Min: number;
+  shift3Min: number;
+  totalEmployees: number | null;
+  peakShiftSource?: "volume" | "default";
+  onLeaveMin: number | null;
+  onLeaveMax: number | null;
+  withoutLeaveCount: number | null;
+  surplusCount: number;
+  productivityPerHour: number | null;
+  peakShift: 1 | 2 | 3;
+  notes: string | null;
+}
+
+export interface QmoRosterSurplusSuggestion {
+  ruleId: number;
+  portName: string;
+  suggestedSurplus: number;
+  currentSurplus: number;
+  peakShift: 1 | 2 | 3;
+  productivityPerEmployee: number | null;
+  peakHourVolume: number | null;
+  baselineHourlyVolume: number | null;
+  reasoning: string;
+  needsHumanReview: boolean;
+  reviewReasons: string[];
+}
+
+export interface QmoRosterPortSettings {
+  rotationPattern: "fixed" | "rotate_after_rest";
+  cycleStartDate: string;
+  portName: string;
+  workDays: number;
+  restDays: number;
+}
+
+export type QmoRosterShiftCode = "D" | "S" | "N" | "REST";
+
+export interface QmoRosterShiftHours {
+  "1": { start: number; end: number };
+  "2": { start: number; end: number };
+  "3": { start: number; end: number };
+}
+
+export interface QmoRosterWarning {
+  ruleId: number;
+  laneType: string;
+  jobFamily: string;
+  shift: 1 | 2 | 3;
+  date: string;
+  required: number;
+  available: number;
+  gap: number;
+}
+
+export interface QmoRosterEmployeeRow {
+  ruleId: number;
+  laneType: string;
+  jobFamily: string;
+  employeeCode: string;
+  assignedShift: 0 | 1 | 2 | 3;
+  cells: Record<string, QmoRosterShiftCode>;
+}
+
+export interface QmoRosterDailySummary {
+  ruleId: number; laneType: string; jobFamily: string; date: string;
+  totalEmployees: number; resting: number; available: number; minimum: number; surplus: number; shortage: number;
+}
+
+export interface QmoRosterGridResponse {
+  dailySummary?: QmoRosterDailySummary[];
+  portName: string;
+  month: string;
+  shiftHours: QmoRosterShiftHours;
+  days: string[];
+  rows: QmoRosterEmployeeRow[];
+  warnings: QmoRosterWarning[];
+}
+
+export interface QmoRosterGenerateResponse {
+  portName: string;
+  month: string;
+  rulesProcessed: number;
+  assignmentsCreated: number;
+  shiftHours: QmoRosterShiftHours;
+  warnings: QmoRosterWarning[];
 }
 
 export interface EventsUploadResult {
@@ -323,6 +410,11 @@ export interface HourlyForecastPoint {
   date: string;
   hour: number;
   predicted: number | null;
+  // Shared peak-hour definition (also used by QMO and the shift roster),
+  // computed server-side from this same day's hourly values.
+  peak_factor: number | null;
+  is_peak_hour: boolean | null;
+  sustained_peak: boolean | null;
 }
 
 export interface ForecastPoint {
@@ -1136,22 +1228,189 @@ export async function updateQmoEmployee(
   return res.json();
 }
 
-export async function syncQmoRasedVolume(): Promise<unknown> {
-  const res = await rasedFetch(`${API_BASE}/api/qmo/sync/rased-volume`, { method: "POST" });
-  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO sync"));
+export async function fetchQmoPortEmployeeRoles(portName: string): Promise<string[]> {
+  const sp = new URLSearchParams({ port_name: portName });
+  return fetchJson<string[]>(`${API_BASE}/api/qmo/port-employee-roles?${sp.toString()}`);
+}
+
+export async function updateBaselineEmployee(employeeId: number, payload: {
+  shift_1: number; shift_2: number; shift_3: number; total_employees: number; productivity_per_hour: number;
+}): Promise<unknown> {
+  const response = await rasedFetch(`${API_BASE}/api/qmo/baseline-employees/${employeeId}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error(await apiErrorMessage(response, "Employee save"));
+  return response.json();
+}
+
+export interface RosterCsvPreview {
+  portName: string; workDays: number; restDays: number; saved: boolean;
+  rows: { port_name: string; lane_type: string; job_family: string; shift_1_min: number; shift_2_min: number; shift_3_min: number; total_employees: number; productivity_per_hour: number }[];
+}
+
+export async function uploadRosterCsv(portName: string, file: File, preview = true): Promise<RosterCsvPreview> {
+  const body = new FormData();
+  body.append("file", file);
+  const query = new URLSearchParams({ port_name: portName, preview: String(preview) });
+  const response = await rasedFetch(`${API_BASE}/api/qmo/roster/import?${query}`, { method: "POST", body });
+  if (!response.ok) throw new Error(await apiErrorMessage(response, "Roster CSV"));
+  return response.json();
+}
+
+export async function fetchQmoRosterRules(
+  params?: { port_name?: string },
+): Promise<QmoRosterRuleRow[]> {
+  const sp = new URLSearchParams();
+  if (params?.port_name) sp.set("port_name", params.port_name);
+  const qs = sp.toString();
+  return fetchJson<QmoRosterRuleRow[]>(
+    `${API_BASE}/api/qmo/roster-rules${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export async function createQmoRosterRule(
+  payload: {
+    port_name: string;
+    lane_type: string;
+    job_family: string;
+    shift_1_min?: number;
+    shift_2_min?: number;
+    shift_3_min?: number;
+    total_employees?: number;
+    on_leave_min?: number | null;
+    on_leave_max?: number | null;
+    without_leave_count?: number | null;
+    surplus_count?: number;
+    productivity_per_hour?: number | null;
+    notes?: string | null;
+  },
+): Promise<QmoRosterRuleRow> {
+  const res = await rasedFetch(`${API_BASE}/api/qmo/roster-rules`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO roster rule create"));
   return res.json();
 }
 
-export async function uploadQmoData(files: {
-  employee_file?: File;
-  volume_file?: File;
-}): Promise<QmoImportResult> {
-  const form = new FormData();
-  if (files.employee_file) form.append("employee_file", files.employee_file);
-  if (files.volume_file) form.append("volume_file", files.volume_file);
-  const res = await rasedFetch(`${API_BASE}/api/qmo/data/import`, { method: "POST", body: form });
-  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO upload"));
+export async function updateQmoRosterRule(
+  ruleId: number,
+  payload: Partial<{
+    shift_1_min: number;
+    shift_2_min: number;
+    shift_3_min: number;
+    total_employees: number;
+    on_leave_min: number | null;
+    on_leave_max: number | null;
+    without_leave_count: number | null;
+    surplus_count: number;
+    productivity_per_hour: number | null;
+    rotation_pattern: string;
+    notes: string | null;
+  }>,
+): Promise<unknown> {
+  const res = await rasedFetch(`${API_BASE}/api/qmo/roster-rules/${ruleId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO roster rule save"));
   return res.json();
+}
+
+export async function deleteQmoRosterRule(ruleId: number): Promise<unknown> {
+  const res = await rasedFetch(`${API_BASE}/api/qmo/roster-rules/${ruleId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO roster rule delete"));
+  return res.json();
+}
+
+export async function fetchQmoRosterSurplusSuggestion(
+  ruleId: number,
+): Promise<QmoRosterSurplusSuggestion> {
+  return fetchJson<QmoRosterSurplusSuggestion>(
+    `${API_BASE}/api/qmo/roster-rules/${ruleId}/surplus-suggestion`,
+  );
+}
+
+export async function fetchQmoRosterPortSettings(
+  portName: string,
+): Promise<QmoRosterPortSettings> {
+  const sp = new URLSearchParams({ port_name: portName });
+  return fetchJson<QmoRosterPortSettings>(
+    `${API_BASE}/api/qmo/roster-port-settings?${sp.toString()}`,
+  );
+}
+
+export async function updateQmoRosterPortSettings(
+  portName: string,
+  payload: Partial<{ work_days: number; rest_days: number; rotation_pattern: string; cycle_start_date: string }>,
+): Promise<QmoRosterPortSettings> {
+  const sp = new URLSearchParams({ port_name: portName });
+  const res = await rasedFetch(
+    `${API_BASE}/api/qmo/roster-port-settings?${sp.toString()}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO roster port settings save"));
+  return res.json();
+}
+
+export async function generateQmoRoster(
+  params: { port_name: string; month: string },
+  overrides?: Record<number, { shift_1_min: number; shift_2_min: number; shift_3_min: number }>,
+): Promise<QmoRosterGenerateResponse> {
+  const sp = new URLSearchParams({ port_name: params.port_name, month: params.month });
+  const res = await rasedFetch(
+    `${API_BASE}/api/qmo/roster/generate?${sp.toString()}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(overrides ?? {}),
+    },
+  );
+  if (!res.ok) throw new Error(await apiErrorMessage(res, "QMO roster generate"));
+  return res.json();
+}
+
+export async function fetchQmoRosterGrid(
+  params: { port_name: string; month: string },
+): Promise<QmoRosterGridResponse> {
+  const sp = new URLSearchParams({ port_name: params.port_name, month: params.month });
+  return fetchJson<QmoRosterGridResponse>(
+    `${API_BASE}/api/qmo/roster?${sp.toString()}`,
+  );
+}
+
+export async function downloadQmoRosterReport(
+  params: { port_name: string; month: string },
+  lang: "ar" | "en",
+): Promise<void> {
+  const sp = new URLSearchParams({ port_name: params.port_name, month: params.month, lang });
+  const res = await rasedFetch(`${API_BASE}/api/qmo/roster/export?${sp.toString()}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(await apiErrorMessage(res, "QMO roster export"));
+  }
+
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = filenameMatch?.[1] ?? `rased-roster-${params.port_name}-${params.month}.xlsx`;
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export async function calculateQmoScenario(

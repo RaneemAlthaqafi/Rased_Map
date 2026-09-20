@@ -6,11 +6,12 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 from sqlalchemy.orm import Session
+from .. import data_store
 
 from . import qmo_real_config as qmo
 
 from .models import (
-    Scenario, PortConfig, Employee, VolumePrediction,
+    Scenario, PortConfig, Employee,
     QMOLanes, QMODailyMetrics, QMOShiftSummary,
 )
 
@@ -49,6 +50,7 @@ def _employees_to_df(session: Session, scenario_id: int, port_name: str = None) 
             if count > 0:
                 long_rows.append({
                     qmo.PORT_COL:      r.port_name,
+                    qmo.LANE_TYPE_COL: r.lane_type,
                     qmo.EMP_ROLE_COL:  r.employee_role,
                     "shift":           shift_name,
                     "count":           count,
@@ -57,27 +59,28 @@ def _employees_to_df(session: Session, scenario_id: int, port_name: str = None) 
 
 
 def _volume_to_df(session: Session, port_name: str = None) -> pd.DataFrame:
-    query = session.query(VolumePrediction)
+    source = data_store.get_forecast_dataframe()
+    if source.empty:
+        return pd.DataFrame()
     if port_name:
         port_code = qmo.PORT_NAME_TO_CODE.get(port_name)
         if port_code is not None:
-            query = query.filter(VolumePrediction.port_cd == port_code)
+            source = source[source["PORT_CD"] == port_code]
         else:
-            query = query.filter(VolumePrediction.port_name == port_name)
-
-    data = [{
-        "PORT_CD":         r.port_cd,
-        "GROUP":           r.group_id,
-        "DATE":            r.date,
-        "HOUR":            r.hour,
-        "TRAN_TYPE_NAME":  r.tran_type_name,
-        "PREDICT":         r.predict,
-        "SEGMENT":         r.segment,
-        "LOWER":           r.lower,
-        "UPPER":           r.upper,
-        "RATIO":           r.ratio,
-    } for r in query.all()]
-    return pd.DataFrame(data)
+            source = source[source["PORT_NAME"] == port_name]
+    out = source.copy()
+    out["DATE"] = out.get("DATE_STR", out.get("DATE"))
+    if "PREDICT_HOUR" in out:
+        out["PREDICT"] = out["PREDICT_HOUR"]
+    elif "TOTAL_PREDICT" in out:
+        out["PREDICT"] = out["TOTAL_PREDICT"]
+    elif "PREDICT" not in out and {"PREDICTED", "RATIO"}.issubset(out.columns):
+        out["PREDICT"] = out["PREDICTED"] * out["RATIO"]
+    if "PREDICT" not in out:
+        raise ValueError("Canonical volume data has no usable hourly prediction column")
+    if "TRAN_TYPE_NAME" not in out:
+        out["TRAN_TYPE_NAME"] = "Common"
+    return out
 
 
 def _save_lanes(session: Session, lanes_df: pd.DataFrame, scenario_id: int):
@@ -332,10 +335,13 @@ def create_scenario_from_baseline(
         session.add(Employee(
             scenario_id=new_scenario.id,
             port_name=emp.port_name,
+            lane_type=emp.lane_type,
             employee_role=emp.employee_role,
             shift_1=emp.shift_1,
             shift_2=emp.shift_2,
             shift_3=emp.shift_3,
+            total_employees=emp.total_employees,
+            productivity_per_hour=emp.productivity_per_hour,
         ))
 
     session.commit()

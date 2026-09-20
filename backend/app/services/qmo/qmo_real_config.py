@@ -21,6 +21,8 @@ import sys
 import numpy as np
 import pandas as pd
 
+from app.services.peak_hours import compute_peak_factors
+
 # ---------------------------------------------------------------------------
 # Module-level placeholders — all populated from config.json at startup.
 # ---------------------------------------------------------------------------
@@ -272,56 +274,23 @@ def _build_peak_factors(df: pd.DataFrame) -> None:
     global PEAK_FACTORS
     result = {}
 
-    # Prefer the upstream hourly distribution signal when available.
-    # A normal hour has RATIO ~= 1/24, so RATIO * 24 gives a factor around 1.0.
-    ratio_series = pd.to_numeric(df.get("RATIO"), errors="coerce") if "RATIO" in df.columns else None
-    use_ratio = ratio_series is not None and ratio_series.notna().any()
-
+    # Use the same forecast-volume definition as the hourly dashboard.
+    # RATIO may be inconsistent with explicit PREDICT and is not a second
+    # independent source of peak truth.
     for day_type, grp in df.groupby("is_weekend"):
         key = "weekend" if day_type else "weekday"
-
-        if use_ratio:
-            grp = grp.copy()
-            grp["ratio_factor"] = pd.to_numeric(grp["RATIO"], errors="coerce") * 24
-            date_ratio = (
-                grp.dropna(subset=["ratio_factor"])
-                .groupby(["port", "date", "hour"])["ratio_factor"]
-                .mean()
-                .round(2)
-            )
-            stream_date_ratio = (
-                grp.dropna(subset=["ratio_factor"])
-                .groupby(["port", "port_type", "direction", "Type/Track", "date", "hour"])["ratio_factor"]
-                .mean()
-                .round(2)
-            )
-            stream_ratio = (
-                grp.dropna(subset=["ratio_factor"])
-                .groupby(["port", "port_type", "direction", "Type/Track", "hour"])["ratio_factor"]
-                .mean()
-                .round(2)
-            )
-            ratio = (
-                grp.dropna(subset=["ratio_factor"])
-                .groupby(["port", "hour"])["ratio_factor"]
-                .mean()
-                .round(2)
-            )
-        else:
-            # Fallback: compute the hourly shape from PREDICT when RATIO is absent.
-            daily_avg = grp.groupby(["port", "date"])["volume"].mean()
-            hourly_avg = grp.groupby(["port", "date", "hour"])["volume"].mean()
-            date_ratio = (hourly_avg / daily_avg).round(2)
-            ratio = (hourly_avg / daily_avg).groupby(["port", "hour"]).mean().round(2)
-            stream_daily_avg = grp.groupby(["port", "port_type", "direction", "Type/Track", "date"])["volume"].mean()
-            stream_hourly_avg = grp.groupby(["port", "port_type", "direction", "Type/Track", "date", "hour"])["volume"].mean()
-            stream_date_ratio = (stream_hourly_avg / stream_daily_avg).round(2)
-            stream_ratio = (
-                (stream_hourly_avg / stream_daily_avg)
-                .groupby(["port", "port_type", "direction", "Type/Track", "hour"])
-                .mean()
-                .round(2)
-            )
+        def factors_by(keys):
+            values = grp.groupby(keys + ["hour"])["volume"].sum()
+            factors = values.copy().astype(float)
+            for _, daily in values.groupby(level=list(range(len(keys)))):
+                computed = compute_peak_factors({int(index[-1]): float(value) for index, value in daily.items()})
+                for index in daily.index:
+                    factors.loc[index] = computed[int(index[-1])]
+            return factors
+        date_ratio = factors_by(["port", "date"])
+        ratio = date_ratio.groupby(level=["port", "hour"]).mean()
+        stream_date_ratio = factors_by(["port", "port_type", "direction", "Type/Track", "date"])
+        stream_ratio = stream_date_ratio.groupby(level=["port", "port_type", "direction", "Type/Track", "hour"]).mean()
 
         for (port, hour), factor in ratio.items():
             result.setdefault(port, {}).setdefault(key, {})[str(hour)] = factor
@@ -338,7 +307,7 @@ def _build_peak_factors(df: pd.DataFrame) -> None:
             day_factors.setdefault("_stream_dates", {}).setdefault(stream_key, {}).setdefault(str(date), {})[str(hour)] = factor
 
     PEAK_FACTORS = result
-    source = "RATIO × 24" if use_ratio else "PREDICT hourly shape"
+    source = "shared forecast-volume factors"
     log.info("  Peak factors computed from %s for %d ports (weekday + weekend)", source, len(result))
 
 
@@ -473,10 +442,15 @@ def load_volume_from_df(df: pd.DataFrame) -> pd.DataFrame:
     df["direction"]  = df["GROUP"].map(GROUP_DIR_MAP)
     df["Type/Track"] = df["TRAN_TYPE_NAME"]
     df["volume"]     = df["PREDICT"]
-    df["date"]       = pd.to_datetime(df["DATE"], format="%d-%b-%y").dt.date
+    # DATE comes from the canonical volume table's DATE_STR (ISO
+    # "YYYY-MM-DD", see data_store.load_qmo_volume_from_disk /
+    # excel_parser.py), not the legacy QMO snapshot's "%d-%b-%y" -- that
+    # format is only used by the raw-CSV load_volume() above.
+    parsed_date      = pd.to_datetime(df["DATE"], format="%Y-%m-%d")
+    df["date"]       = parsed_date.dt.date
     df["hour"]       = df["HOUR"].astype(int)
     df["shift"]      = df["hour"].apply(get_shift)
-    df["is_weekend"] = pd.to_datetime(df["DATE"], format="%d-%b-%y").dt.weekday.isin(WEEKEND_DAYS)
+    df["is_weekend"] = parsed_date.dt.weekday.isin(WEEKEND_DAYS)
 
     _build_peak_factors(df)
 
@@ -532,7 +506,13 @@ def compute_lanes_and_manpower(
     employee_df: pd.DataFrame,
     volume_df: pd.DataFrame,
 ) -> pd.DataFrame:
-    emp_by_port = {port: grp for port, grp in employee_df.groupby(PORT_COL)}
+    # Grouped by (port, lane_type), not port alone -- the same role can have
+    # different headcounts per lane type at the same port (confirmed in
+    # real data), so pooling by port only would let a Cargo shortage be
+    # silently covered by Passenger headcount and vice versa.
+    emp_by_port_lane = {
+        key: grp for key, grp in employee_df.groupby([PORT_COL, LANE_TYPE_COL])
+    } if not employee_df.empty else {}
     results = []
 
     for _, port_row in port_df.iterrows():
@@ -643,7 +623,7 @@ def compute_lanes_and_manpower(
                 employees_assigned   = 0
                 ideal_emp_uncapped   = 0
             else:
-                emp_port = emp_by_port.get(port_name, pd.DataFrame())
+                emp_port = emp_by_port_lane.get((port_name, lane_type), pd.DataFrame())
                 if not emp_port.empty:
                     role_mask          = emp_port[EMP_ROLE_COL] == required_role
                     available_manpower = int(
@@ -1000,9 +980,18 @@ def compute_shift_summary(lanes_df: pd.DataFrame) -> pd.DataFrame:
         role_peak = role_hour.groupby(
             shift_cols + [EMP_ROLE_COL], as_index=False
         )["ideal_emp_needed"].max()
-        role_available = staffed.groupby(
-            shift_cols + [EMP_ROLE_COL], as_index=False
+        # available_manpower is now lane_type-specific (see
+        # compute_lanes_and_manpower's emp_by_port_lane fix), so it's
+        # duplicated across stage rows *within* a lane type (dedupe via
+        # max) but genuinely different *across* lane types (sum them) --
+        # taking a flat max across all rows would silently drop every
+        # lane type's pool except the single largest one.
+        role_available_by_lane = staffed.groupby(
+            shift_cols + [LANE_TYPE_COL, EMP_ROLE_COL], as_index=False
         )["available_manpower"].max()
+        role_available = role_available_by_lane.groupby(
+            shift_cols + [EMP_ROLE_COL], as_index=False
+        )["available_manpower"].sum()
         role_summary = role_peak.merge(
             role_available,
             on=shift_cols + [EMP_ROLE_COL],
@@ -1121,6 +1110,8 @@ def enrich_sustained_peak(lanes_df: pd.DataFrame) -> pd.DataFrame:
     lanes_df["suggested_extra_staff"]         = 0
 
     group_cols = [PORT_COL, LANE_TYPE_COL, DIRECTION_COL, STAGE_COL, "date"]
+    if "Type/Track" in lanes_df.columns:
+        group_cols.append("Type/Track")
 
     for _, group_df in lanes_df.groupby(group_cols):
         sorted_group = group_df.sort_values("hour")

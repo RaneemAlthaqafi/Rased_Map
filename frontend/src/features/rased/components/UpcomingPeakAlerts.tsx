@@ -89,60 +89,55 @@ function pickUpcomingPeaks(
   const candidates: UpcomingPeak[] = [];
   rowsByGroup.forEach(({ group, rows }) => {
     const byHour = new Map<number, number>();
+    const sustainedByHour = new Map<number, boolean>();
+    const peakByHour = new Map<number, boolean>();
     rows.forEach((row) => {
       if (row.predicted == null || row.predicted <= 0) return;
       byHour.set(row.hour, (byHour.get(row.hour) ?? 0) + row.predicted);
+      if (row.sustained_peak) sustainedByHour.set(row.hour, true);
+      if (row.is_peak_hour) peakByHour.set(row.hour, true);
     });
     const values = Array.from({ length: 24 }, (_, hour) => byHour.get(hour) ?? 0);
     const nonZero = values.filter((value) => value > 0);
     if (nonZero.length === 0) return;
 
-    const max = Math.max(...nonZero);
-    const avg = nonZero.reduce((sum, value) => sum + value, 0) / nonZero.length;
-    const threshold = Math.max(avg * 1.15, max * 0.72);
+    const observed = rows.filter(row => row.predicted != null);
+    const avg = observed.reduce((sum, row) => sum + (row.predicted ?? 0), 0) / observed.length;
+
+    // Use the shared peak-hour definition (same one QMO and the shift
+    // roster use), computed server-side from this same day's values.
+    // Prefer sustained (3+ consecutive hour) peaks -- a real congestion
+    // period, not just one busy hour -- falling back to any instantaneous
+    // peak hour on days with no sustained run.
+    const hasSustained = Array.from(sustainedByHour.values()).some(Boolean);
+    const isFlagged = (hour: number) =>
+      hasSustained ? (sustainedByHour.get(hour) ?? false) : (peakByHour.get(hour) ?? false);
 
     const groupPeaks: UpcomingPeak[] = [];
     values.forEach((value, hour) => {
-      if (value <= 0 || value < threshold) return;
+      if (value <= 0 || !isFlagged(hour)) return;
+      if (hour > 0 && isFlagged(hour - 1)) return; // already covered by the earlier streak
       const startMinute = hour * 60;
       if (isToday && startMinute < nowMinutes) return;
-      const prev = values[hour - 1] ?? 0;
-      const next = values[hour + 1] ?? 0;
-      if (value < prev || value < next) return;
 
       let span = 1;
+      let peakHourValue = value;
       for (let nextHour = hour + 1; nextHour < 24; nextHour += 1) {
-        if ((values[nextHour] ?? 0) < threshold) break;
+        if (!isFlagged(nextHour)) break;
+        peakHourValue = Math.max(peakHourValue, values[nextHour]);
         span += 1;
       }
 
       groupPeaks.push({
         group,
         hour,
-        value,
+        value: peakHourValue,
         minutesUntil: isToday ? Math.max(0, startMinute - nowMinutes) : startMinute,
         durationMinutes: span > 1 ? span * 60 : 15,
-        pctAboveAvg: avg > 0 && value / avg - 1 >= 0.05 ? Math.round((value / avg - 1) * 100) : null,
+        pctAboveAvg:
+          avg > 0 && peakHourValue / avg - 1 >= 0.05 ? Math.round((peakHourValue / avg - 1) * 100) : null,
       });
     });
-
-    if (groupPeaks.length === 0) {
-      values
-        .map((value, hour) => ({ value, hour }))
-        .filter(({ value, hour }) => value > 0 && (!isToday || hour * 60 >= nowMinutes))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 1)
-        .forEach(({ value, hour }) => {
-          groupPeaks.push({
-            group,
-            hour,
-            value,
-            minutesUntil: isToday ? Math.max(0, hour * 60 - nowMinutes) : hour * 60,
-            durationMinutes: 15,
-            pctAboveAvg: avg > 0 && value / avg - 1 >= 0.05 ? Math.round((value / avg - 1) * 100) : null,
-          });
-        });
-    }
 
     candidates.push(...groupPeaks);
   });

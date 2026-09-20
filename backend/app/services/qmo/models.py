@@ -54,45 +54,151 @@ class PortConfig(Base):
 
 
 class Employee(Base):
+    """Structural staffing headcount. Scenario-scoped (what-if forks copy
+    the baseline scenario's rows and can diverge from them). The baseline
+    scenario's rows are the one real reference for both QMO's capacity
+    calculations and the shift roster. Admin CSV uploads and the roster
+    employee editor update them through the same validation contract.
+    Scenario editing and generated schedules never overwrite baseline facts.
+
+    lane_type is required because the same employee_role can have
+    different headcounts per lane type at the same port (confirmed in
+    real data, e.g. the same job family with different Cargo vs Passenger
+    counts) -- QMO's capacity math and the roster both need that split,
+    not a value pooled across lane types.
+    """
+
     __tablename__ = "employees"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     scenario_id = Column(Integer, ForeignKey("scenarios.id"), nullable=False, index=True)
     port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
     employee_role = Column(String, nullable=False)
     shift_1 = Column(Integer, nullable=False, default=0)
     shift_2 = Column(Integer, nullable=False, default=0)
     shift_3 = Column(Integer, nullable=False, default=0)
+    # Independent pool size; unknown legacy totals require a new upload.
+    total_employees = Column(Integer, nullable=True)
+    productivity_per_hour = Column(Float, nullable=True)
 
     scenario = relationship("Scenario", back_populates="employees")
 
     __table_args__ = (
-        UniqueConstraint("scenario_id", "port_name", "employee_role", name="uq_scenario_port_role"),
+        UniqueConstraint(
+            "scenario_id", "port_name", "lane_type", "employee_role",
+            name="uq_scenario_port_lane_role",
+        ),
     )
 
 
-class VolumePrediction(Base):
-    __tablename__ = "volume_predictions"
+class QMORosterPortSettings(Base):
+    """Work/rest rotation cycle for a specific port.
+
+    Scoped to the port alone, not to a QMO scenario/baseline: a shift
+    rotation describes an operational reality at a port, not a "what-if"
+    staffing variant the way Employee/PortConfig rows are compared across
+    scenarios. The rotation length (e.g. 12 work days / 6 rest days) is
+    shared by every job family and lane type at that port.
+    """
+
+    __tablename__ = "qmo_roster_port_settings"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    port_cd = Column(Integer, nullable=False, index=True)
     port_name = Column(String, nullable=False, index=True)
-    group_id = Column(Integer, nullable=False)
-    segment = Column(String, nullable=True)
-    date = Column(String, nullable=False)
-    hour = Column(Integer, nullable=False)
-    tran_type_name = Column(String, nullable=False)
-    predict = Column(Float, nullable=False)
-    lower = Column(Float, nullable=True)
-    upper = Column(Float, nullable=True)
-    ratio = Column(Float, nullable=True)
+    work_days = Column(Integer, nullable=False, default=12)
+    rest_days = Column(Integer, nullable=False, default=6)
+    rotation_pattern = Column(String, nullable=False, default="fixed")
+    cycle_start_date = Column(String, nullable=False, default="2026-01-01")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
-    # Forecast volume is produced by an upstream prediction service and is shared
-    # across QMO scenarios. Scenarios edit port capacity/staffing, not demand.
+    __table_args__ = (
+        UniqueConstraint("port_name", name="uq_qmo_roster_port_settings"),
+    )
+
+
+class QMORosterRule(Base):
+    """Roster-only staffing policy extras for the auto-generated monthly
+    shift roster, keyed by (port, lane_type, job_family) -- scoped to the
+    port alone (see QMORosterPortSettings docstring for why this isn't
+    scenario-scoped like Employee/PortConfig).
+
+    Structural headcount (how many employees per shift) is NOT stored
+    here -- it's read fresh from the baseline scenario's Employee rows,
+    joined on (port_name, lane_type, employee_role=job_family), every time
+    it's needed (see service._employee_shift_counts). This table only
+    holds what Employee has no concept of: surplus headcount, on-leave
+    settings, notes, and the derived peak_shift. Confirmed business
+    decision: baseline data (and therefore structural headcount) changes
+    via explicit admin employee edits or file upload, never by generation -- so
+    duplicating shift counts here would just reopen the "two places for
+    the same number" problem this table was previously part of.
+
+    `productivity_per_hour` is a business-supplied number -- vehicles/hour
+    one employee of this job_family is expected to handle for this
+    lane_type (Cargo/Passenger) -- entered per (port, lane_type, job_family)
+    since that's already this row's granularity. Combined with real traffic
+    volume, it drives an advisory suggestion for `surplus_count`
+    (see qmo.roster.suggest_surplus); it is never used to auto-write
+    surplus_count.
+    """
+
+    __tablename__ = "qmo_roster_rules"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
+    job_family = Column(String, nullable=False)
+    on_leave_min = Column(Integer, nullable=True)
+    on_leave_max = Column(Integer, nullable=True)
+    without_leave_count = Column(Integer, nullable=True)
+    surplus_count = Column(Integer, nullable=False, default=0)
+    productivity_per_hour = Column(Float, nullable=True)
+    peak_shift = Column(Integer, nullable=False, default=1)
+    rotation_pattern = Column(String, nullable=False, default="inherit")
+    notes = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    assignments = relationship(
+        "QMORosterAssignment", back_populates="rule", cascade="all, delete-orphan"
+    )
+
     __table_args__ = (
         UniqueConstraint(
-            "port_cd", "group_id", "date", "hour", "tran_type_name",
-            name="uq_volume",
+            "port_name", "lane_type", "job_family",
+            name="uq_qmo_roster_rule",
+        ),
+    )
+
+
+class QMORosterAssignment(Base):
+    """A single generated (employee, day) shift-roster cell."""
+
+    __tablename__ = "qmo_roster_assignments"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    rule_id = Column(Integer, ForeignKey("qmo_roster_rules.id"), nullable=False, index=True)
+    port_name = Column(String, nullable=False, index=True)
+    lane_type = Column(String, nullable=False)
+    job_family = Column(String, nullable=False)
+    month = Column(String, nullable=False)
+    employee_code = Column(String, nullable=False, index=True)
+    assigned_shift = Column(Integer, nullable=False)
+    date = Column(String, nullable=False)
+    code = Column(String, nullable=False)
+    status_code = Column(String, nullable=True)
+    required_staff = Column(Integer, nullable=True)
+    required_staff_by_shift = Column(String, nullable=True)
+    generated_at = Column(DateTime, default=datetime.utcnow)
+
+    rule = relationship("QMORosterRule", back_populates="assignments")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "rule_id", "employee_code", "date",
+            name="uq_qmo_roster_assignment_day",
         ),
     )
 
@@ -275,6 +381,75 @@ def _migrate_sqlite_schema(engine):
             "CREATE INDEX IF NOT EXISTS ix_scenarios_port_cd ON scenarios (port_cd)"
         ))
 
+        employee_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(employees)"))
+        }
+        if employee_cols and "lane_type" not in employee_cols:
+            # SQLite can't alter a UNIQUE constraint in place, and the old
+            # table's constraint (scenario_id, port_name, employee_role)
+            # would reject the duplicated-per-lane-type rows this backfill
+            # needs to write -- so rebuild the table under the new schema.
+            # Legacy rows had one pooled headcount per role with no
+            # lane_type split; there's no lossless way to recover the true
+            # split, so each row is duplicated once per lane_type that role
+            # appears under in PortConfig for that port (over-counts until
+            # the next real upload corrects it -- confirmed acceptable
+            # transitional behavior). A role with no matching PortConfig
+            # row gets "Unknown" so nothing is silently dropped.
+            conn.execute(text("ALTER TABLE employees RENAME TO employees_legacy"))
+            conn.execute(text("""
+                CREATE TABLE employees (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scenario_id INTEGER NOT NULL REFERENCES scenarios(id),
+                    port_name VARCHAR NOT NULL,
+                    lane_type VARCHAR NOT NULL,
+                    employee_role VARCHAR NOT NULL,
+                    shift_1 INTEGER NOT NULL DEFAULT 0,
+                    shift_2 INTEGER NOT NULL DEFAULT 0,
+                    shift_3 INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (scenario_id, port_name, lane_type, employee_role)
+                )
+            """))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_employees_scenario_id ON employees (scenario_id)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_employees_port_name ON employees (port_name)"
+            ))
+
+            legacy_rows = conn.execute(text(
+                "SELECT id, scenario_id, port_name, employee_role, shift_1, shift_2, shift_3 "
+                "FROM employees_legacy"
+            )).fetchall()
+            for emp_id, scenario_id, port_name, role, s1, s2, s3 in legacy_rows:
+                lane_types = [
+                    r[0] for r in conn.execute(text(
+                        "SELECT DISTINCT lane_type FROM port_config "
+                        "WHERE scenario_id = :sid AND port_name = :port AND employee_role = :role"
+                    ), {"sid": scenario_id, "port": port_name, "role": role}).fetchall()
+                ]
+                if not lane_types:
+                    lane_types = ["Unknown"]
+                for lt in lane_types:
+                    conn.execute(text("""
+                        INSERT OR IGNORE INTO employees
+                            (scenario_id, port_name, lane_type, employee_role, shift_1, shift_2, shift_3)
+                        VALUES (:sid, :port, :lt, :role, :s1, :s2, :s3)
+                    """), {"sid": scenario_id, "port": port_name, "lt": lt, "role": role, "s1": s1, "s2": s2, "s3": s3})
+
+            conn.execute(text("DROP TABLE employees_legacy"))
+
+        employee_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(employees)"))}
+        for column, kind in {"total_employees": "INTEGER", "productivity_per_hour": "FLOAT"}.items():
+            if column not in employee_cols:
+                conn.execute(text(f"ALTER TABLE employees ADD COLUMN {column} {kind}"))
+        assignment_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(qmo_roster_assignments)"))}
+        if "required_staff_by_shift" not in assignment_cols:
+            conn.execute(text("ALTER TABLE qmo_roster_assignments ADD COLUMN required_staff_by_shift TEXT"))
+        if "required_staff" not in assignment_cols:
+            conn.execute(text("ALTER TABLE qmo_roster_assignments ADD COLUMN required_staff INTEGER"))
+
         shift_cols = {
             row[1]
             for row in conn.execute(text("PRAGMA table_info(qmo_shift_summary)"))
@@ -367,6 +542,58 @@ def _migrate_sqlite_schema(engine):
         conn.execute(text("""
             CREATE INDEX IF NOT EXISTS ix_qmo_lanes_result_lookup
             ON qmo_lanes (scenario_id, port_name, date, hour)
+        """))
+
+        settings_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(qmo_roster_port_settings)"))}
+        for column, default in (("rotation_pattern", "fixed"), ("cycle_start_date", "2026-01-01")):
+            if column not in settings_cols:
+                conn.execute(text(f"ALTER TABLE qmo_roster_port_settings ADD COLUMN {column} TEXT NOT NULL DEFAULT '{default}'"))
+
+        roster_rule_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(qmo_roster_rules)"))
+        }
+        if "rotation_pattern" not in roster_rule_cols:
+            conn.execute(text("ALTER TABLE qmo_roster_rules ADD COLUMN rotation_pattern TEXT NOT NULL DEFAULT 'inherit'"))
+        if "productivity_per_hour" not in roster_rule_cols:
+            conn.execute(text("ALTER TABLE qmo_roster_rules ADD COLUMN productivity_per_hour FLOAT"))
+
+        # Before Employee owned productivity, uploads stored it on the
+        # matching roster rule. Preserve that known value for legacy baseline
+        # rows; never replace a newer upload or modify scenario snapshots.
+        conn.execute(text("""
+            UPDATE employees AS e
+            SET productivity_per_hour = (
+                SELECT r.productivity_per_hour FROM qmo_roster_rules AS r
+                WHERE r.port_name = e.port_name AND r.lane_type = e.lane_type
+                  AND r.job_family = e.employee_role
+            )
+            WHERE e.productivity_per_hour IS NULL
+              AND e.scenario_id IN (SELECT id FROM scenarios WHERE is_baseline = 1)
+              AND EXISTS (
+                SELECT 1 FROM qmo_roster_rules AS r
+                WHERE r.port_name = e.port_name AND r.lane_type = e.lane_type
+                  AND r.job_family = e.employee_role
+                  AND r.productivity_per_hour > 0 AND r.productivity_per_hour < 1e308
+              )
+        """))
+
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_roster_port_settings
+            ON qmo_roster_port_settings (port_name)
+        """))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_roster_rule
+            ON qmo_roster_rules (port_name, lane_type, job_family)
+        """))
+        conn.execute(text("DROP INDEX IF EXISTS uq_qmo_roster_assignment_day"))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_qmo_roster_assignment_day
+            ON qmo_roster_assignments (rule_id, employee_code, date)
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_qmo_roster_assignment_lookup
+            ON qmo_roster_assignments (port_name, month)
         """))
 
 

@@ -78,6 +78,7 @@ def test_port_scenario_scope_persists_and_copies_only_assigned_port(tmp_path):
                 Employee(
                     scenario_id=baseline.id,
                     port_name="Al-Ruqai",
+                    lane_type="Passenger",
                     employee_role="Inspector",
                     shift_1=10,
                     shift_2=11,
@@ -86,6 +87,7 @@ def test_port_scenario_scope_persists_and_copies_only_assigned_port(tmp_path):
                 Employee(
                     scenario_id=baseline.id,
                     port_name="Al-Khafji",
+                    lane_type="Passenger",
                     employee_role="Inspector",
                     shift_1=20,
                     shift_2=21,

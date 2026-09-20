@@ -84,10 +84,13 @@ export function RasedHeader({ onBackToMap }: RasedHeaderProps = {}) {
           <Link
             href="/qmo"
             className="rased-header-back-map"
-            aria-label={lang === "ar" ? "تخطيط الموارد QMO" : "QMO resource planning"}
-            title={lang === "ar" ? "تخطيط الموارد QMO" : "QMO resource planning"}
+            aria-label={lang === "ar" ? "تخطيط الطاقة التشغيلية" : "QMO resource planning"}
+            title={lang === "ar" ? "تخطيط الطاقة التشغيلية" : "QMO resource planning"}
           >
-            <span>QMO</span>
+            <span>{lang === "ar" ? "تخطيط الطاقة التشغيلية" : "QMO"}</span>
+          </Link>
+          <Link href="/roster" className="rased-header-back-map">
+            <span>{lang === "ar" ? "جدول المناوبات" : "Shift roster"}</span>
           </Link>
           <div className="rased-lang-toggle">
             <button

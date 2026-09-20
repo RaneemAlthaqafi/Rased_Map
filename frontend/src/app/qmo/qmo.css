@@ -16,6 +16,7 @@
 
 .qmo-header,
 .qmo-context,
+.qmo-roster-section,
 .qmo-workspace,
 .qmo-details,
 .qmo-feedback,
@@ -877,6 +878,61 @@ select:disabled {
   text-align: center !important;
 }
 
+/* Shift roster: D/S/N/REST cell colors */
+.qmo-roster-grid td {
+  text-align: center;
+  font-weight: 700;
+}
+
+.qmo-roster-cell-d {
+  color: #bff5e8;
+  background: #14584f;
+}
+
+.qmo-roster-cell-s {
+  color: #ffe3aa;
+  background: #684f22;
+}
+
+.qmo-roster-cell-n {
+  color: #cfd4ff;
+  background: #3c3a70;
+}
+
+.qmo-roster-cell-rest {
+  color: #9ebbbf;
+  background: #0d3a40;
+  font-weight: 400;
+}
+
+/* Shift roster: job-family grouping */
+.qmo-roster-family-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qmo-roster-family-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.qmo-roster-grid tbody th[data-family] {
+  border-inline-start: 4px solid var(--roster-family-color, transparent);
+}
+
+.qmo-roster-group-row th,
+.qmo-roster-group-row td {
+  padding: 6px 10px;
+  background: #062f34;
+  color: #c6dadd;
+  font-size: 11px;
+  font-weight: 800;
+  border-bottom: 1px solid #24565d;
+}
+
 .qmo-admin-details {
   border-color: #4b6265;
 }
@@ -1107,3 +1163,35 @@ select:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+/* Roster inputs are scheduling choices; uploaded staffing stays read-only. */
+.qmo-roster-controls { justify-content: flex-start; flex-wrap: wrap; margin-block: 12px; }
+.qmo-roster-controls label,
+.qmo-roster-summary-date { display: flex; flex-direction: column; gap: 8px; color: #b6ced1; font-size: 13px; }
+.qmo-roster-summary-date { padding: 16px; max-width: 280px; }
+.qmo-roster-controls input,
+.qmo-roster-summary-date select { height: 40px; max-width: 100%; min-width: 140px; border: 1px solid #3d747b; border-radius: 6px; padding: 8px 12px; color: #fff; background: #062f34; font: inherit; }
+.qmo-roster-controls button { min-height: 40px; border: 1px solid #51bbb9; border-radius: 6px; padding: 8px 16px; color: #fff; background: #0b464c; }
+.qmo-roster-controls button:disabled { opacity: .5; cursor: not-allowed; }
+.qmo-roster-controls button:focus-visible,
+.qmo-roster-controls input:focus-visible,
+.qmo-roster-summary-date select:focus-visible { outline: 2px solid #66ddd1; outline-offset: 3px; }
+@media (max-width: 600px) {
+  .qmo-roster-controls label, .qmo-roster-controls input { width: 100%; }
+  .qmo-roster-controls button { margin-inline-start: 0 !important; }
+}
+
+.qmo-roster-section { margin-block: 24px; border: 1px solid #28626a; border-radius: 8px; background: #08363b; overflow: hidden; }
+.qmo-roster-upload-needed { margin: 16px; padding: 16px; border: 1px solid #b99b58; border-radius: 6px; background: #343b30; }
+.qmo-roster-upload-needed p { margin-block: 8px 14px; }
+.qmo-roster-upload-needed a { display: inline-block; padding: 8px 16px; border: 1px solid #66ddd1; border-radius: 6px; color: #fff; }
+.qmo-roster-step { padding-inline: 16px; margin-block: 12px; }
+
+.qmo-employee-input { width: 100px; max-width: 100%; border: 1px solid #3d747b; border-radius: 6px; padding: 8px; color: #fff; background: #062f34; }
+.qmo-employee-actions button { margin-inline-end: 6px; border: 1px solid #51bbb9; border-radius: 6px; padding: 8px 12px; background: #0b464c; color: #fff; }
+.qmo-employee-actions button:disabled { opacity: .5; cursor: not-allowed; }
+
+.qmo-roster-csv { margin-block: 12px 24px; padding: 12px; border: 1px solid #28626a; border-radius: 6px; }
+.qmo-roster-csv > p { font-size: 13px; color: #b6ced1; }
+.qmo-roster-csv-preview { padding: 14px; border-inline-start: 3px solid #66ddd1; background: #104147; }
+.qmo-roster-controls input[type="file"] { height: auto; max-width: 100%; }

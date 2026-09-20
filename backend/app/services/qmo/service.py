@@ -2,35 +2,41 @@
 from __future__ import annotations
 
 import os
+import math
+import json
 import shutil
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ...config import DATA_DIR
+from ...config import DATABASE_PATH, DATA_DIR
 from .. import data_store
+from .. import peak_hours
 from . import qmo_real_config as qmo
 from .engine import create_scenario_from_baseline, run_qmo
-from .importer import import_employees, import_port_config, import_volume
 from .models import (
     Employee,
     PortConfig,
     QMODailyMetrics,
     QMOLanes,
+    QMORosterAssignment,
+    QMORosterPortSettings,
+    QMORosterRule,
     QMOShiftSummary,
     Scenario,
-    VolumePrediction,
     create_all_tables,
     get_engine,
     get_session_factory,
 )
+from . import roster as roster_engine
 
 MODULE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG_PATH = MODULE_DIR / "config" / "config.json"
 SEED_DB_PATH = Path(os.getenv("QMO_SEED_DB_PATH", str(MODULE_DIR / "qmo.db")))
-DB_PATH = Path(os.getenv("QMO_DB_PATH", str(DATA_DIR / "qmo.db")))
+DB_PATH = DATABASE_PATH
 CONFIG_PATH = Path(os.getenv("QMO_CONFIG_PATH", str(DEFAULT_CONFIG_PATH)))
 
 _engine = None
@@ -42,10 +48,17 @@ def init_qmo() -> None:
     global _engine, _SessionLocal
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     refresh_from_seed = os.getenv("QMO_REFRESH_DB_FROM_SEED", "0") == "1"
-    if SEED_DB_PATH.exists() and (refresh_from_seed or not DB_PATH.exists()):
+    legacy_db = DATA_DIR / "qmo.db"
+    if not DB_PATH.exists() and legacy_db.exists() and legacy_db != DB_PATH:
+        shutil.copy2(legacy_db, DB_PATH)
+    elif SEED_DB_PATH.exists() and (refresh_from_seed or not DB_PATH.exists()):
         shutil.copy2(SEED_DB_PATH, DB_PATH)
     _engine = get_engine(str(DB_PATH))
     create_all_tables(_engine)
+    # Remove the obsolete second volume store. `volume_forecasts` is the only
+    # source used by QMO, Map, and roster peak calculations.
+    with _engine.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE IF EXISTS volume_predictions")
     _SessionLocal = get_session_factory(_engine)
     qmo.load_config(str(CONFIG_PATH))
 
@@ -101,6 +114,18 @@ def _clear_results(session: Session, scenario_id: int | None = None, port_name: 
             query = query.filter(model.port_name == port_name)
         deleted += query.delete(synchronize_session=False)
     return deleted
+
+
+def invalidate_forecast_dependents() -> dict[str, int]:
+    """Invalidate every result derived from the canonical Map forecast."""
+    session = get_session()
+    try:
+        results = _clear_results(session)
+        assignments = session.query(QMORosterAssignment).delete(synchronize_session=False)
+        session.commit()
+        return {"qmo_results": results, "roster_assignments": assignments}
+    finally:
+        session.close()
 
 
 def _clean_text(value: Any) -> str | None:
@@ -212,8 +237,11 @@ def update_port_config(
     session = get_session()
     try:
         scenario = get_scenario(session, scenario_id)
-        if not scenario.is_baseline:
-            raise ValueError("Port configuration can only be changed on the admin baseline")
+        if scenario.is_baseline:
+            raise ValueError(
+                "Baseline port configuration is read-only -- upload a file "
+                "(POST /upload/qmo-resources) to change it"
+            )
         row = session.query(PortConfig).filter(
             PortConfig.scenario_id == scenario_id,
             PortConfig.id == config_id,
@@ -257,6 +285,9 @@ def list_employees(scenario_id: int, port_name: str | None = None) -> list[dict[
                 "id": r.id,
                 "portName": r.port_name,
                 "employeeRole": r.employee_role,
+                "laneType": r.lane_type,
+                "totalEmployees": r.total_employees,
+                "productivityPerHour": r.productivity_per_hour,
                 "shift1": r.shift_1,
                 "shift2": r.shift_2,
                 "shift3": r.shift_3,
@@ -281,7 +312,13 @@ def update_employee(
     }
     session = get_session()
     try:
-        get_scenario(session, scenario_id)
+        scenario = get_scenario(session, scenario_id)
+        if scenario.is_baseline:
+            raise ValueError(
+                "Use the roster employee editor or upload a file to update baseline data "
+                "(POST /upload/qmo-resources) to change it. What-if scenarios "
+                "remain freely editable."
+            )
         row = session.query(Employee).filter(
             Employee.scenario_id == scenario_id,
             Employee.id == employee_id,
@@ -306,92 +343,637 @@ def update_employee(
         session.close()
 
 
-def import_csv_data(
-    port_csv: str | None = None,
-    employee_csv: str | None = None,
-    volume_csv: str | None = None,
-) -> dict[str, Any]:
+# ---------------------------------------------------------------------------
+# Shift roster
+# ---------------------------------------------------------------------------
+def _shift_hours() -> dict[str, dict[str, int]]:
+    """Shift start/end hours, resolved from qmo_real_config's config.json --
+    the single source of truth for D/S/N boundaries across QMO."""
+    qmo.load_config(str(CONFIG_PATH))
+    return {str(idx): {"start": start, "end": end} for idx, (start, end, _name) in enumerate(qmo.SHIFTS, start=1)}
+
+
+def _shift_number_for_name(shift_name: str) -> int | None:
+    for idx, (_start, _end, name) in enumerate(qmo.SHIFTS, start=1):
+        if name == shift_name:
+            return idx
+    return None
+
+
+def _compute_peak_shift_from_volume(session: Session, port_name: str, lane_type: str) -> int | None:
+    """Determine the busiest shift for a (port, lane_type) using the shared
+    peak-hour definition (app.services.peak_hours). No scenario/calculate
+    dependency, and -- per feedback that a separate QMO-only sync shouldn't
+    be required just to pick a peak shift -- no separate QMO sync/upload
+    step either: this reads live from `data_store` (the same in-memory
+    forecast the dashboard's upcoming-peaks widget reads), which is
+    populated the moment someone uploads the main prediction file.
+
+    The QMO upload populates the canonical volume table exposed by
+    `data_store`; there is no secondary QMO snapshot. Aggregates every hour
+    across all dates on file using daily means so the result reflects the
+    port's typical pattern, since a roster rule's peak_shift is a fixed
+    choice for the whole rotation. Returns None (caller falls back to a
+    simple default) when neither source has data for this port/lane_type."""
+    hourly_totals = _hourly_totals_for(session, port_name, lane_type)
+    if not hourly_totals:
+        return None
+    best_shift_name = peak_hours.busiest_window(hourly_totals, qmo.SHIFTS, **peak_hours.configured_peak_options())
+    if best_shift_name is None:
+        return None
+    return _shift_number_for_name(best_shift_name)
+
+
+def _hourly_totals_for(session: Session, port_name: str, lane_type: str) -> dict[int, float]:
+    """Typical hourly traffic (mean across observed dates) for a
+    (port, lane_type) from the canonical volume table. Shared by peak-shift
+    detection and the surplus-count suggestion."""
+    qmo.load_config(str(CONFIG_PATH))
+    port_cd = qmo.PORT_NAME_TO_CODE.get(port_name)
+    if port_cd is None:
+        return {}
+    group_ids = [gid for gid, type_ in qmo.GROUP_TYPE_MAP.items() if type_ == lane_type]
+    if not group_ids:
+        return {}
+
+    return data_store.get_hourly_totals_all_dates(port_cd, group_ids, average=True)
+
+
+def _roster_rule_dict(r: QMORosterRule, shift_counts: tuple[int, int, int], employee=None) -> dict[str, Any]:
+    shift_1, shift_2, shift_3 = shift_counts
+    return {
+        "id": r.id,
+        "portName": r.port_name,
+        "laneType": r.lane_type,
+        "jobFamily": r.job_family,
+        "shift1Min": shift_1,
+        "shift2Min": shift_2,
+        "shift3Min": shift_3,
+        "totalEmployees": employee.total_employees if employee else None,
+        "onLeaveMin": r.on_leave_min,
+        "onLeaveMax": r.on_leave_max,
+        "withoutLeaveCount": r.without_leave_count,
+        "surplusCount": r.surplus_count,
+        "productivityPerHour": employee.productivity_per_hour if employee else None,
+        "peakShift": r.peak_shift,
+        "notes": r.notes,
+        "rotationPattern": r.rotation_pattern,
+    }
+
+
+def _employee_shift_counts(
+    session: Session, baseline_id: int, port_name: str, lane_type: str, job_family: str,
+) -> tuple[int, int, int]:
+    """The roster's structural headcount -- always read fresh from the
+    baseline scenario's Employee rows, never stored on QMORosterRule (see
+    that model's docstring for why). Returns (0, 0, 0) if nothing has been
+    uploaded yet for this (port, lane_type, job_family)."""
+    row = session.query(Employee).filter(
+        Employee.scenario_id == baseline_id,
+        Employee.port_name == port_name,
+        Employee.lane_type == lane_type,
+        Employee.employee_role == job_family,
+    ).first()
+    if row is None:
+        return (0, 0, 0)
+    return (row.shift_1, row.shift_2, row.shift_3)
+
+
+_ROSTER_RULE_INT_FIELDS = {
+    "on_leave_min", "on_leave_max", "without_leave_count", "surplus_count",
+}
+
+_ROSTER_RULE_FLOAT_FIELDS = {"productivity_per_hour"}
+
+
+def _derive_peak_shift(
+    session: Session, port_name: str, lane_type: str, shift_1_min: int, shift_2_min: int, shift_3_min: int
+) -> tuple[int, str]:
+    """peak_shift is never client-editable -- always derived from real volume
+    data (falling back to the largest minimum only when no volume data
+    exists yet for this port/lane_type). Returns (peak_shift, source)."""
+    volume_peak = _compute_peak_shift_from_volume(session, port_name, lane_type)
+    if volume_peak is not None:
+        return volume_peak, "volume"
+    shifts = {1: shift_1_min, 2: shift_2_min, 3: shift_3_min}
+    return max(shifts, key=shifts.get), "default"
+
+
+def _valid_employee_roles_for_port(session: Session, port_name: str) -> set[str]:
+    """The baseline scenario's configured PortConfig.employee_role values
+    for a port -- the vocabulary a roster rule's job_family must match
+    (see _validate_job_family). Returns an empty set if the port has no
+    PortConfig rows yet, in which case validation is skipped rather than
+    blocking roster setup before port config exists."""
+    baseline = get_or_create_baseline(session)
+    rows = session.query(PortConfig.employee_role).filter(
+        PortConfig.scenario_id == baseline.id,
+        PortConfig.port_name == port_name,
+        PortConfig.employee_role.isnot(None),
+    ).distinct().all()
+    return {r[0] for r in rows if r[0]}
+
+
+def _validate_job_family(session: Session, port_name: str, job_family: str) -> None:
+    """job_family (QMORosterRule) and employee_role (PortConfig/Employee)
+    are meant to be the same real-world role, but were previously two
+    unconnected free-text vocabularies (confirmed: nothing in the codebase
+    ever cross-referenced them). This closes that gap -- a roster rule can
+    only be created for a role the port's real config already knows about."""
+    valid_roles = _valid_employee_roles_for_port(session, port_name)
+    if valid_roles and job_family not in valid_roles:
+        raise ValueError(
+            f"job_family {job_family!r} does not match any configured employee role "
+            f"for port {port_name!r}. Configured roles: {sorted(valid_roles)}"
+        )
+
+
+def list_employee_roles_for_port(port_name: str) -> list[str]:
+    """The port's configured employee roles (PortConfig, baseline scenario)
+    -- the vocabulary a roster rule's job_family must match. Used by the
+    roster rules editor to populate a job_family dropdown instead of free
+    text. Empty list means no PortConfig uploaded yet for this port."""
+    session = get_session()
+    try:
+        return sorted(_valid_employee_roles_for_port(session, port_name))
+    finally:
+        session.close()
+
+
+def list_roster_rules(port_name: str | None = None) -> list[dict[str, Any]]:
     session = get_session()
     try:
         baseline = get_or_create_baseline(session)
-        result: dict[str, Any] = {"baseline_id": baseline.id}
-        if port_csv:
-            session.query(PortConfig).filter(PortConfig.scenario_id == baseline.id).delete()
-            _clear_results(session, scenario_id=baseline.id)
-            session.commit()
-            result["port_config_rows"] = import_port_config(session, port_csv, baseline.id)
-        if employee_csv:
-            session.query(Employee).filter(Employee.scenario_id == baseline.id).delete()
-            _clear_results(session, scenario_id=baseline.id)
-            session.commit()
-            result["employee_rows"] = import_employees(session, employee_csv, baseline.id)
-        if volume_csv:
-            _clear_results(session)
-            session.commit()
-            result["volume_rows"] = import_volume(session, volume_csv)
+        query = session.query(QMORosterRule)
+        if port_name:
+            query = query.filter(QMORosterRule.port_name == port_name)
+        rows = query.order_by(
+            QMORosterRule.port_name, QMORosterRule.lane_type, QMORosterRule.job_family
+        ).all()
+        result = []
+        for r in rows:
+            employee = session.query(Employee).filter_by(
+                scenario_id=baseline.id, port_name=r.port_name,
+                lane_type=r.lane_type, employee_role=r.job_family,
+            ).first()
+            if employee is None:
+                continue
+            row = _roster_rule_dict(r, (employee.shift_1, employee.shift_2, employee.shift_3))
+            row["totalEmployees"] = employee.total_employees
+            row["employeeId"] = employee.id
+            row["productivityPerHour"] = employee.productivity_per_hour
+            row["peakShift"], row["peakShiftSource"] = _derive_peak_shift(
+                session, r.port_name, r.lane_type, employee.shift_1, employee.shift_2, employee.shift_3,
+            )
+            result.append(row)
         return result
     finally:
         session.close()
 
 
-def sync_rased_volume_predictions() -> dict[str, Any]:
-    """Copy currently loaded Rased hourly predictions into QMO volume_predictions."""
-    with data_store._lock:
-        df = data_store._df.copy() if data_store._df is not None else None
+def _sync_legacy_productivity(session, row, baseline_id, values):
+    """Legacy rule writes must update the authoritative Employee fact too."""
+    if "productivity_per_hour" not in values:
+        return
+    value = values["productivity_per_hour"]
+    try:
+        number = float(value)
+        if isinstance(value, bool) or not math.isfinite(number) or number <= 0:
+            raise ValueError()
+    except (TypeError, ValueError):
+        raise ValueError("productivity_per_hour must be positive and finite")
+    employee = session.query(Employee).filter_by(scenario_id=baseline_id, port_name=row.port_name, lane_type=row.lane_type, employee_role=row.job_family).first()
+    if employee is None:
+        raise ValueError("Upload the matching Employee group before editing productivity")
+    employee.productivity_per_hour = number
+    row.productivity_per_hour = number  # compatibility mirror, never a read authority
+    _clear_results(session, scenario_id=baseline_id, port_name=row.port_name)
+    session.query(QMORosterAssignment).filter_by(port_name=row.port_name).delete(synchronize_session=False)
 
-    if df is None or df.empty:
-        raise ValueError("No Rased prediction data is loaded")
-    required = {"PORT_CD", "GROUP", "DATE_STR", "HOUR"}
-    if not required.issubset(df.columns):
-        raise ValueError(f"Loaded Rased data is missing columns required by QMO: {sorted(required - set(df.columns))}")
 
-    value_col = None
-    for candidate in ("PREDICT_HOUR", "TOTAL_PREDICT", "PREDICTED", "VOLUME"):
-        if candidate in df.columns:
-            value_col = candidate
-            break
-    if value_col is None:
-        raise ValueError("Loaded Rased data has no forecast value column for QMO volume")
-
-    qmo.load_config(str(CONFIG_PATH))
-    rows = []
-    work = df.copy()
-    work["GROUP"] = pd.to_numeric(work["GROUP"], errors="coerce")
-    work["PORT_CD"] = pd.to_numeric(work["PORT_CD"], errors="coerce")
-    work["HOUR"] = pd.to_numeric(work["HOUR"], errors="coerce")
-    work[value_col] = pd.to_numeric(work[value_col], errors="coerce")
-    work = work.dropna(subset=["PORT_CD", "GROUP", "HOUR", value_col])
-
-    for _, r in work.iterrows():
-        port_cd = int(r["PORT_CD"])
-        group_id = int(r["GROUP"])
-        track = str(r.get("TRAN_TYPE_NAME") or r.get("TYPE_TRACK") or "Common")
-        date = pd.to_datetime(str(r["DATE_STR"]), errors="coerce")
-        if pd.isna(date):
-            continue
-        rows.append(
-            VolumePrediction(
-                port_cd=port_cd,
-                port_name=qmo.PORT_CODE_MAP.get(port_cd, str(r.get("PORT_NAME") or "")),
-                group_id=group_id,
-                segment=str(r.get("SEGMENT") or "rased"),
-                date=date.strftime("%d-%b-%y"),
-                hour=int(r["HOUR"]),
-                tran_type_name=track,
-                predict=float(r[value_col]),
-                lower=float(r["LOWER"]) if pd.notna(r.get("LOWER")) else None,
-                upper=float(r["UPPER"]) if pd.notna(r.get("UPPER")) else None,
-                ratio=float(r["RATIO"]) if pd.notna(r.get("RATIO")) else None,
-            )
-        )
-
+def create_roster_rule(values: dict[str, Any]) -> dict[str, Any]:
     session = get_session()
     try:
-        cleared = _clear_results(session)
-        session.query(VolumePrediction).delete()
-        session.add_all(rows)
+        port_name = _clean_text(values.get("port_name"))
+        lane_type = _clean_text(values.get("lane_type"))
+        job_family = _clean_text(values.get("job_family"))
+        if not port_name or not lane_type or not job_family:
+            raise ValueError("port_name, lane_type, and job_family are required")
+        existing = session.query(QMORosterRule).filter(
+            QMORosterRule.port_name == port_name,
+            QMORosterRule.lane_type == lane_type,
+            QMORosterRule.job_family == job_family,
+        ).first()
+        if existing is not None:
+            raise ValueError("A roster rule already exists for this port, lane type, and job family")
+        _validate_job_family(session, port_name, job_family)
+
+        row = QMORosterRule(port_name=port_name, lane_type=lane_type, job_family=job_family, surplus_count=0)
+        for key in _ROSTER_RULE_INT_FIELDS:
+            if key in values and values[key] is not None:
+                try:
+                    setattr(row, key, int(values[key]))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be an integer") from exc
+        for key in _ROSTER_RULE_FLOAT_FIELDS:
+            if key in values and values[key] is not None:
+                try:
+                    setattr(row, key, float(values[key]))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be a number") from exc
+        if "notes" in values:
+            row.notes = _clean_text(values.get("notes"))
+
+        baseline = get_or_create_baseline(session)
+        _sync_legacy_productivity(session, row, baseline.id, values)
+        shift_counts = _employee_shift_counts(session, baseline.id, port_name, lane_type, job_family)
+        row.peak_shift, peak_shift_source = _derive_peak_shift(session, port_name, lane_type, *shift_counts)
+        session.add(row)
         session.commit()
-        return {"volume_rows": len(rows), "value_column": value_col, "cleared_results": cleared}
+        session.refresh(row)
+        employee = session.query(Employee).filter_by(scenario_id=baseline.id, port_name=row.port_name, lane_type=row.lane_type, employee_role=row.job_family).first()
+        result = _roster_rule_dict(row, shift_counts, employee)
+        result["peakShiftSource"] = peak_shift_source
+    finally:
+        session.close()
+    return result
+
+
+def update_roster_rule(rule_id: int, values: dict[str, Any]) -> dict[str, Any]:
+    session = get_session()
+    try:
+        row = session.query(QMORosterRule).filter(QMORosterRule.id == rule_id).first()
+        if row is None:
+            raise ValueError(f"Roster rule {rule_id} not found")
+        if "rotation_pattern" in values:
+            if values["rotation_pattern"] not in ("inherit", "fixed", "rotate_after_rest"):
+                raise ValueError("Unknown rotation pattern")
+            row.rotation_pattern = values["rotation_pattern"]
+        for key in _ROSTER_RULE_INT_FIELDS:
+            if key in values and values[key] is not None:
+                try:
+                    setattr(row, key, int(values[key]))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be an integer") from exc
+        for key in _ROSTER_RULE_FLOAT_FIELDS:
+            if key in values and values[key] is not None:
+                try:
+                    setattr(row, key, float(values[key]))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be a number") from exc
+        if "notes" in values:
+            row.notes = _clean_text(values.get("notes"))
+
+        baseline = get_or_create_baseline(session)
+        _sync_legacy_productivity(session, row, baseline.id, values)
+        shift_counts = _employee_shift_counts(session, baseline.id, row.port_name, row.lane_type, row.job_family)
+        # peak_shift is never client-editable -- re-derive it from current
+        # volume data every time the rule is saved, so it stays current if
+        # fresh data has been uploaded since the rule was created.
+        row.peak_shift, peak_shift_source = _derive_peak_shift(
+            session, row.port_name, row.lane_type, *shift_counts
+        )
+        # Rule inputs changed: any previously generated assignments are stale.
+        deleted = session.query(QMORosterAssignment).filter(
+            QMORosterAssignment.rule_id == row.id
+        ).delete(synchronize_session=False)
+        session.commit()
+        session.refresh(row)
+        employee = session.query(Employee).filter_by(scenario_id=baseline.id, port_name=row.port_name, lane_type=row.lane_type, employee_role=row.job_family).first()
+        result = _roster_rule_dict(row, shift_counts, employee)
+        result["cleared_assignments"] = deleted
+        result["peakShiftSource"] = peak_shift_source
+    finally:
+        session.close()
+    return result
+
+
+def delete_roster_rule(rule_id: int) -> dict[str, Any]:
+    session = get_session()
+    try:
+        row = session.query(QMORosterRule).filter(QMORosterRule.id == rule_id).first()
+        if row is None:
+            raise ValueError(f"Roster rule {rule_id} not found")
+        session.delete(row)
+        session.commit()
+    finally:
+        session.close()
+    return {"id": rule_id, "deleted": True}
+
+
+def get_roster_rule_surplus_suggestion(rule_id: int) -> dict[str, Any]:
+    """Advisory suggestion for a rule's surplus_count, derived from real
+    traffic volume and the rule's own `productivity_per_hour` config
+    (vehicles/hour per employee for this job_family/lane_type -- a
+    business-supplied number, not inferred). Never written back
+    automatically -- surplus_count stays a manual field the business edits
+    explicitly."""
+    session = get_session()
+    try:
+        row = session.query(QMORosterRule).filter(QMORosterRule.id == rule_id).first()
+        if row is None:
+            raise ValueError(f"Roster rule {rule_id} not found")
+        baseline = get_or_create_baseline(session)
+        shift_1, shift_2, shift_3 = _employee_shift_counts(
+            session, baseline.id, row.port_name, row.lane_type, row.job_family
+        )
+        hourly_totals = _hourly_totals_for(session, row.port_name, row.lane_type)
+        employee = session.query(Employee).filter_by(scenario_id=baseline.id, port_name=row.port_name, lane_type=row.lane_type, employee_role=row.job_family).first()
+        peak_shift, _ = _derive_peak_shift(session, row.port_name, row.lane_type, shift_1, shift_2, shift_3)
+        suggestion = roster_engine.suggest_surplus(
+            hourly_totals=hourly_totals,
+            shift_windows=qmo.SHIFTS,
+            peak_shift=peak_shift,
+            shift_1_min=shift_1,
+            shift_2_min=shift_2,
+            shift_3_min=shift_3,
+            current_surplus=row.surplus_count,
+            productivity_per_employee=employee.productivity_per_hour if employee else None,
+            **peak_hours.configured_peak_options(),
+        )
+        return {
+            "ruleId": row.id,
+            "portName": row.port_name,
+            "suggestedSurplus": suggestion.suggested_surplus,
+            "currentSurplus": suggestion.current_surplus,
+            "peakShift": suggestion.peak_shift,
+            "productivityPerEmployee": suggestion.productivity_per_employee,
+            "peakHourVolume": suggestion.peak_hour_volume,
+            "baselineHourlyVolume": suggestion.baseline_hourly_volume,
+            "reasoning": suggestion.reasoning,
+            "needsHumanReview": suggestion.needs_human_review,
+            "reviewReasons": suggestion.review_reasons,
+        }
+    finally:
+        session.close()
+
+
+def get_roster_port_settings(port_name: str) -> dict[str, Any]:
+    session = get_session()
+    try:
+        row = session.query(QMORosterPortSettings).filter(
+            QMORosterPortSettings.port_name == port_name,
+        ).first()
+        if row is None:
+            return {
+                "portName": port_name,
+                "workDays": roster_engine.DEFAULT_WORK_DAYS,
+                "restDays": roster_engine.DEFAULT_REST_DAYS,
+                "rotationPattern": "fixed", "cycleStartDate": "2026-01-01",
+            }
+        return {
+            "portName": port_name,
+            "workDays": row.work_days,
+            "restDays": row.rest_days,
+            "rotationPattern": row.rotation_pattern, "cycleStartDate": row.cycle_start_date,
+        }
+    finally:
+        session.close()
+
+
+def update_roster_port_settings(port_name: str, values: dict[str, Any]) -> dict[str, Any]:
+    session = get_session()
+    try:
+        row = session.query(QMORosterPortSettings).filter(
+            QMORosterPortSettings.port_name == port_name,
+        ).first()
+        if row is None:
+            row = QMORosterPortSettings(port_name=port_name)
+            session.add(row)
+        if "rotation_pattern" in values:
+            if values["rotation_pattern"] not in ("fixed", "rotate_after_rest"):
+                raise ValueError("Unknown rotation pattern")
+            row.rotation_pattern = values["rotation_pattern"]
+        if "cycle_start_date" in values:
+            from datetime import date as calendar_date
+            try:
+                parsed = calendar_date.fromisoformat(values["cycle_start_date"])
+                if parsed.isoformat() != values["cycle_start_date"]:
+                    raise ValueError()
+            except (TypeError, ValueError):
+                raise ValueError("Cycle start date must be YYYY-MM-DD")
+            row.cycle_start_date = parsed.isoformat()
+        for key, attr in (("work_days", "work_days"), ("rest_days", "rest_days")):
+            if key in values and values[key] is not None:
+                try:
+                    value = int(values[key])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} must be an integer") from exc
+                if isinstance(values[key], bool) or str(value) != str(values[key]) or not 1 <= value <= 365:
+                    raise ValueError(f"{key} must be a whole number between 1 and 365")
+                setattr(row, attr, value)
+        session.flush()
+        session.query(QMORosterAssignment).filter(
+            QMORosterAssignment.port_name == port_name,
+        ).delete(synchronize_session=False)
+        session.commit()
+        session.refresh(row)
+        return {
+            "portName": port_name,
+            "workDays": row.work_days,
+            "restDays": row.rest_days,
+            "rotationPattern": row.rotation_pattern, "cycleStartDate": row.cycle_start_date,
+        }
+    finally:
+        session.close()
+
+
+def generate_roster(
+    port_name: str, month: str, overrides: dict[int, dict[str, int]] | None = None,
+) -> dict[str, Any]:
+    """Generate the monthly roster grid.
+
+    Structural headcount is read fresh from baseline Employee for every
+    rule (see _employee_shift_counts) -- never from the rule's own storage,
+    since QMORosterRule no longer stores it. `overrides`, if given, is an
+    optional one-time adjustment per rule_id
+    ({rule_id: {"shift_1_min": .., "shift_2_min": .., "shift_3_min": ..}})
+    used only to build this one grid -- it is never written to Employee or
+    QMORosterRule, fulfilling "edit not saved, just makes the table."
+    """
+    overrides = overrides or {}
+    session = get_session()
+    try:
+        if not port_name:
+            raise ValueError("port_name is required")
+        if not month or len(month) != 7 or month[4] != "-":
+            raise ValueError("month must be formatted as YYYY-MM")
+
+        baseline = get_or_create_baseline(session)
+        settings = get_roster_port_settings(port_name)
+        rules = session.query(QMORosterRule).filter(
+            QMORosterRule.port_name == port_name,
+        ).all()
+
+        assignments_created = 0
+        all_warnings: list[dict[str, Any]] = []
+        for rule in rules:
+            employee = session.query(Employee).filter_by(
+                scenario_id=baseline.id, port_name=rule.port_name,
+                lane_type=rule.lane_type, employee_role=rule.job_family,
+            ).first()
+            if employee is None or employee.total_employees is None:
+                raise ValueError(f"Upload employee CSV with Total Employees for {rule.port_name} / {rule.lane_type} / {rule.job_family}")
+            rule.total_employees = employee.total_employees
+            session.query(QMORosterAssignment).filter(
+                QMORosterAssignment.rule_id == rule.id,
+                QMORosterAssignment.month == month,
+            ).delete(synchronize_session=False)
+
+            # Transient attributes only -- not mapped columns on
+            # QMORosterRule anymore, so nothing here is ever persisted.
+            # Kept purely so roster.generate_month's existing interface
+            # (rule.shift_1_min etc.) needs no changes.
+            shift_1, shift_2, shift_3 = _employee_shift_counts(
+                session, baseline.id, rule.port_name, rule.lane_type, rule.job_family
+            )
+            rule.peak_shift, _ = _derive_peak_shift(
+                session, rule.port_name, rule.lane_type, shift_1, shift_2, shift_3
+            )
+            rule_overrides = overrides.get(rule.id, {})
+            unknown = set(rule_overrides) - {"shift_1_min", "shift_2_min", "shift_3_min"}
+            if unknown:
+                raise ValueError(f"Unknown roster override fields: {sorted(unknown)}")
+            values = []
+            for key, default in (("shift_1_min", shift_1), ("shift_2_min", shift_2), ("shift_3_min", shift_3)):
+                try:
+                    value = int(rule_overrides.get(key, default))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{key} override must be an integer") from exc
+                if value < 0:
+                    raise ValueError(f"{key} override must be non-negative")
+                if isinstance(rule_overrides.get(key, default), bool) or float(rule_overrides.get(key, default)) != value:
+                    raise ValueError(f"{key} override must be a whole number")
+                values.append(value)
+            if sum(values) > employee.total_employees:
+                raise ValueError("Shift minimums cannot exceed Total Employees")
+            rule.shift_1_min, rule.shift_2_min, rule.shift_3_min = values
+
+            result = roster_engine.generate_month(
+                rule, month,
+                work_days=settings["workDays"],
+                rest_days=settings["restDays"],
+                rotation_pattern=rule.rotation_pattern if rule.rotation_pattern != "inherit" else settings["rotationPattern"],
+                cycle_start_date=settings["cycleStartDate"],
+            )
+            for r in result.rows:
+                session.add(QMORosterAssignment(
+                    rule_id=rule.id,
+                    port_name=rule.port_name,
+                    lane_type=rule.lane_type,
+                    job_family=rule.job_family,
+                    month=month,
+                    employee_code=r.employee_code,
+                    assigned_shift=r.assigned_shift,
+                    date=r.date,
+                    code=r.code,
+                    required_staff=values[r.assigned_shift - 1],
+                    required_staff_by_shift=json.dumps(values),
+                ))
+                assignments_created += 1
+            all_warnings.extend(
+                {
+                    "ruleId": w.rule_id,
+                    "laneType": w.lane_type,
+                    "jobFamily": w.job_family,
+                    "shift": w.shift,
+                    "date": w.date,
+                    "required": w.required,
+                    "available": w.available,
+                    "gap": w.gap,
+                }
+                for w in result.warnings
+            )
+        session.commit()
+        return {
+            "portName": port_name,
+            "month": month,
+            "rulesProcessed": len(rules),
+            "assignmentsCreated": assignments_created,
+            "shiftHours": _shift_hours(),
+            "warnings": all_warnings,
+        }
+    finally:
+        session.close()
+
+
+def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
+    session = get_session()
+    try:
+        rows = session.query(QMORosterAssignment).filter(
+            QMORosterAssignment.port_name == port_name,
+            QMORosterAssignment.month == month,
+        ).order_by(
+            QMORosterAssignment.job_family, QMORosterAssignment.employee_code, QMORosterAssignment.date
+        ).all()
+
+        days = [d.isoformat() for d in roster_engine.days_in_month(month)]
+        by_employee: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            entry = by_employee.setdefault(r.employee_code, {
+                "ruleId": r.rule_id,
+                "laneType": r.lane_type,
+                "jobFamily": r.job_family,
+                "employeeCode": r.employee_code,
+                "assignedShift": r.assigned_shift,
+                "cells": {},
+            })
+            if entry["assignedShift"] != r.assigned_shift:
+                entry["assignedShift"] = 0
+            entry["cells"][r.date] = r.code
+
+        # Recompute warnings from the generated assignment snapshot itself.
+        # This preserves one-time manager overrides without persisting them
+        # back into baseline Employee rows.
+        rules = session.query(QMORosterRule).filter(
+            QMORosterRule.port_name == port_name,
+        ).all()
+        warnings: list[dict[str, Any]] = []
+        daily_summary: list[dict[str, Any]] = []
+        for rule in rules:
+            rule_rows = [row for row in rows if row.rule_id == rule.id]
+            minima = {}
+            snapshot = next((json.loads(row.required_staff_by_shift) for row in rule_rows if row.required_staff_by_shift), None)
+            for shift in (1, 2, 3):
+                members = {row.employee_code for row in rule_rows if row.assigned_shift == shift}
+                saved = [row.required_staff for row in rule_rows if row.assigned_shift == shift and row.required_staff is not None]
+                required = saved[0] if saved else max(0, len(members) - ((rule.surplus_count or 0) if rule.peak_shift == shift else 0))
+                if snapshot is not None:
+                    required = snapshot[shift - 1]
+                minima[shift] = required
+                for day in days:
+                    available = sum(1 for row in rule_rows if row.assigned_shift == shift and row.date == day and row.code != roster_engine.REST_CODE)
+                    if available < required:
+                        warnings.append({
+                            "ruleId": rule.id, "laneType": rule.lane_type,
+                            "jobFamily": rule.job_family, "shift": shift, "date": day,
+                            "required": required, "available": available, "gap": required - available,
+                        })
+            for day in days:
+                day_rows = [row for row in rule_rows if row.date == day]
+                if not day_rows:
+                    continue
+                resting = sum(row.code == roster_engine.REST_CODE for row in day_rows)
+                available = len(day_rows) - resting
+                minimum = sum(minima.values())
+                counts = {shift: sum(row.assigned_shift == shift and row.code != roster_engine.REST_CODE for row in day_rows) for shift in (1, 2, 3)}
+                daily_summary.append({
+                    "ruleId": rule.id, "laneType": rule.lane_type, "jobFamily": rule.job_family,
+                    "date": day, "totalEmployees": len(day_rows), "resting": resting,
+                    "available": available, "minimum": minimum,
+                    "surplus": sum(max(0, counts[shift] - minima[shift]) for shift in (1, 2, 3)),
+                    "shortage": sum(max(0, minima[shift] - counts[shift]) for shift in (1, 2, 3)),
+                })
+
+        return {
+            "portName": port_name,
+            "month": month,
+            "shiftHours": _shift_hours(),
+            "days": days,
+            "rows": sorted(by_employee.values(), key=roster_engine.roster_row_sort_key),
+            "warnings": warnings,
+            "dailySummary": daily_summary,
+        }
     finally:
         session.close()
 
@@ -481,17 +1063,14 @@ def get_lanes(
 
 
 def get_forecast_dates(port_name: str) -> list[str]:
-    session = get_session()
-    try:
-        query = session.query(VolumePrediction.date)
-        port_code = qmo.PORT_NAME_TO_CODE.get(port_name)
-        if port_code is not None:
-            query = query.filter(VolumePrediction.port_cd == port_code)
-        else:
-            query = query.filter(VolumePrediction.port_name == port_name)
-        raw_dates = [row[0] for row in query.distinct().all() if row[0]]
-    finally:
-        session.close()
+    frame = data_store.get_forecast_dataframe()
+    port_code = qmo.PORT_NAME_TO_CODE.get(port_name)
+    if port_code is not None and "PORT_CD" in frame:
+        frame = frame[frame["PORT_CD"] == port_code]
+    elif "PORT_NAME" in frame:
+        frame = frame[frame["PORT_NAME"] == port_name]
+    column = "DATE_STR" if "DATE_STR" in frame else "DATE"
+    raw_dates = frame[column].dropna().tolist() if column in frame else []
 
     normalized = pd.to_datetime(pd.Series(raw_dates, dtype="object"), errors="coerce")
     return sorted({value.strftime("%Y-%m-%d") for value in normalized if not pd.isna(value)})

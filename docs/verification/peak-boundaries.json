@@ -1,0 +1,26 @@
+{
+  "threshold_rounding": {
+    "old_factor_at_12": 1.3,
+    "current_factor_at_12": 1.3,
+    "old_peak_hours": [
+      12,
+      13,
+      14
+    ],
+    "current_peak_hours": [
+      12,
+      13,
+      14
+    ]
+  },
+  "ratio_conflicts_with_explicit_forecast": {
+    "old_factor_at_12": 1.0,
+    "current_factor_at_12": 2.91,
+    "old_peak_hours": [],
+    "current_peak_hours": [
+      12,
+      13,
+      14
+    ]
+  }
+}
