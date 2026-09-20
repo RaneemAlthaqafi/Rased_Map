@@ -30,7 +30,9 @@ const nextConfig = {
   // Docker and is reached through this rewrite.
   async rewrites() {
     const target = process.env.RASED_BACKEND_URL || "http://backend:8000";
-    return [{ source: "/api/:path*", destination: `${target}/api/:path*` }];
+    // Dynamic frontend API routes (including map tiles) must resolve before
+    // forwarding unmatched API requests to FastAPI.
+    return { fallback: [{ source: "/api/:path*", destination: `${target}/api/:path*` }] };
   },
   async headers() {
     return [
