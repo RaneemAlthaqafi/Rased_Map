@@ -119,15 +119,16 @@ function selectedPortMaxZoomForSize(width: number, height: number): number {
   return 7;
 }
 
+const tileBasePath = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
 const BASEMAPS: Record<BasemapTheme, { url: string; subdomains: string; attribution: string }> = {
   dark: {
-    url: "https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png",
+    url: `${tileBasePath}/api/map-tiles/dark/{z}/{x}/{y}{r}.png`,
     subdomains: "abcd",
     attribution:
       '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
   },
   light: {
-    url: "https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png",
+    url: `${tileBasePath}/api/map-tiles/light/{z}/{x}/{y}{r}.png`,
     subdomains: "abcd",
     attribution:
       '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
