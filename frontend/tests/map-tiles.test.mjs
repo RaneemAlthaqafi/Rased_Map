@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import nextConfig from "../next.config.js";
 import { GET } from "../src/app/api/map-tiles/[theme]/[z]/[x]/[tile]/route.ts";
+
+test("backend proxy runs only after dynamic frontend API routes", async () => {
+  const rewrites = await nextConfig.rewrites();
+  assert.equal(Array.isArray(rewrites), false);
+  assert.equal(rewrites.beforeFiles, undefined);
+  assert.equal(rewrites.afterFiles, undefined);
+  assert.equal(rewrites.fallback[0].source, "/api/:path*");
+});
 
 test("runtime CARTO configuration, themes, retina and invalid tile requests", async () => {
   const original = process.env.CARTO_BASEMAP_API_KEY;
