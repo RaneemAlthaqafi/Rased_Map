@@ -98,7 +98,7 @@ def _resolve_aliases(columns: list[str]) -> list[str]:
 def detect_schema(path: Path) -> str:
     """Inspect an Excel/CSV header and identify which schema it is.
 
-    Returns one of: 'hourly', 'aligned', 'actuals', 'events', 'unknown'.
+    Returns hourly, aligned, actuals, events, anomaly, hourly_actuals or unknown.
     Used by the upload endpoints to fail fast with a clear message when a
     file is dropped into the wrong slot.
     """
@@ -124,6 +124,12 @@ def detect_schema(path: Path) -> str:
     except Exception:
         return "unknown"
 
+    # Producer diagnostic files also contain ACTUAL and confidence bounds;
+    # identify them before the broader forecast/actuals rules.
+    if {"SCENARIO", "SEVERITY", "ACTION", "FORECAST"}.issubset(cols) and {"PORT_CODE", "PORT_CD"} & cols:
+        return "anomaly"
+    if {"DATETIME", "VOLUME", "GROUP"}.issubset(cols) and {"PORT_CODE", "PORT_CD"} & cols:
+        return "hourly_actuals"
     if {"HHOUR", "FF", "TOTAL_PREDICT"} & cols and {"GGROUP", "GROUP"} & cols:
         return "hourly"
     if {"PROD_BEST_FORECAST", "CFE_LOWER", "CFE_UPPER"} & cols:

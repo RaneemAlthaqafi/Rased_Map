@@ -20,6 +20,25 @@
 	redir /production /rased 308
 	redir /production/ /rased 308
 
+	# Stream scheduled files directly to the authenticated API, avoiding
+	# frontend body buffering and the normal 30-second page timeout.
+	handle /staging/api/ingestion* {
+		uri strip_prefix /staging
+		reverse_proxy rased-staging-backend:8000 {
+			transport http {
+				response_header_timeout 30m
+			}
+		}
+	}
+
+	handle /api/ingestion* {
+		reverse_proxy rased-production-backend:8000 {
+			transport http {
+				response_header_timeout 30m
+			}
+		}
+	}
+
 	handle /staging/* {
 		reverse_proxy rased-staging-frontend:3000 {
 			health_uri /staging/api/build-version

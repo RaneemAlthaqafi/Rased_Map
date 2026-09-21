@@ -20,6 +20,7 @@ from ..models.schemas import (
 )
 from ..config import DATABASE_PATH, PORT_COUNTRY_MAP
 from .excel_parser import parse_excel, parse_actuals, parse_aligned_forecast, parse_events
+from .dataset_history import merge_dataset
 
 _lock = threading.Lock()
 _df: pd.DataFrame | None = None
@@ -34,21 +35,6 @@ _DATASET_TABLES = {"forecast": "volume_forecasts", "actuals": "map_actuals",
 def _db_connect() -> sqlite3.Connection:
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
     return sqlite3.connect(DATABASE_PATH)
-
-
-def _replace_dataset(kind: str, df: pd.DataFrame) -> None:
-    table = _DATASET_TABLES[kind]
-    with _db_connect() as connection:
-        staging = f"{table}__new"
-        connection.execute(f'DROP TABLE IF EXISTS "{staging}"')
-        df.to_sql(staging, connection, index=False)
-        connection.execute(f'DROP TABLE IF EXISTS "{table}"')
-        connection.execute(f'ALTER TABLE "{staging}" RENAME TO "{table}"')
-        if kind == "forecast" and {"PORT_CD", "GROUP", "DATE_STR", "HOUR"}.issubset(df.columns):
-            connection.execute(
-                'CREATE UNIQUE INDEX uq_volume_forecast_slot '
-                'ON volume_forecasts (PORT_CD, "GROUP", DATE_STR, HOUR)'
-            )
 
 
 def initialize_from_database() -> dict[str, int]:
@@ -79,9 +65,8 @@ def load_from_disk(path: Path) -> int:
     """
     global _df
     df = parse_excel(path)
-    _replace_dataset("forecast", df)
     with _lock:
-        _df = df
+        _df = merge_dataset(DATABASE_PATH, _DATASET_TABLES["forecast"], "forecast", df, path)
     return len(df)
 
 
@@ -105,9 +90,8 @@ def load_qmo_volume_from_disk(path: Path) -> int:
     if "PORT_NAME" not in df:
         df["PORT_NAME"] = df["PORT_CD"].astype(str)
     df = df.drop_duplicates(subset=["PORT_CD", "GROUP", "DATE_STR", "HOUR"], keep="last")
-    _replace_dataset("forecast", df)
     with _lock:
-        _df = df
+        _df = merge_dataset(DATABASE_PATH, _DATASET_TABLES["forecast"], "forecast", df, path)
     return len(df)
 
 
@@ -120,9 +104,8 @@ def load_actuals_from_disk(path: Path) -> int:
     """Parse and load the daily-actuals file (second upload channel)."""
     global _actuals_df
     df = parse_actuals(path)
-    _replace_dataset("actuals", df)
     with _lock:
-        _actuals_df = df
+        _actuals_df = merge_dataset(DATABASE_PATH, _DATASET_TABLES["actuals"], "actuals", df, path)
     return int(df["ACTUAL"].notna().sum())
 
 
@@ -140,9 +123,8 @@ def load_aligned_from_disk(path: Path) -> int:
     """Parse and load the canonical daily-aligned forecast file."""
     global _aligned_df
     df = parse_aligned_forecast(path)
-    _replace_dataset("aligned", df)
     with _lock:
-        _aligned_df = df
+        _aligned_df = merge_dataset(DATABASE_PATH, _DATASET_TABLES["aligned"], "aligned", df, path)
     return len(df)
 
 
@@ -160,9 +142,8 @@ def load_events_from_disk(path: Path) -> int:
     """Parse and load the regional-events file (KSA + neighbours)."""
     global _events_df
     df = parse_events(path)
-    _replace_dataset("events", df)
     with _lock:
-        _events_df = df
+        _events_df = merge_dataset(DATABASE_PATH, _DATASET_TABLES["events"], "events", df, path)
     return len(df)
 
 
