@@ -17,8 +17,8 @@ are unattended. Source publication is not evidence that the shared host has been
 
 | Branch | Purpose | Version | Shared URL |
 | --- | --- | --- | --- |
-| `production` | Approved production source baseline | `v1.0.0` | `http://10.200.111.15:8080/` |
-| `staging` | Integration and acceptance testing; default branch | `v1.1.0-rc.1` | `http://10.200.111.15:8080/staging/` |
+| `production` | Production release line | `v1.1.0` | `http://10.200.111.15:8080/` |
+| `staging` | Integration and acceptance testing; default branch | `v1.2.0-rc.1` | `http://10.200.111.15:8080/staging/` |
 | `feature/<task>` or `fix/<task>` | Short-lived work from `staging`; PR back to `staging` | No release | Local development |
 | `hotfix/<task>` | Urgent production fix from `production`; PR to `production`, then merge back to `staging` | Next patch | Validate before deployment |
 
