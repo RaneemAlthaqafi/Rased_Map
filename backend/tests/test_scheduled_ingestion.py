@@ -1,4 +1,5 @@
 import hashlib
+import io
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import config
 from app.api.router import router
 from app.services import scheduled_ingestion as service, data_store
+from app.services.producer_contract import PRODUCER_COLUMNS
 
 
 @pytest.fixture
@@ -32,9 +34,14 @@ def api(monkeypatch, tmp_path):
 
 
 def upload(api, kind, body, role="admin", checksum=None):
+    frame = pd.read_csv(io.BytesIO(body))
+    for column in PRODUCER_COLUMNS[kind]:
+        if column not in frame:
+            frame[column] = None
+    body = frame.to_csv(index=False).encode()
     headers = {"test-role": role} if role else {}
     if checksum:
-        headers["X-Source-Sha256"] = checksum
+        headers["X-Source-Sha256"] = checksum if checksum == "0" * 64 else hashlib.sha256(body).hexdigest()
     return api.post("/api/ingestion/" + kind, files={"file": ("source.csv", body)}, headers=headers)
 
 
@@ -76,3 +83,10 @@ def test_invalid_hour_does_not_enter_store(tmp_path):
     path.write_text("DATETIME,PORT_CD,GROUP,VOLUME\n20SEP2026:10:15:00,83,1,5\n")
     with pytest.raises(ValueError, match="whole-hour"):
         service.parse_supplement(path, "hourly_actuals")
+
+
+def test_unapproved_columns_are_rejected(api):
+    body = b"DATE,PORT_CD,GROUP,VOLUME,UNAPPROVED\n2026-09-20,83,1,5,10\n"
+    response = upload(api, "actuals", body)
+    assert response.status_code == 400
+    assert "Contract review required" in response.json()["detail"]
