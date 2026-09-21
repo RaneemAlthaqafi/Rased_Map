@@ -11,6 +11,7 @@ from ..config import DATABASE_PATH, DATA_DIR, EXCEL_PATH, ACTUALS_PATH, ALIGNED_
 from . import data_store
 from .dataset_history import merge_dataset
 from .excel_parser import detect_schema
+from .producer_contract import PRODUCER_COLUMNS
 
 PROTOCOL = "rased-scheduled-ingestion-v1"
 _lock = threading.Lock()
@@ -66,7 +67,26 @@ def parse_supplement(path: Path, kind: str) -> pd.DataFrame:
     return frame
 
 
+def validate_headers(path: Path, kind: str) -> None:
+    if path.suffix.lower() == ".xlsx":
+        columns = pd.read_excel(path, nrows=0).columns
+    else:
+        for encoding in ("utf-8-sig", "cp1256"):
+            try:
+                columns = pd.read_csv(path, nrows=0, encoding=encoding).columns
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            raise ValueError("Unsupported source encoding")
+    actual = {str(column).strip().upper() for column in columns}
+    approved = {column.upper() for column in PRODUCER_COLUMNS[kind]}
+    if actual != approved:
+        raise ValueError(f"Producer schema changed: missing={sorted(approved - actual)}, unexpected={sorted(actual - approved)}. Contract review required.")
+
+
 def ingest(path: Path, kind: str) -> int:
+    validate_headers(path, kind)
     expected = CHANNELS[kind][0] if kind in CHANNELS else kind
     if detect_schema(path) != expected:
         raise ValueError(f"Expected {expected}; source headers identify {detect_schema(path)}")

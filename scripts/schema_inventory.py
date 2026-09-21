@@ -12,6 +12,7 @@ SOURCES = (
     "backend/app/services/activity_store.py",
     "backend/app/services/dataset_history.py",
     "backend/app/services/dataset_contract.py",
+    "backend/app/services/producer_contract.py",
     "backend/app/services/excel_parser.py",
     "backend/app/services/qmo/resource_upload.py",
     "backend/app/models/schemas.py",
@@ -32,7 +33,7 @@ def inventory(root=ROOT, read_source=None):
             if isinstance(node, (ast.Assign, ast.AnnAssign)):
                 target = node.targets[0] if isinstance(node, ast.Assign) else node.target
                 identifier = getattr(target, "id", "")
-                if identifier in {"KEYS", "PORT_COLUMNS", "EMPLOYEE_COLUMNS", "_ALIASES", "_ACTUALS_ALIASES", "_ALIGNED_ALIASES", "_EVENT_ALIASES"}:
+                if identifier in {"KEYS", "PRODUCER_COLUMNS", "PORT_COLUMNS", "EMPLOYEE_COLUMNS", "_ALIASES", "_ACTUALS_ALIASES", "_ALIGNED_ALIASES", "_EVENT_ALIASES"}:
                     result["input_contracts"][name + ":" + identifier] = ast.literal_eval(node.value)
             if isinstance(node, ast.ClassDef):
                 assignments = {item.targets[0].id: item.value for item in node.body if isinstance(item, ast.Assign) and isinstance(item.targets[0], ast.Name)}

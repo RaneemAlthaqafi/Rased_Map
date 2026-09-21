@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from app.services.excel_parser import detect_schema, parse_excel, parse_actuals, parse_aligned_forecast, parse_events
 from app.services.dataset_contract import KEYS
 from app.services.dataset_history import merge_dataset
-from app.services.scheduled_ingestion import parse_supplement
+from app.services.scheduled_ingestion import parse_supplement, validate_headers
 
 
 def inspect(path, verify_storage=False):
@@ -45,6 +45,7 @@ def inspect(path, verify_storage=False):
     if detected in parsers:
         kind, parser = parsers[detected]
         try:
+            validate_headers(path, kind)
             parsed = parser(path)
             result["parsed"] = {"dataset": kind, "rows": len(parsed), "columns": list(parsed.columns), "missing_keys": sorted(set(KEYS[kind]) - set(parsed.columns))}
             if set(KEYS[kind]).issubset(parsed.columns):

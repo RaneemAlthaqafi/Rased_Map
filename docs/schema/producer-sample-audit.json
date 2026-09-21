@@ -43,7 +43,7 @@
       "rows_first": 12341,
       "rows_retry": 12341,
       "revisions_on_identical_retry": 0,
-      "seconds_two_imports": 0.42
+      "seconds_two_imports": 0.36
     }
   },
   {
@@ -123,7 +123,7 @@
       "rows_first": 50,
       "rows_retry": 50,
       "revisions_on_identical_retry": 0,
-      "seconds_two_imports": 0.04
+      "seconds_two_imports": 0.05
     }
   },
   {
@@ -278,7 +278,7 @@
       "rows_first": 15,
       "rows_retry": 15,
       "revisions_on_identical_retry": 0,
-      "seconds_two_imports": 0.04
+      "seconds_two_imports": 0.06
     }
   },
   {
@@ -316,7 +316,7 @@
       "rows_first": 88031,
       "rows_retry": 88031,
       "revisions_on_identical_retry": 0,
-      "seconds_two_imports": 1.81
+      "seconds_two_imports": 1.87
     }
   },
   {
@@ -356,7 +356,7 @@
       "rows_first": 50,
       "rows_retry": 50,
       "revisions_on_identical_retry": 0,
-      "seconds_two_imports": 0.02
+      "seconds_two_imports": 0.03
     }
   }
 ]

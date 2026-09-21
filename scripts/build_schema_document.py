@@ -105,13 +105,13 @@ def build():
         paragraph(doc, text, True)
     doc.add_heading("2. Environment boundaries", 1)
     table(doc, ["Domain", "Production", "Staging / proposed patch"], [
-        ("Forecasts / actuals / events", "Latest CSV/XLSX + in-memory frames; each upload replaces that dataset.", "SQLite canonical tables. Existing Staging replaces tables; this patch performs transactional upserts."),
+        ("Forecasts / actuals / events", "Baseline: latest CSV/XLSX. Approved upgrade: durable traffic-history.sqlite3, importing legacy sources only for missing datasets.", "Existing rased.sqlite3 remains canonical. This patch replaces whole-table replacement with transactional upserts."),
         ("QMO", "Earlier scenario/config/result schema; independent volume_predictions may exist.", "Shared canonical forecasts; lane-specific Employee pool; monthly roster."),
         ("Authentication", "auth.sqlite3 users; configuration imports from auth_users.json.", "Same separate auth store; cross-database links are logical."),
         ("Activity", "activity.sqlite3 activity_events.", "Same separate operational activity store."),
         ("Legacy resource board", "QMO CSV exports and qmo_manual_resources.json.", "Retained alongside computed QMO; not the same schema."),
     ], [3.3, 7.15, 7.15])
-    paragraph(doc, "Do not merge Staging wholesale to obtain history retention in Production. A reviewed Production persistence migration is required. Inspect the actual deployment volume before any migration.")
+    paragraph(doc, "Production has a separate implementation branch feat/production-data-sync, release line 1.1.0. It preserves Production QMO models; Staging 1.2.0-rc.1 is not merged wholesale. Inspect and back up actual deployment volumes before applying either upgrade; runtime deployment remains unverified.")
     doc.add_heading("3. Canonical datasets and units", 1)
     rows = [
         ("volume_forecasts", "PORT_CD + GROUP + DATE_STR + HOUR", "Hourly expected movement. PREDICT_HOUR / TOTAL_PREDICT: count per hour; PREDICTED (FF): daily total; RATIO: fraction, not count."),
