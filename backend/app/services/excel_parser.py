@@ -124,6 +124,10 @@ def detect_schema(path: Path) -> str:
     except Exception:
         return "unknown"
 
+    if {"SCENARIO", "SEVERITY", "ACTION", "FORECAST"}.issubset(cols) and {"PORT_CODE", "PORT_CD"} & cols:
+        return "anomaly"
+    if {"DATETIME", "VOLUME", "GROUP"}.issubset(cols) and {"PORT_CODE", "PORT_CD"} & cols:
+        return "hourly_actuals"
     if {"HHOUR", "FF", "TOTAL_PREDICT"} & cols and {"GGROUP", "GROUP"} & cols:
         return "hourly"
     if {"PROD_BEST_FORECAST", "CFE_LOWER", "CFE_UPPER"} & cols:

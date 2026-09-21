@@ -6,6 +6,15 @@ Staging before promotion to Production.
 
 ## Branches and Versions
 
+### Scheduled data synchronization
+
+Six approved producer inputs can be imported without the admin UI through authenticated
+backend APIs. Daily: 10:00 Riyadh; weekly: Tuesday 10:00; events: month-start 10:00.
+History is retained, matching keys are updated, and raw files/prior values are archived.
+See [Windows automation and deployment](backend/automation/README.md).
+Installation is a one-time interactive operation on the deployment host; scheduled runs
+are unattended. Source publication is not evidence that the shared host has been updated.
+
 | Branch | Purpose | Version | Shared URL |
 | --- | --- | --- | --- |
 | `production` | Approved production source baseline | `v1.0.0` | `http://10.200.111.15:8080/` |

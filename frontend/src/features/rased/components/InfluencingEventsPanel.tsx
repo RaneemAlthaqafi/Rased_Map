@@ -1,4 +1,5 @@
 "use client";
+import { useDataVersion } from "../hooks/useDataVersion";
 
 import { useEffect, useMemo, useState } from "react";
 import { downloadEventsReport, fetchEvents, type EventInfo } from "@/lib/api/rased-api";
@@ -147,6 +148,7 @@ export function InfluencingEventsPanel({
   filter,
   onFilterChange,
 }: Props) {
+  const dataVersion = useDataVersion();
   const isAr = lang === "ar";
   const [events, setEvents] = useState<EventInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -186,7 +188,7 @@ export function InfluencingEventsPanel({
       });
 
     return () => { cancelled = true; };
-  }, [portCd, date, dateFrom, dateTo]);
+  }, [portCd, date, dateFrom, dateTo, dataVersion]);
 
   const calendarEvents = useMemo(
     () => events

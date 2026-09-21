@@ -1,4 +1,5 @@
 "use client";
+import { useDataVersion } from "../hooks/useDataVersion";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
@@ -220,6 +221,7 @@ export function NationwideKpiBar({
   cargoDirection = 3,
   onCargoDirectionChange,
 }: Props) {
+  const dataVersion = useDataVersion();
   const { lang } = useI18n();
   const isAr = lang === "ar";
 
@@ -259,7 +261,7 @@ export function NationwideKpiBar({
     return () => {
       cancelled = true;
     };
-  }, [kpiRange.from, kpiRange.to, selectedPortCd]);
+  }, [kpiRange.from, kpiRange.to, selectedPortCd, dataVersion]);
 
   const roll = useMemo<KpiRoll>(() => {
     const passengers = scope.reduce((s, x) => s + x.passengers, 0);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useDataVersion } from "../hooks/useDataVersion";
 import { fetchHourlyForecast, type HourlyForecastPoint } from "@/lib/api/rased-api";
 import { formatNum } from "../lib/format";
 import { RasedLightningChart } from "./charts/RasedLightningChart";
@@ -43,6 +44,7 @@ function movementForGroup(group: number): MovementType {
  * no hourly actuals, so a single current-movement line is drawn.
  */
 export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark", height = 300 }: Props) {
+  const dataVersion = useDataVersion();
   const isAr = lang === "ar";
   const [rows, setRows] = useState<HourlyForecastPoint[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,7 +58,7 @@ export function HourlyForecastChart({ portCd, group, date, lang, mode = "dark", 
       .then((r) => { if (!cancelled) { setRows(r); setLoading(false); } })
       .catch(() => { if (!cancelled) { setError(true); setLoading(false); } });
     return () => { cancelled = true; };
-  }, [portCd, group, date]);
+  }, [portCd, group, date, dataVersion]);
 
   const flow = flowForGroup(group);
   const unit = flowUnit(flow, lang);

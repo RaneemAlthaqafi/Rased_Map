@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import math
 import threading
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -17,7 +19,8 @@ from ..models.schemas import (
     PortMeta,
     PortSummary,
 )
-from ..config import PORT_COUNTRY_MAP
+from ..config import PORT_COUNTRY_MAP, DATABASE_PATH
+from .dataset_history import merge_dataset
 from .excel_parser import parse_excel, parse_actuals, parse_aligned_forecast, parse_events
 
 _lock = threading.Lock()
@@ -25,6 +28,20 @@ _df: pd.DataFrame | None = None
 _actuals_df: pd.DataFrame | None = None
 _aligned_df: pd.DataFrame | None = None
 _events_df: pd.DataFrame | None = None
+
+
+def initialize_from_database() -> dict[str, int]:
+    if not DATABASE_PATH.exists():
+        return {}
+    targets = {"volume_forecasts": "_df", "map_actuals": "_actuals_df", "map_aligned_forecasts": "_aligned_df", "map_events": "_events_df"}
+    kinds = {"_df": "forecast", "_actuals_df": "actuals", "_aligned_df": "aligned", "_events_df": "events"}
+    loaded = {}
+    with closing(sqlite3.connect(DATABASE_PATH)) as connection, _lock:
+        for table, target in targets.items():
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
+                globals()[target] = pd.read_sql_query(f'SELECT * FROM "{table}"', connection)
+                loaded[kinds[target]] = len(globals()[target])
+    return loaded
 
 
 def load_from_disk(path: Path) -> int:
@@ -35,7 +52,7 @@ def load_from_disk(path: Path) -> int:
     global _df
     df = parse_excel(path)
     with _lock:
-        _df = df
+        _df = merge_dataset(DATABASE_PATH, "volume_forecasts", "forecast", df, path)
     return len(df)
 
 
@@ -44,7 +61,7 @@ def load_actuals_from_disk(path: Path) -> int:
     global _actuals_df
     df = parse_actuals(path)
     with _lock:
-        _actuals_df = df
+        _actuals_df = merge_dataset(DATABASE_PATH, "map_actuals", "actuals", df, path)
     return int(df["ACTUAL"].notna().sum())
 
 
@@ -63,7 +80,7 @@ def load_aligned_from_disk(path: Path) -> int:
     global _aligned_df
     df = parse_aligned_forecast(path)
     with _lock:
-        _aligned_df = df
+        _aligned_df = merge_dataset(DATABASE_PATH, "map_aligned_forecasts", "aligned", df, path)
     return len(df)
 
 
@@ -82,7 +99,7 @@ def load_events_from_disk(path: Path) -> int:
     global _events_df
     df = parse_events(path)
     with _lock:
-        _events_df = df
+        _events_df = merge_dataset(DATABASE_PATH, "map_events", "events", df, path)
     return len(df)
 
 
