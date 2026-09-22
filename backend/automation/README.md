@@ -11,7 +11,14 @@ Production uses its own `traffic-history.sqlite3`, without importing Staging QMO
 Staging uses its existing `rased.sqlite3`. First startup imports legacy files if a durable
 dataset is absent; later restarts prefer SQLite. Do not discard old volumes or raw files.
 
-Extract this automation directory from the updated backend image or the supplied ZIP.
+Extract this automation directory from the released backend image (`/app/automation`)
+with `docker create` + `docker cp`; no ZIP transfer or Git checkout is needed.
+`Update-RasedSync.ps1` upgrades both environments from the gateway Compose file: pass
+`-Compose` and `-EnvFile` (defaults to `.env.gateway`/`.env` beside the Compose file) so
+volumes and ports resolve exactly as the running deployment. It refuses to run while a
+`Rased Deploy*` registry poller is enabled, validates every override before stopping a
+container, joins each backend to the edge network (the edge proxies `/api/ingestion*`
+directly to `rased-<env>-backend`), and proves the route returns 401 before installing.
 Run elevated PowerShell under the Windows account with access to the UNC share:
 
 ```powershell
@@ -37,8 +44,9 @@ elevate Rased users. No task is registered until both environments pass the API 
 - First day of month 10:00 Riyadh: events.
 - Task runs every 15 minutes from 10:00; period gates prevent unnecessary imports.
   No writes before 10:00. Late arrivals or failures are retried on subsequent runs.
-- Files must have a modification date in the due period and remain unchanged for at
-  least two minutes. Producers must close files/atomically publish completed exports.
+- Files must be modified no earlier than the start of the previous period (so a file
+  published the night before 10:00 is accepted) and remain unchanged for at least two
+  minutes. Unchanged files are not re-imported. Producers must close files/atomically publish completed exports.
   SAMPL[E]/MINI files are excluded; source files are never moved, renamed or deleted.
 - A read-only share lock protects a local snapshot during copying; multipart streaming
   avoids loading large files into PowerShell memory. Server verifies SHA-256, columns,

@@ -56,7 +56,9 @@ try {
                 $source = $files[0]
                 if ($files.Count -gt 1 -and $files[1].LastWriteTimeUtc -eq $source.LastWriteTimeUtc) { throw 'Ambiguous newest source files; refusing to guess' }
                 $modified = [TimeZoneInfo]::ConvertTimeFromUtc($source.LastWriteTimeUtc, $zone)
-                if ($modified -lt $due.Date) { throw 'Source has not been refreshed for the due period; will retry' }
+                # Producers may publish the night before the 10:00 due time; anything older than the previous period is stale.
+                $earliest = if ($dataset.frequency -eq 'weekly') { $due.AddDays(-7) } elseif ($dataset.frequency -eq 'monthly') { $due.AddMonths(-1) } else { $due.AddDays(-1) }
+                if ($modified -lt $earliest.Date) { throw 'Source has not been refreshed since the previous period; will retry' }
                 if (([DateTime]::UtcNow - $source.LastWriteTimeUtc).TotalSeconds -lt 120) { throw 'Source is still recent; waiting for export completion' }
                 $marker = Join-Path $Root ($environment.name + '-' + $dataset.kind + '.json')
                 $previous = if (Test-Path -LiteralPath $marker) { Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json } else { $null }
