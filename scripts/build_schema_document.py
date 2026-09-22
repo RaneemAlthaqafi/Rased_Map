@@ -248,6 +248,17 @@ def build():
             if "parser_error" in source:
                 paragraph(doc, "Verification failure: " + source["parser_error"])
         paragraph(doc, "Hourly actual timestamps carry no timezone offset; confirm Riyadh time with the producer. Anomaly ACTUAL/GAP_PCT/Z_ACTUAL are legitimately absent in sampled future rows: do not substitute zero. No stable anomaly/event identifier or producer revision timestamp is supplied. Agree correction/cancellation identity before implementing those workflows.")
+    doc.add_heading("Appendix E. Activation on the deployment device", 1)
+    paragraph(doc, "تُنفَّذ الخطوات التالية مرة واحدة على الجهاز الثاني من PowerShell بصلاحية المسؤول وبحساب Windows نفسه الذي يصل إلى المجلد المشترك. لا يحتاج الجهاز إلى Git أو Python أو متصفح؛ الحزمة تُستخرج من صورة الباك إند المنشورة.", True)
+    table(doc, ["Step", "Command / check", "Expected result"], [
+        ("1. Disable registry pollers", "Get-ScheduledTask | Where-Object TaskName -like 'Rased Deploy*' | Disable-ScheduledTask", "No poller can replace the pinned images."),
+        ("2. Extract automation", "docker pull raneemalan/rased-backend:v1.1.0; docker create --name rased-extract raneemalan/rased-backend:v1.1.0; docker cp rased-extract:/app/automation/. C:\\Rased\\automation\\; docker rm rased-extract", "C:\\Rased\\automation contains Install/Invoke/Update scripts."),
+        ("3. Upgrade + backup + install", "& 'C:\\Rased\\automation\\Update-RasedSync.ps1' -StagingTag sha-<12 chars> -ProductionTag v1.1.0 -Compose '<path>\\deploy\\compose.gateway.yml' -EnvFile '<path>\\deploy\\.env.gateway'", "Volume ZIP backups per environment, both backends healthy with protocol rased-scheduled-ingestion-v1, edge route returns 401, task Rased-Data-Sync registered after entering Staging/Production admin logins and the Windows password."),
+        ("4. Verify without writing", "& 'C:\\Rased\\automation\\Invoke-RasedSync.ps1' -CheckOnly", "One 'ready' log line per environment."),
+        ("5. Observe", "Get-ScheduledTaskInfo -TaskName 'Rased-Data-Sync'; Get-Content 'C:\\Rased\\automation\\sync-*.jsonl' -Tail 20", "success / failed per dataset and environment; no credentials in logs."),
+        ("6. Pause / rollback", "Disable-ScheduledTask -TaskName 'Rased-Data-Sync'; restore images and the volume backup from <compose dir>\\backups\\sync-<stamp>", "Runtime returns to the pre-upgrade state."),
+    ], [3.6, 8.4, 5.6])
+    paragraph(doc, "Schedule (Asia/Riyadh): daily 10:00 actuals and hourly actuals; Tuesday 10:00 daily forecast, hourly forecast and anomaly diagnostics; day 1 of each month 10:00 events. The task re-checks every 15 minutes, accepts a source modified no earlier than the previous period, never writes before 10:00, and retries a failed environment without repeating the other. Unchanged files are not re-imported.")
     doc.add_heading("Verification and remaining gates", 1)
     paragraph(doc, "History tests cover overlapping dates, independent ports/groups/hours, zero values, events, restart, identical retries, revisions, concurrent ingestion, stale confidence bands and rollback. All six supplied files undergo parsing, import and identical retry in disposable SQLite databases. API tests cover authorization, wrong-channel rejection, checksums, hourly preservation and missing future actuals. Actual shared-host activation, live database introspection and scheduled end-to-end verification remain deployment gates.")
     destination = ROOT / "docs/schema/Rased-Platform-Schema-v1.0.0.docx"
