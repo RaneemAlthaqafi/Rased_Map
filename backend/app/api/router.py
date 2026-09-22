@@ -235,6 +235,11 @@ async def _validated_upload_replace(
             shutil.copyfileobj(file.file, f)
 
         _reject_if_wrong_schema(tmp_path, expected=expected_schema)
+        # Preserve legacy raw sources before publishing a newer upload.
+        from ..services.dataset_history import archive_source
+        for previous in (save_path.with_suffix(".csv"), save_path.with_suffix(".xlsx")):
+            if previous.is_file():
+                archive_source(previous, save_path.parent / "upload-history" / "legacy")
         rows = loader(tmp_path)
         tmp_path.replace(save_path)
         return rows
@@ -258,6 +263,7 @@ def health():
     return {
         "status": "ok",
         "app": "rased-backend",
+        "scheduled_ingestion": "rased-scheduled-ingestion-v1",
         "git_sha": os.getenv("GIT_SHA", "dev"),
         "image_tag": os.getenv("RASED_IMAGE_TAG", "local"),
         "build_date": os.getenv("BUILD_DATE", "unknown"),
@@ -503,6 +509,68 @@ def activity_monitoring_snapshot(
 
 
 # ─── Upload ────────────────────────────────────────────────────────────────────
+
+@router.get("/ingestion/status")
+def ingestion_status(request: Request):
+    if _current_user(request) is None:
+        raise HTTPException(401, "Not authenticated")
+    _require_admin(request)
+    from ..services import scheduled_ingestion
+    return scheduled_ingestion.status()
+
+
+@router.post("/ingestion/{kind}")
+def scheduled_upload(request: Request, kind: Literal["forecast", "actuals", "aligned", "events", "hourly_actuals", "anomaly"], file: UploadFile = File(...)):
+    if _current_user(request) is None:
+        raise HTTPException(401, "Not authenticated")
+    _require_admin(request)
+    from ..config import DATA_DIR
+    from ..services import scheduled_ingestion
+    from ..services.dataset_history import archive_source
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in {".csv", ".xlsx"}:
+        raise HTTPException(400, "Only CSV and XLSX uploads are supported")
+    fd, name = tempfile.mkstemp(dir=DATA_DIR, prefix=".scheduled-", suffix=suffix)
+    path = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            digest = hashlib.sha256()
+            size = 0
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > 1024 * 1024 * 1024:
+                    raise ValueError("Source exceeds the 1 GiB upload limit")
+                digest.update(chunk)
+                handle.write(chunk)
+        expected = request.headers.get("X-Source-Sha256", "").lower()
+        if expected and digest.hexdigest() != expected:
+            raise ValueError("Source checksum mismatch")
+        previous_import = scheduled_ingestion.status()["latest"].get(kind)
+        if kind != "forecast" and previous_import and previous_import["sha256"] == digest.hexdigest():
+            return {"status": "ok", "dataset": kind, "rows": previous_import["total_rows"], "sha256": digest.hexdigest(), "unchanged": True}
+        if kind in scheduled_ingestion.CHANNELS:
+            base = scheduled_ingestion.CHANNELS[kind][1]
+            for previous in (base.with_suffix(".csv"), base.with_suffix(".xlsx")):
+                if previous.exists():
+                    archive_source(previous, DATA_DIR / "upload-history" / "legacy")
+        rows = scheduled_ingestion.ingest(path, kind)
+        if kind == "forecast":
+            qmo_service.invalidate_forecast_dependents()
+        return {"status": "ok", "dataset": kind, "rows": rows, "sha256": digest.hexdigest()}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    finally:
+        path.unlink(missing_ok=True)
+
+
+@router.get("/ingestion-data/{kind}")
+def supplemental_records(request: Request, kind: Literal["hourly_actuals", "anomaly"], port_cd: int = Query(ge=1), date_from: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$"), date_to: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$"), offset: int = Query(default=0, ge=0, le=100000), limit: int = Query(default=100, ge=1, le=500)):
+    if _current_user(request) is None:
+        raise HTTPException(401, "Not authenticated")
+    _assert_port_access(request, port_cd)
+    from ..services import scheduled_ingestion
+    return {"items": scheduled_ingestion.records(kind, port_cd, date_from, date_to, offset, limit)}
+
 
 @router.post("/upload", response_model=UploadResult)
 async def upload_excel(request: Request, file: UploadFile = File(...)):

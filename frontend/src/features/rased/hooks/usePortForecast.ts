@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataVersion } from "./useDataVersion";
 import type { PortSeed } from "../data/ports";
 import type { DateRange, ForecastSeriesPoint, Timeframe } from "../types";
 import {
@@ -40,6 +41,7 @@ export function usePortForecast({
   timeframe: Timeframe;
   dateRange: DateRange | null;
 }): UsePortForecastResult {
+  const dataVersion = useDataVersion();
   // Forecast rows for this port from the backend (empty when offline or no data).
   const [forecastRows, setForecastRows] = useState<ForecastPoint[]>([]);
   const [forecastLoading, setForecastLoading] = useState(true);
@@ -72,7 +74,7 @@ export function usePortForecast({
       .then((rows) => { if (!cancelled) { setForecastRows(rows); setForecastLoading(false); } })
       .catch(() => { if (!cancelled) { setForecastRows([]); setForecastLoading(false); } });
     return () => { cancelled = true; };
-  }, [port.portCd, timeframe, dateRange?.from, dateRange?.to]);
+  }, [port.portCd, timeframe, dateRange?.from, dateRange?.to, dataVersion]);
 
   const chartEventRange = useMemo(() => {
     const dates = forecastRows.map((row) => row.date)
@@ -101,7 +103,7 @@ export function usePortForecast({
     return () => {
       cancelled = true;
     };
-  }, [port.portCd, chartEventRange?.from, chartEventRange?.to]);
+  }, [port.portCd, chartEventRange?.from, chartEventRange?.to, dataVersion]);
   const chartEventsByDate = useMemo(() => {
     const map = new Map<string, EventInfo[]>();
     chartEvents.forEach((event) => {
@@ -153,7 +155,7 @@ export function usePortForecast({
       })
       .catch(() => { if (!cancelled) setPrevYearMap(new Map()); });
     return () => { cancelled = true; };
-  }, [port.portCd]);
+  }, [port.portCd, dataVersion]);
 
   const hasPredictions = forecastRows.some((r) => r.predicted != null);
 

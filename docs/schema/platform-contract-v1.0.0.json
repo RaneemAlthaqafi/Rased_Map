@@ -1,0 +1,3075 @@
+{
+  "contract_version": "1.0.0",
+  "tables": [
+    {
+      "name": "scenarios",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "is_baseline": "Column(Boolean, default=False, nullable=False)",
+        "owner_user_id": "Column(String, nullable=True)",
+        "port_cd": "Column(Integer, nullable=True)",
+        "created_at": "Column(DateTime, default=datetime.utcnow)"
+      },
+      "constraints": ""
+    },
+    {
+      "name": "port_config",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "scenario_id": "Column(Integer, ForeignKey('scenarios.id'), nullable=False, index=True)",
+        "port_name": "Column(String, nullable=False, index=True)",
+        "lane_type": "Column(String, nullable=False)",
+        "direction": "Column(String, nullable=False)",
+        "type_track": "Column(String, nullable=False)",
+        "stage": "Column(String, nullable=False)",
+        "stage_pct": "Column(Float, nullable=False)",
+        "num_lanes": "Column(Integer, nullable=False)",
+        "process_time_sec": "Column(Float, nullable=False)",
+        "max_wait_min": "Column(Float, nullable=False)",
+        "lanes_per_employee": "Column(Float, nullable=False)",
+        "employee_role": "Column(String, nullable=True)"
+      },
+      "constraints": "(UniqueConstraint('scenario_id', 'port_name', 'lane_type', 'direction', 'type_track', 'stage', name='uq_scenario_port_stage'),)"
+    },
+    {
+      "name": "employees",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "scenario_id": "Column(Integer, ForeignKey('scenarios.id'), nullable=False, index=True)",
+        "port_name": "Column(String, nullable=False, index=True)",
+        "lane_type": "Column(String, nullable=False)",
+        "employee_role": "Column(String, nullable=False)",
+        "shift_1": "Column(Integer, nullable=False, default=0)",
+        "shift_2": "Column(Integer, nullable=False, default=0)",
+        "shift_3": "Column(Integer, nullable=False, default=0)",
+        "total_employees": "Column(Integer, nullable=True)",
+        "productivity_per_hour": "Column(Float, nullable=True)"
+      },
+      "constraints": "(UniqueConstraint('scenario_id', 'port_name', 'lane_type', 'employee_role', name='uq_scenario_port_lane_role'),)"
+    },
+    {
+      "name": "qmo_roster_port_settings",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "port_name": "Column(String, nullable=False, index=True)",
+        "work_days": "Column(Integer, nullable=False, default=12)",
+        "rest_days": "Column(Integer, nullable=False, default=6)",
+        "rotation_pattern": "Column(String, nullable=False, default='fixed')",
+        "cycle_start_date": "Column(String, nullable=False, default='2026-01-01')",
+        "created_at": "Column(DateTime, default=datetime.utcnow)",
+        "updated_at": "Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)"
+      },
+      "constraints": "(UniqueConstraint('port_name', name='uq_qmo_roster_port_settings'),)"
+    },
+    {
+      "name": "qmo_roster_rules",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "port_name": "Column(String, nullable=False, index=True)",
+        "lane_type": "Column(String, nullable=False)",
+        "job_family": "Column(String, nullable=False)",
+        "on_leave_min": "Column(Integer, nullable=True)",
+        "on_leave_max": "Column(Integer, nullable=True)",
+        "without_leave_count": "Column(Integer, nullable=True)",
+        "surplus_count": "Column(Integer, nullable=False, default=0)",
+        "productivity_per_hour": "Column(Float, nullable=True)",
+        "peak_shift": "Column(Integer, nullable=False, default=1)",
+        "rotation_pattern": "Column(String, nullable=False, default='inherit')",
+        "notes": "Column(String, nullable=True)",
+        "created_at": "Column(DateTime, default=datetime.utcnow)",
+        "updated_at": "Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)"
+      },
+      "constraints": "(UniqueConstraint('port_name', 'lane_type', 'job_family', name='uq_qmo_roster_rule'),)"
+    },
+    {
+      "name": "qmo_roster_assignments",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "rule_id": "Column(Integer, ForeignKey('qmo_roster_rules.id'), nullable=False, index=True)",
+        "port_name": "Column(String, nullable=False, index=True)",
+        "lane_type": "Column(String, nullable=False)",
+        "job_family": "Column(String, nullable=False)",
+        "month": "Column(String, nullable=False)",
+        "employee_code": "Column(String, nullable=False, index=True)",
+        "assigned_shift": "Column(Integer, nullable=False)",
+        "date": "Column(String, nullable=False)",
+        "code": "Column(String, nullable=False)",
+        "status_code": "Column(String, nullable=True)",
+        "required_staff": "Column(Integer, nullable=True)",
+        "required_staff_by_shift": "Column(String, nullable=True)",
+        "generated_at": "Column(DateTime, default=datetime.utcnow)"
+      },
+      "constraints": "(UniqueConstraint('rule_id', 'employee_code', 'date', name='uq_qmo_roster_assignment_day'),)"
+    },
+    {
+      "name": "qmo_lanes",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "scenario_id": "Column(Integer, ForeignKey('scenarios.id'), nullable=False, index=True)",
+        "port_name": "Column(String, nullable=False, index=True)",
+        "lane_type": "Column(String, nullable=False)",
+        "direction": "Column(String, nullable=False)",
+        "stage": "Column(String, nullable=False)",
+        "type_track": "Column(String, nullable=False)",
+        "date": "Column(String, nullable=False)",
+        "shift": "Column(String, nullable=False)",
+        "hour": "Column(Integer, nullable=False)",
+        "total_volume": "Column(Integer)",
+        "stage_volume": "Column(Integer)",
+        "peak_factor": "Column(Float)",
+        "effective_volume": "Column(Integer)",
+        "ideal_lanes_uncapped": "Column(Integer)",
+        "ideal_lanes": "Column(Integer)",
+        "available_lanes": "Column(Integer)",
+        "lanes_to_open": "Column(Integer)",
+        "employee_role": "Column(String, nullable=True)",
+        "ideal_emp_uncapped": "Column(Integer)",
+        "ideal_emp_needed": "Column(Integer)",
+        "employees_assigned": "Column(Integer)",
+        "available_manpower": "Column(Integer)",
+        "employee_constrained": "Column(String)",
+        "effective_lanes_per_emp": "Column(Float)",
+        "lane_capacity": "Column(Integer)",
+        "vehicles_to_wait": "Column(Integer)",
+        "vehicles_no_wait": "Column(Integer)",
+        "utilization_pct": "Column(Float)",
+        "status": "Column(String)",
+        "productivity_per_lane": "Column(Float)",
+        "productivity_per_employee": "Column(Float)",
+        "process_time_sec": "Column(Float)",
+        "max_wait_min": "Column(Float)",
+        "lanes_per_employee": "Column(Float)",
+        "is_weekend": "Column(Boolean)",
+        "sustained_peak": "Column(String)",
+        "sustained_peak_duration": "Column(Integer)",
+        "sustained_peak_start": "Column(Integer, nullable=True)",
+        "accumulated_waiting_vehicles": "Column(Integer)",
+        "suggested_extra_lanes": "Column(Integer)",
+        "suggested_extra_staff": "Column(Integer)"
+      },
+      "constraints": "(UniqueConstraint('scenario_id', 'port_name', 'lane_type', 'direction', 'type_track', 'stage', 'date', 'shift', 'hour', name='uq_qmo_lanes_result_slot'),)"
+    },
+    {
+      "name": "qmo_daily_metrics",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "scenario_id": "Column(Integer, ForeignKey('scenarios.id'), nullable=False, index=True)",
+        "port_name": "Column(String, nullable=False, index=True)",
+        "lane_type": "Column(String, nullable=False)",
+        "direction": "Column(String, nullable=False)",
+        "type_track": "Column(String, nullable=False)",
+        "date": "Column(String, nullable=False)",
+        "total_process_time_sec_median": "Column(Float)",
+        "total_process_time_sec_mean": "Column(Float)",
+        "total_process_time_sec_p90": "Column(Float)",
+        "total_wait_time_sec_median": "Column(Float)",
+        "total_wait_time_sec_mean": "Column(Float)",
+        "total_wait_time_sec_p90": "Column(Float)",
+        "wait_time_pct_median": "Column(Float)",
+        "wait_time_pct_mean": "Column(Float)",
+        "wait_time_pct_p90": "Column(Float)"
+      },
+      "constraints": "(UniqueConstraint('scenario_id', 'port_name', 'lane_type', 'direction', 'type_track', 'date', name='uq_qmo_daily_metrics_result_day'),)"
+    },
+    {
+      "name": "qmo_shift_summary",
+      "source": "backend/app/services/qmo/models.py",
+      "fields": {
+        "id": "Column(Integer, primary_key=True, autoincrement=True)",
+        "scenario_id": "Column(Integer, ForeignKey('scenarios.id'), nullable=False, index=True)",
+        "port_name": "Column(String, nullable=False, index=True)",
+        "lane_type": "Column(String, nullable=False)",
+        "direction": "Column(String, nullable=False)",
+        "date": "Column(String, nullable=False)",
+        "shift": "Column(String, nullable=False)",
+        "lanes_open": "Column(Integer)",
+        "required_lanes": "Column(Integer)",
+        "available_lanes": "Column(Integer)",
+        "lane_gap": "Column(Integer)",
+        "capacity_issue_count": "Column(Integer)",
+        "bottleneck_stage": "Column(String)",
+        "bottleneck_lane_type": "Column(String)",
+        "bottleneck_direction": "Column(String)",
+        "bottleneck_required_lanes": "Column(Integer)",
+        "bottleneck_available_lanes": "Column(Integer)",
+        "bottleneck_lane_gap": "Column(Integer)",
+        "employees_assigned": "Column(Integer)",
+        "required_staff": "Column(Integer)",
+        "available_staff": "Column(Integer)",
+        "staff_gap": "Column(Integer)",
+        "staff_issue_count": "Column(Integer)",
+        "bottleneck_role": "Column(String)",
+        "bottleneck_required_staff": "Column(Integer)",
+        "bottleneck_available_staff": "Column(Integer)",
+        "bottleneck_staff_gap": "Column(Integer)",
+        "available_manpower": "Column(Float)",
+        "utilization_pct": "Column(Float)",
+        "status": "Column(String)"
+      },
+      "constraints": "(UniqueConstraint('scenario_id', 'port_name', 'lane_type', 'direction', 'date', 'shift', name='uq_qmo_shift_summary_result_shift'),)"
+    }
+  ],
+  "sql_definitions": [
+    {
+      "source": "backend/app/services/qmo/models.py",
+      "sql": "CREATE TABLE employees ( id INTEGER PRIMARY KEY AUTOINCREMENT, scenario_id INTEGER NOT NULL REFERENCES scenarios(id), port_name VARCHAR NOT NULL, lane_type VARCHAR NOT NULL, employee_role VARCHAR NOT NULL, shift_1 INTEGER NOT NULL DEFAULT 0, shift_2 INTEGER NOT NULL DEFAULT 0, shift_3 INTEGER NOT NULL DEFAULT 0, UNIQUE (scenario_id, port_name, lane_type, employee_role) )"
+    },
+    {
+      "source": "backend/app/services/auth_store.py",
+      "sql": "ADD COLUMN users username TEXT DEFAULT ''"
+    },
+    {
+      "source": "backend/app/services/auth_store.py",
+      "sql": "ADD COLUMN users port_cd INTEGER"
+    },
+    {
+      "source": "backend/app/services/auth_store.py",
+      "sql": "ADD COLUMN users country TEXT DEFAULT ''"
+    },
+    {
+      "source": "backend/app/services/auth_store.py",
+      "sql": "ADD COLUMN users employee_id TEXT DEFAULT ''"
+    },
+    {
+      "source": "backend/app/services/auth_store.py",
+      "sql": "CREATE TABLE IF NOT EXISTS users ( id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, last_login_ip TEXT DEFAULT '', last_login_at TEXT, created_at TEXT NOT NULL )"
+    },
+    {
+      "source": "backend/app/services/activity_store.py",
+      "sql": "CREATE TABLE IF NOT EXISTS activity_events ( id TEXT PRIMARY KEY, occurred_at TEXT NOT NULL, user_id TEXT NOT NULL, email TEXT NOT NULL, username TEXT DEFAULT '', name TEXT DEFAULT '', role TEXT NOT NULL, port_cd INTEGER, country TEXT DEFAULT '', event_type TEXT NOT NULL, event_label TEXT NOT NULL, status TEXT DEFAULT '', page_path TEXT DEFAULT '', module TEXT DEFAULT '', session_id TEXT DEFAULT '', duration_ms INTEGER, metadata_json TEXT DEFAULT '{}', ip TEXT DEFAULT '', user_agent TEXT DEFAULT '' )"
+    },
+    {
+      "source": "backend/app/services/dataset_history.py",
+      "sql": "CREATE TABLE IF NOT EXISTS dataset_imports ( id INTEGER PRIMARY KEY AUTOINCREMENT, dataset TEXT NOT NULL, source_sha256 TEXT NOT NULL, archive_path TEXT NOT NULL, contract_version TEXT NOT NULL, imported_at TEXT NOT NULL, incoming_rows INTEGER NOT NULL, total_rows INTEGER NOT NULL )"
+    },
+    {
+      "source": "backend/app/services/dataset_history.py",
+      "sql": "CREATE TABLE IF NOT EXISTS dataset_revisions ( id INTEGER PRIMARY KEY AUTOINCREMENT, import_id INTEGER NOT NULL, dataset TEXT NOT NULL, record_key TEXT NOT NULL, previous_row TEXT NOT NULL, FOREIGN KEY(import_id) REFERENCES dataset_imports(id) )"
+    },
+    {
+      "source": "backend/app/services/dataset_history.py",
+      "sql": "CREATE TABLE"
+    }
+  ],
+  "api_models": [
+    {
+      "name": "PortMeta",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "required"
+        },
+        "port_name": {
+          "type": "str",
+          "default": "required"
+        },
+        "latitude": {
+          "type": "float",
+          "default": "required"
+        },
+        "longitude": {
+          "type": "float",
+          "default": "required"
+        },
+        "arrival": {
+          "type": "str",
+          "default": "required"
+        },
+        "departure": {
+          "type": "str",
+          "default": "required"
+        },
+        "segment": {
+          "type": "str",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "DailyTraffic",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "volume": {
+          "type": "float",
+          "default": "required"
+        },
+        "steady_volume": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "return_volume": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "return_lag1": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "return_lag2": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "return_lag3": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "return_lag4": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "return_lag5": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "return_lag6": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "return_lag7": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "tavg": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "tmin": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "tmax": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "wspd": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "prcp": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "ramadan": {
+          "type": "int",
+          "default": "0"
+        },
+        "eid_ul_fitr": {
+          "type": "int",
+          "default": "0"
+        },
+        "eid_ul_adha": {
+          "type": "int",
+          "default": "0"
+        },
+        "ksa_holiday": {
+          "type": "int",
+          "default": "0"
+        },
+        "salary_week": {
+          "type": "int",
+          "default": "0"
+        },
+        "segment": {
+          "type": "str",
+          "default": "'ركاب'"
+        }
+      }
+    },
+    {
+      "name": "PortSummary",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "required"
+        },
+        "port_name": {
+          "type": "str",
+          "default": "required"
+        },
+        "latitude": {
+          "type": "float",
+          "default": "required"
+        },
+        "longitude": {
+          "type": "float",
+          "default": "required"
+        },
+        "segment": {
+          "type": "str",
+          "default": "required"
+        },
+        "arrival": {
+          "type": "str",
+          "default": "required"
+        },
+        "departure": {
+          "type": "str",
+          "default": "required"
+        },
+        "total_volume": {
+          "type": "float",
+          "default": "required"
+        },
+        "avg_daily_volume": {
+          "type": "float",
+          "default": "required"
+        },
+        "max_daily_volume": {
+          "type": "float",
+          "default": "required"
+        },
+        "normal_daily_volume": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "capacity_daily_volume": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "capacity_utilization_pct": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "capacity_baseline_type": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "days_count": {
+          "type": "int",
+          "default": "required"
+        },
+        "date_min": {
+          "type": "str",
+          "default": "required"
+        },
+        "date_max": {
+          "type": "str",
+          "default": "required"
+        },
+        "passenger_avg_daily": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "cargo_avg_daily": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "today_predicted_passenger": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "today_predicted_cargo": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "today_actual_passenger": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "today_actual_cargo": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "today_date": {
+          "type": "str | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "HeatmapPoint",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "latitude": {
+          "type": "float",
+          "default": "required"
+        },
+        "longitude": {
+          "type": "float",
+          "default": "required"
+        },
+        "intensity": {
+          "type": "float",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "UploadResult",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "status": {
+          "type": "str",
+          "default": "required"
+        },
+        "rows_parsed": {
+          "type": "int",
+          "default": "required"
+        },
+        "ports_found": {
+          "type": "int",
+          "default": "required"
+        },
+        "date_range": {
+          "type": "str",
+          "default": "required"
+        },
+        "segments": {
+          "type": "list[str]",
+          "default": "required"
+        },
+        "has_forecast": {
+          "type": "bool",
+          "default": "False"
+        }
+      }
+    },
+    {
+      "name": "ForecastPoint",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "group": {
+          "type": "int",
+          "default": "required"
+        },
+        "direction": {
+          "type": "str",
+          "default": "required"
+        },
+        "segment": {
+          "type": "str",
+          "default": "required"
+        },
+        "predicted": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "predicted_lower": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "predicted_upper": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "actual": {
+          "type": "float | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "HourlyForecastPoint",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "required"
+        },
+        "group": {
+          "type": "int",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "hour": {
+          "type": "int",
+          "default": "required"
+        },
+        "predicted": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "peak_factor": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "is_peak_hour": {
+          "type": "bool | None",
+          "default": "None"
+        },
+        "sustained_peak": {
+          "type": "bool | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "ActualsUploadResult",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "status": {
+          "type": "str",
+          "default": "required"
+        },
+        "rows_parsed": {
+          "type": "int",
+          "default": "required"
+        },
+        "values_present": {
+          "type": "int",
+          "default": "required"
+        },
+        "ports_found": {
+          "type": "int",
+          "default": "required"
+        },
+        "date_range": {
+          "type": "str",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "AlignedUploadResult",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "status": {
+          "type": "str",
+          "default": "required"
+        },
+        "rows_parsed": {
+          "type": "int",
+          "default": "required"
+        },
+        "ports_found": {
+          "type": "int",
+          "default": "required"
+        },
+        "groups_found": {
+          "type": "list[int]",
+          "default": "required"
+        },
+        "date_range": {
+          "type": "str",
+          "default": "required"
+        },
+        "has_ci": {
+          "type": "bool",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "EventInfo",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "country": {
+          "type": "str",
+          "default": "required"
+        },
+        "name": {
+          "type": "str",
+          "default": "required"
+        },
+        "type": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "behavior": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "category": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "country_ar": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "name_ar": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "type_ar": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "behavior_ar": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "category_ar": {
+          "type": "str | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "EventsUploadResult",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "status": {
+          "type": "str",
+          "default": "required"
+        },
+        "rows_parsed": {
+          "type": "int",
+          "default": "required"
+        },
+        "countries_found": {
+          "type": "list[str]",
+          "default": "required"
+        },
+        "date_range": {
+          "type": "str",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "QmoLanesUploadResult",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "status": {
+          "type": "str",
+          "default": "required"
+        },
+        "rows_parsed": {
+          "type": "int",
+          "default": "required"
+        },
+        "ports_found": {
+          "type": "int",
+          "default": "required"
+        },
+        "date_range": {
+          "type": "str",
+          "default": "required"
+        },
+        "source_file": {
+          "type": "str",
+          "default": "'out_lanes.csv'"
+        }
+      }
+    },
+    {
+      "name": "QmoShiftSummary",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "shiftId": {
+          "type": "str",
+          "default": "required"
+        },
+        "shiftName": {
+          "type": "str",
+          "default": "required"
+        },
+        "shiftNameEn": {
+          "type": "str",
+          "default": "required"
+        },
+        "startTime": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "endTime": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "totalEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "activeLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "checkpointAllocation": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "xrayAllocation": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "utilizationPercent": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "operationalLoad": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "statusColor": {
+          "type": "str",
+          "default": "'green'"
+        }
+      }
+    },
+    {
+      "name": "QmoStagePipelineItem",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "stageName": {
+          "type": "str",
+          "default": "required"
+        },
+        "bottleneckType": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "currentLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "neededLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "currentEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "neededEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "utilizationPct": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "waitP90Min": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "pctWithWait": {
+          "type": "float | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "QmoRecommendation",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "title": {
+          "type": "str",
+          "default": "required"
+        },
+        "action": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "priority": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "riskLevel": {
+          "type": "str",
+          "default": "'low'"
+        },
+        "stage": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "laneType": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "direction": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "shift": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "reason": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "impact": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "extraLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraEmployees": {
+          "type": "int | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "QmoResourceBoardResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "portName": {
+          "type": "str",
+          "default": "required"
+        },
+        "sourceFreshness": {
+          "type": "dict[str, str | None]",
+          "default": "required"
+        },
+        "hasQmoData": {
+          "type": "bool",
+          "default": "required"
+        },
+        "readinessScore": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "riskLevel": {
+          "type": "str",
+          "default": "'unknown'"
+        },
+        "peakHour": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "peakLaneType": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "peakDirection": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "bottleneckStage": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "bottleneckType": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "currentLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "neededLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "currentEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "neededEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "utilizationPct": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "waitP90Min": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "pctWithWait": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "shiftSummary": {
+          "type": "list[QmoShiftSummary]",
+          "default": "Field(default_factory=list)"
+        },
+        "stagePipeline": {
+          "type": "list[QmoStagePipelineItem]",
+          "default": "Field(default_factory=list)"
+        },
+        "topRecommendations": {
+          "type": "list[QmoRecommendation]",
+          "default": "Field(default_factory=list)"
+        }
+      }
+    },
+    {
+      "name": "QmoResourceShiftCell",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "shiftId": {
+          "type": "str",
+          "default": "required"
+        },
+        "shiftName": {
+          "type": "str",
+          "default": "required"
+        },
+        "shiftNameEn": {
+          "type": "str",
+          "default": "required"
+        },
+        "timeRange": {
+          "type": "str",
+          "default": "required"
+        },
+        "hour": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "currentLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "recommendedLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "currentEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "recommendedEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "utilizationPct": {
+          "type": "float | None",
+          "default": "None"
+        },
+        "status": {
+          "type": "str | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "QmoResourceTableRow",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "rowId": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "hour": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "direction": {
+          "type": "str",
+          "default": "required"
+        },
+        "directionAr": {
+          "type": "str",
+          "default": "required"
+        },
+        "procedure": {
+          "type": "str",
+          "default": "required"
+        },
+        "procedureAr": {
+          "type": "str",
+          "default": "required"
+        },
+        "laneType": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "shifts": {
+          "type": "list[QmoResourceShiftCell]",
+          "default": "Field(default_factory=list)"
+        }
+      }
+    },
+    {
+      "name": "QmoResourceTableResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "portName": {
+          "type": "str",
+          "default": "required"
+        },
+        "sourceFreshness": {
+          "type": "dict[str, str | None]",
+          "default": "required"
+        },
+        "hasQmoData": {
+          "type": "bool",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "rows": {
+          "type": "list[QmoResourceTableRow]",
+          "default": "Field(default_factory=list)"
+        }
+      }
+    },
+    {
+      "name": "QmoManualResourceValues",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "passports": {
+          "type": "int",
+          "default": "Field(..., ge=0, le=500)"
+        },
+        "vehicles": {
+          "type": "int",
+          "default": "Field(..., ge=0, le=500)"
+        },
+        "inspection": {
+          "type": "int",
+          "default": "Field(..., ge=0, le=500)"
+        },
+        "cargo": {
+          "type": "int",
+          "default": "Field(..., ge=0, le=500)"
+        }
+      }
+    },
+    {
+      "name": "QmoManualResourceRowInput",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "rowId": {
+          "type": "str",
+          "default": "Field(..., min_length=1, max_length=80)"
+        },
+        "shiftId": {
+          "type": "str",
+          "default": "Field(..., min_length=1, max_length=20)"
+        },
+        "recommendedEmployees": {
+          "type": "int",
+          "default": "Field(..., ge=0, le=500)"
+        },
+        "recommendedLanes": {
+          "type": "int | None",
+          "default": "Field(default=None, ge=0, le=500)"
+        }
+      }
+    },
+    {
+      "name": "QmoManualResourceRowOverride",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "rowId": {
+          "type": "str",
+          "default": "required"
+        },
+        "shiftId": {
+          "type": "str",
+          "default": "required"
+        },
+        "recommendedEmployees": {
+          "type": "int",
+          "default": "required"
+        },
+        "recommendedLanes": {
+          "type": "int | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "QmoManualResourcesRequest",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "Field(..., ge=1)"
+        },
+        "date": {
+          "type": "str",
+          "default": "Field(..., pattern='^\\\\d{4}-\\\\d{2}-\\\\d{2}$')"
+        },
+        "shift_id": {
+          "type": "str | None",
+          "default": "Field(default=None, min_length=1, max_length=20)"
+        },
+        "resources": {
+          "type": "QmoManualResourceValues | None",
+          "default": "None"
+        },
+        "rows": {
+          "type": "list[QmoManualResourceRowInput]",
+          "default": "Field(default_factory=list, max_length=120)"
+        },
+        "notes": {
+          "type": "str | None",
+          "default": "Field(default=None, max_length=500)"
+        }
+      }
+    },
+    {
+      "name": "QmoManualResourceOverride",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "shift_id": {
+          "type": "str",
+          "default": "required"
+        },
+        "resources": {
+          "type": "QmoManualResourceValues | None",
+          "default": "None"
+        },
+        "rows": {
+          "type": "list[QmoManualResourceRowOverride]",
+          "default": "Field(default_factory=list)"
+        },
+        "notes": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "updated_at": {
+          "type": "str",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "QmoManualResourcesResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "success": {
+          "type": "bool",
+          "default": "required"
+        },
+        "message": {
+          "type": "str",
+          "default": "required"
+        },
+        "override": {
+          "type": "QmoManualResourceOverride",
+          "default": "required"
+        },
+        "resourceTable": {
+          "type": "QmoResourceTableResponse | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "QmoManualResourcesListResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "overrides": {
+          "type": "list[QmoManualResourceOverride]",
+          "default": "Field(default_factory=list)"
+        }
+      }
+    },
+    {
+      "name": "QmoAssistantHistoryMessage",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "role": {
+          "type": "str",
+          "default": "Field(..., pattern='^(assistant|user)$')"
+        },
+        "content": {
+          "type": "str",
+          "default": "Field(..., min_length=1, max_length=1200)"
+        }
+      }
+    },
+    {
+      "name": "QmoAssistantRequest",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "selected_port_code": {
+          "type": "int",
+          "default": "Field(..., ge=1)"
+        },
+        "date": {
+          "type": "str",
+          "default": "Field(..., pattern='^\\\\d{4}-\\\\d{2}-\\\\d{2}$')"
+        },
+        "message": {
+          "type": "str",
+          "default": "Field(..., min_length=1, max_length=1000)"
+        },
+        "language": {
+          "type": "str | None",
+          "default": "Field(default=None, pattern='^(ar|en)$')"
+        },
+        "history": {
+          "type": "list[QmoAssistantHistoryMessage]",
+          "default": "Field(default_factory=list, max_length=10)"
+        }
+      }
+    },
+    {
+      "name": "QmoAssistantEvidenceRow",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "portName": {
+          "type": "str",
+          "default": "required"
+        },
+        "portCode": {
+          "type": "int",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "direction": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "procedure": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "laneType": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "shift": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "currentLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "recommendedLanes": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraLanesNeeded": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "currentEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "recommendedEmployees": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "extraEmployeesNeeded": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "status": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "attentionFlag": {
+          "type": "str | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "QmoAssistantResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "assistantName": {
+          "type": "str",
+          "default": "'مُعين'"
+        },
+        "subtitle": {
+          "type": "str",
+          "default": "'مساعد راصد الذكي لتوزيع الموارد'"
+        },
+        "language": {
+          "type": "str",
+          "default": "'ar'"
+        },
+        "portName": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "portCode": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "date": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "answer": {
+          "type": "str",
+          "default": "required"
+        },
+        "recommendation": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "usedNumbers": {
+          "type": "bool",
+          "default": "False"
+        },
+        "evidence": {
+          "type": "list[QmoAssistantEvidenceRow]",
+          "default": "Field(default_factory=list)"
+        },
+        "refused": {
+          "type": "bool",
+          "default": "False"
+        },
+        "unavailable": {
+          "type": "bool",
+          "default": "False"
+        },
+        "source": {
+          "type": "str",
+          "default": "'qmo_resource_tools'"
+        }
+      }
+    },
+    {
+      "name": "ActivityTrackRequest",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "event_type": {
+          "type": "str",
+          "default": "Field(..., min_length=1, max_length=80)"
+        },
+        "page_path": {
+          "type": "str | None",
+          "default": "Field(default='', max_length=240)"
+        },
+        "module": {
+          "type": "str | None",
+          "default": "Field(default='', max_length=80)"
+        },
+        "status": {
+          "type": "str | None",
+          "default": "Field(default='', max_length=40)"
+        },
+        "port_cd": {
+          "type": "int | None",
+          "default": "Field(default=None, ge=1)"
+        },
+        "session_id": {
+          "type": "str | None",
+          "default": "Field(default='', max_length=120)"
+        },
+        "duration_ms": {
+          "type": "int | None",
+          "default": "Field(default=None, ge=0)"
+        },
+        "metadata": {
+          "type": "dict[str, Any]",
+          "default": "Field(default_factory=dict)"
+        }
+      }
+    },
+    {
+      "name": "ActivityEventUser",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "id": {
+          "type": "str",
+          "default": "required"
+        },
+        "email": {
+          "type": "str",
+          "default": "required"
+        },
+        "username": {
+          "type": "str",
+          "default": "''"
+        },
+        "name": {
+          "type": "str",
+          "default": "''"
+        },
+        "role": {
+          "type": "str",
+          "default": "required"
+        },
+        "port_cd": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "country": {
+          "type": "str",
+          "default": "''"
+        }
+      }
+    },
+    {
+      "name": "ActivityEventResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "id": {
+          "type": "str",
+          "default": "required"
+        },
+        "occurred_at": {
+          "type": "str",
+          "default": "required"
+        },
+        "user": {
+          "type": "ActivityEventUser",
+          "default": "required"
+        },
+        "event_type": {
+          "type": "str",
+          "default": "required"
+        },
+        "event_label": {
+          "type": "str",
+          "default": "required"
+        },
+        "status": {
+          "type": "str",
+          "default": "''"
+        },
+        "page_path": {
+          "type": "str",
+          "default": "''"
+        },
+        "module": {
+          "type": "str",
+          "default": "''"
+        },
+        "session_id": {
+          "type": "str",
+          "default": "''"
+        },
+        "duration_ms": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "metadata": {
+          "type": "dict[str, Any]",
+          "default": "Field(default_factory=dict)"
+        }
+      }
+    },
+    {
+      "name": "ActivityListResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "items": {
+          "type": "list[ActivityEventResponse]",
+          "default": "Field(default_factory=list)"
+        },
+        "next_cursor": {
+          "type": "str | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "ActivityKpis",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "users_online": {
+          "type": "int",
+          "default": "0"
+        },
+        "active_sessions": {
+          "type": "int",
+          "default": "0"
+        },
+        "idle_users": {
+          "type": "int",
+          "default": "0"
+        },
+        "offline_users": {
+          "type": "int",
+          "default": "0"
+        },
+        "ports_currently_active": {
+          "type": "int",
+          "default": "0"
+        },
+        "total_events_today": {
+          "type": "int",
+          "default": "0"
+        }
+      }
+    },
+    {
+      "name": "ActivityUserSummary",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "user_id": {
+          "type": "str",
+          "default": "required"
+        },
+        "email": {
+          "type": "str",
+          "default": "required"
+        },
+        "username": {
+          "type": "str",
+          "default": "''"
+        },
+        "name": {
+          "type": "str",
+          "default": "''"
+        },
+        "role": {
+          "type": "str",
+          "default": "required"
+        },
+        "port_cd": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "country": {
+          "type": "str",
+          "default": "''"
+        },
+        "status": {
+          "type": "str",
+          "default": "required"
+        },
+        "last_activity": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "minutes_since_last_activity": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "session_duration_minutes": {
+          "type": "int",
+          "default": "0"
+        },
+        "pages_visited": {
+          "type": "int",
+          "default": "0"
+        },
+        "events_today": {
+          "type": "int",
+          "default": "0"
+        },
+        "interaction_score": {
+          "type": "int",
+          "default": "0"
+        }
+      }
+    },
+    {
+      "name": "ActivityPortSummary",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "port_cd": {
+          "type": "int",
+          "default": "required"
+        },
+        "last_activity": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "minutes_since_last_activity": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "events_today": {
+          "type": "int",
+          "default": "0"
+        },
+        "online_users": {
+          "type": "int",
+          "default": "0"
+        },
+        "users_count": {
+          "type": "int",
+          "default": "0"
+        },
+        "health": {
+          "type": "str",
+          "default": "'quiet'"
+        }
+      }
+    },
+    {
+      "name": "ActivityEventTypeSummary",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "event_type": {
+          "type": "str",
+          "default": "required"
+        },
+        "event_label": {
+          "type": "str",
+          "default": "required"
+        },
+        "count": {
+          "type": "int",
+          "default": "0"
+        }
+      }
+    },
+    {
+      "name": "ActivityHeatmapCell",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "weekday": {
+          "type": "str | int",
+          "default": "required"
+        },
+        "hour": {
+          "type": "str | int",
+          "default": "required"
+        },
+        "count": {
+          "type": "int",
+          "default": "0"
+        }
+      }
+    },
+    {
+      "name": "ActivityInsight",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "severity": {
+          "type": "str",
+          "default": "'neutral'"
+        },
+        "title": {
+          "type": "str",
+          "default": "required"
+        },
+        "body": {
+          "type": "str",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "ActivityMonitoringResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "generated_at": {
+          "type": "str",
+          "default": "required"
+        },
+        "config": {
+          "type": "dict[str, int]",
+          "default": "required"
+        },
+        "kpis": {
+          "type": "ActivityKpis",
+          "default": "required"
+        },
+        "users": {
+          "type": "list[ActivityUserSummary]",
+          "default": "Field(default_factory=list)"
+        },
+        "ports": {
+          "type": "list[ActivityPortSummary]",
+          "default": "Field(default_factory=list)"
+        },
+        "event_types": {
+          "type": "list[ActivityEventTypeSummary]",
+          "default": "Field(default_factory=list)"
+        },
+        "heatmap": {
+          "type": "list[ActivityHeatmapCell]",
+          "default": "Field(default_factory=list)"
+        },
+        "recent_events": {
+          "type": "list[ActivityEventResponse]",
+          "default": "Field(default_factory=list)"
+        },
+        "next_cursor": {
+          "type": "str | None",
+          "default": "None"
+        },
+        "insights": {
+          "type": "list[ActivityInsight]",
+          "default": "Field(default_factory=list)"
+        }
+      }
+    },
+    {
+      "name": "LoginRequest",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "email": {
+          "type": "str",
+          "default": "required"
+        },
+        "password": {
+          "type": "str",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "AuthUserResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "id": {
+          "type": "str",
+          "default": "required"
+        },
+        "email": {
+          "type": "str",
+          "default": "required"
+        },
+        "name": {
+          "type": "str",
+          "default": "required"
+        },
+        "role": {
+          "type": "str",
+          "default": "required"
+        },
+        "username": {
+          "type": "str",
+          "default": "''"
+        },
+        "port_cd": {
+          "type": "int | None",
+          "default": "None"
+        },
+        "allowed_port_cds": {
+          "type": "list[int] | None",
+          "default": "None"
+        },
+        "scope": {
+          "type": "str",
+          "default": "'all'"
+        },
+        "country": {
+          "type": "str",
+          "default": "''"
+        },
+        "employee_id": {
+          "type": "str",
+          "default": "''"
+        },
+        "last_login_ip": {
+          "type": "str",
+          "default": "''"
+        },
+        "last_login_at": {
+          "type": "str | None",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "LoginResponse",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "token": {
+          "type": "str",
+          "default": "required"
+        },
+        "user": {
+          "type": "AuthUserResponse",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "PortConfigSchema",
+      "source": "backend/app/services/qmo/schemas.py",
+      "fields": {
+        "port_name": {
+          "type": "str",
+          "default": "required"
+        },
+        "lane_type": {
+          "type": "str",
+          "default": "required"
+        },
+        "direction": {
+          "type": "str",
+          "default": "required"
+        },
+        "type_track": {
+          "type": "str",
+          "default": "required"
+        },
+        "stage": {
+          "type": "str",
+          "default": "required"
+        },
+        "stage_pct": {
+          "type": "float",
+          "default": "required"
+        },
+        "num_lanes": {
+          "type": "int",
+          "default": "required"
+        },
+        "process_time_sec": {
+          "type": "float",
+          "default": "required"
+        },
+        "max_wait_min": {
+          "type": "float",
+          "default": "required"
+        },
+        "lanes_per_employee": {
+          "type": "float",
+          "default": "required"
+        },
+        "employee_role": {
+          "type": "Optional[str]",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "PortConfigUpdate",
+      "source": "backend/app/services/qmo/schemas.py",
+      "fields": {
+        "stage_pct": {
+          "type": "Optional[float]",
+          "default": "None"
+        },
+        "num_lanes": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "process_time_sec": {
+          "type": "Optional[float]",
+          "default": "None"
+        },
+        "max_wait_min": {
+          "type": "Optional[float]",
+          "default": "None"
+        },
+        "lanes_per_employee": {
+          "type": "Optional[float]",
+          "default": "None"
+        },
+        "employee_role": {
+          "type": "Optional[str]",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "EmployeeSchema",
+      "source": "backend/app/services/qmo/schemas.py",
+      "fields": {
+        "port_name": {
+          "type": "str",
+          "default": "required"
+        },
+        "employee_role": {
+          "type": "str",
+          "default": "required"
+        },
+        "shift_1": {
+          "type": "int",
+          "default": "0"
+        },
+        "shift_2": {
+          "type": "int",
+          "default": "0"
+        },
+        "shift_3": {
+          "type": "int",
+          "default": "0"
+        }
+      }
+    },
+    {
+      "name": "EmployeeUpdate",
+      "source": "backend/app/services/qmo/schemas.py",
+      "fields": {
+        "shift_1": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "shift_2": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "shift_3": {
+          "type": "Optional[int]",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "QMORunResponse",
+      "source": "backend/app/services/qmo/schemas.py",
+      "fields": {
+        "run_id": {
+          "type": "str",
+          "default": "required"
+        },
+        "port": {
+          "type": "str",
+          "default": "required"
+        },
+        "lanes_rows": {
+          "type": "int",
+          "default": "0"
+        },
+        "daily_metrics_rows": {
+          "type": "int",
+          "default": "0"
+        },
+        "shift_summary_rows": {
+          "type": "int",
+          "default": "0"
+        },
+        "dates_processed": {
+          "type": "int",
+          "default": "0"
+        },
+        "error": {
+          "type": "Optional[str]",
+          "default": "None"
+        }
+      }
+    },
+    {
+      "name": "LanesResultSchema",
+      "source": "backend/app/services/qmo/schemas.py",
+      "fields": {
+        "port_name": {
+          "type": "str",
+          "default": "required"
+        },
+        "lane_type": {
+          "type": "str",
+          "default": "required"
+        },
+        "direction": {
+          "type": "str",
+          "default": "required"
+        },
+        "stage": {
+          "type": "str",
+          "default": "required"
+        },
+        "type_track": {
+          "type": "str",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "shift": {
+          "type": "str",
+          "default": "required"
+        },
+        "hour": {
+          "type": "int",
+          "default": "required"
+        },
+        "total_volume": {
+          "type": "int",
+          "default": "required"
+        },
+        "stage_volume": {
+          "type": "int",
+          "default": "required"
+        },
+        "peak_factor": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "effective_volume": {
+          "type": "int",
+          "default": "required"
+        },
+        "ideal_lanes_uncapped": {
+          "type": "int",
+          "default": "required"
+        },
+        "ideal_lanes": {
+          "type": "int",
+          "default": "required"
+        },
+        "available_lanes": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "lanes_to_open": {
+          "type": "int",
+          "default": "required"
+        },
+        "employee_role": {
+          "type": "Optional[str]",
+          "default": "required"
+        },
+        "ideal_emp_uncapped": {
+          "type": "int",
+          "default": "required"
+        },
+        "ideal_emp_needed": {
+          "type": "int",
+          "default": "required"
+        },
+        "employees_assigned": {
+          "type": "int",
+          "default": "required"
+        },
+        "available_manpower": {
+          "type": "int",
+          "default": "required"
+        },
+        "employee_constrained": {
+          "type": "str",
+          "default": "required"
+        },
+        "lane_capacity": {
+          "type": "int",
+          "default": "required"
+        },
+        "vehicles_to_wait": {
+          "type": "int",
+          "default": "required"
+        },
+        "vehicles_no_wait": {
+          "type": "int",
+          "default": "required"
+        },
+        "utilization_pct": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "status": {
+          "type": "str",
+          "default": "required"
+        },
+        "productivity_per_lane": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "productivity_per_employee": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "is_weekend": {
+          "type": "bool",
+          "default": "required"
+        },
+        "sustained_peak": {
+          "type": "str",
+          "default": "required"
+        },
+        "sustained_peak_duration": {
+          "type": "int",
+          "default": "required"
+        },
+        "accumulated_waiting_vehicles": {
+          "type": "int",
+          "default": "required"
+        },
+        "suggested_extra_lanes": {
+          "type": "int",
+          "default": "required"
+        },
+        "suggested_extra_staff": {
+          "type": "int",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "DailyMetricsSchema",
+      "source": "backend/app/services/qmo/schemas.py",
+      "fields": {
+        "port_name": {
+          "type": "str",
+          "default": "required"
+        },
+        "lane_type": {
+          "type": "str",
+          "default": "required"
+        },
+        "direction": {
+          "type": "str",
+          "default": "required"
+        },
+        "type_track": {
+          "type": "str",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "total_process_time_sec_median": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "total_process_time_sec_mean": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "total_process_time_sec_p90": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "total_wait_time_sec_median": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "total_wait_time_sec_mean": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "total_wait_time_sec_p90": {
+          "type": "Optional[float]",
+          "default": "required"
+        }
+      }
+    },
+    {
+      "name": "ShiftSummarySchema",
+      "source": "backend/app/services/qmo/schemas.py",
+      "fields": {
+        "port_name": {
+          "type": "str",
+          "default": "required"
+        },
+        "lane_type": {
+          "type": "str",
+          "default": "required"
+        },
+        "direction": {
+          "type": "str",
+          "default": "required"
+        },
+        "date": {
+          "type": "str",
+          "default": "required"
+        },
+        "shift": {
+          "type": "str",
+          "default": "required"
+        },
+        "lanes_open": {
+          "type": "int",
+          "default": "required"
+        },
+        "required_lanes": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "available_lanes": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "lane_gap": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "capacity_issue_count": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "bottleneck_stage": {
+          "type": "Optional[str]",
+          "default": "None"
+        },
+        "bottleneck_lane_type": {
+          "type": "Optional[str]",
+          "default": "None"
+        },
+        "bottleneck_direction": {
+          "type": "Optional[str]",
+          "default": "None"
+        },
+        "bottleneck_required_lanes": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "bottleneck_available_lanes": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "bottleneck_lane_gap": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "employees_assigned": {
+          "type": "int",
+          "default": "required"
+        },
+        "required_staff": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "available_staff": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "staff_gap": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "staff_issue_count": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "bottleneck_role": {
+          "type": "Optional[str]",
+          "default": "None"
+        },
+        "bottleneck_required_staff": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "bottleneck_available_staff": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "bottleneck_staff_gap": {
+          "type": "Optional[int]",
+          "default": "None"
+        },
+        "utilization_pct": {
+          "type": "Optional[float]",
+          "default": "required"
+        },
+        "status": {
+          "type": "str",
+          "default": "required"
+        }
+      }
+    }
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "handler": "health"
+    },
+    {
+      "method": "GET",
+      "path": "/api/data-status",
+      "handler": "data_status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "handler": "login"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "handler": "current_user"
+    },
+    {
+      "method": "POST",
+      "path": "/api/activity/events",
+      "handler": "track_activity"
+    },
+    {
+      "method": "GET",
+      "path": "/api/activity/events",
+      "handler": "list_activity_events"
+    },
+    {
+      "method": "GET",
+      "path": "/api/activity/monitoring",
+      "handler": "activity_monitoring_snapshot"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ingestion/status",
+      "handler": "ingestion_status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ingestion/{kind}",
+      "handler": "scheduled_upload"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ingestion-data/{kind}",
+      "handler": "supplemental_records"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload",
+      "handler": "upload_excel"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ports",
+      "handler": "list_ports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ports/summary",
+      "handler": "port_summaries"
+    },
+    {
+      "method": "GET",
+      "path": "/api/traffic/daily",
+      "handler": "daily_traffic"
+    },
+    {
+      "method": "GET",
+      "path": "/api/heatmap",
+      "handler": "heatmap"
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast",
+      "handler": "forecast"
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/hourly",
+      "handler": "forecast_hourly"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload/actuals",
+      "handler": "upload_actuals"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload/aligned",
+      "handler": "upload_aligned"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload/events",
+      "handler": "upload_events"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload/qmo-lanes",
+      "handler": "upload_qmo_lanes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/events",
+      "handler": "events"
+    },
+    {
+      "method": "GET",
+      "path": "/api/events/export",
+      "handler": "export_events"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload/qmo-resources",
+      "handler": "upload_qmo_resources"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/resources",
+      "handler": "qmo_resources"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/scenarios",
+      "handler": "qmo_scenarios"
+    },
+    {
+      "method": "POST",
+      "path": "/api/qmo/scenarios",
+      "handler": "qmo_create_scenario"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/scenarios/{scenario_id}/port-config",
+      "handler": "qmo_port_config"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/qmo/scenarios/{scenario_id}/port-config/{config_id}",
+      "handler": "qmo_update_port_config"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/scenarios/{scenario_id}/employees",
+      "handler": "qmo_employees"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/qmo/scenarios/{scenario_id}/employees/{employee_id}",
+      "handler": "qmo_update_employee"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/qmo/baseline-employees/{employee_id}",
+      "handler": "qmo_update_baseline_employee"
+    },
+    {
+      "method": "POST",
+      "path": "/api/qmo/roster/import",
+      "handler": "qmo_import_roster_csv"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/roster-rules",
+      "handler": "qmo_roster_rules"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/port-employee-roles",
+      "handler": "qmo_port_employee_roles"
+    },
+    {
+      "method": "POST",
+      "path": "/api/qmo/roster-rules",
+      "handler": "qmo_create_roster_rule"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/qmo/roster-rules/{rule_id}",
+      "handler": "qmo_update_roster_rule"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/qmo/roster-rules/{rule_id}",
+      "handler": "qmo_delete_roster_rule"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/roster-rules/{rule_id}/surplus-suggestion",
+      "handler": "qmo_roster_rule_surplus_suggestion"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/roster-port-settings",
+      "handler": "qmo_roster_port_settings"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/qmo/roster-port-settings",
+      "handler": "qmo_update_roster_port_settings"
+    },
+    {
+      "method": "POST",
+      "path": "/api/qmo/roster/generate",
+      "handler": "qmo_generate_roster"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/roster",
+      "handler": "qmo_roster_grid"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/roster/export",
+      "handler": "qmo_roster_export"
+    },
+    {
+      "method": "POST",
+      "path": "/api/qmo/scenarios/{scenario_id}/calculate",
+      "handler": "qmo_calculate"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/scenarios/{scenario_id}/results/{port_name}/lanes",
+      "handler": "qmo_lanes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/scenarios/{scenario_id}/forecast-dates/{port_name}",
+      "handler": "qmo_forecast_dates"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/scenarios/{scenario_id}/results/{port_name}/daily",
+      "handler": "qmo_daily"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/scenarios/{scenario_id}/results/{port_name}/shifts",
+      "handler": "qmo_shifts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/resource-board",
+      "handler": "qmo_resource_board"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/resource-table",
+      "handler": "qmo_resource_table"
+    },
+    {
+      "method": "GET",
+      "path": "/api/qmo/manual-resources",
+      "handler": "qmo_manual_resources"
+    },
+    {
+      "method": "POST",
+      "path": "/api/qmo/manual-resources",
+      "handler": "qmo_save_manual_resources"
+    },
+    {
+      "method": "POST",
+      "path": "/api/qmo/assistant",
+      "handler": "qmo_resource_assistant"
+    },
+    {
+      "method": "GET",
+      "path": "/api/debug/data-quality",
+      "handler": "data_quality"
+    },
+    {
+      "method": "GET",
+      "path": "/api/debug/dump",
+      "handler": "debug_dump"
+    },
+    {
+      "method": "GET",
+      "path": "/api/debug/integration-trace",
+      "handler": "integration_trace"
+    }
+  ],
+  "input_contracts": {
+    "backend/app/services/dataset_contract.py:KEYS": {
+      "forecast": [
+        "PORT_CD",
+        "GROUP",
+        "DATE_STR",
+        "HOUR"
+      ],
+      "actuals": [
+        "PORT_CD",
+        "GROUP",
+        "DATE_STR"
+      ],
+      "aligned": [
+        "PORT_CD",
+        "GROUP",
+        "DATE_STR"
+      ],
+      "events": [
+        "DATE_STR",
+        "COUNTRY",
+        "EVENT_NAME"
+      ],
+      "hourly_actuals": [
+        "PORT_CD",
+        "GROUP",
+        "DATE_STR",
+        "HOUR"
+      ],
+      "anomaly": [
+        "PORT_CD",
+        "GROUP",
+        "DATE_STR"
+      ]
+    },
+    "backend/app/services/producer_contract.py:PRODUCER_COLUMNS": {
+      "events": [
+        "Date_Start",
+        "Date_End",
+        "Category",
+        "Category_AR",
+        "Event_Name",
+        "Event_Name_AR",
+        "Countries",
+        "Countries_AR",
+        "Notes"
+      ],
+      "forecast": [
+        "Crossing",
+        "tType",
+        "Type_Tracks",
+        "CAR_COUNTRY",
+        "ARRIVAL",
+        "DEPARTURE",
+        "GGROUP",
+        "LATITUDE",
+        "LONGITUDE",
+        "PORT_CD",
+        "PORT_NAME",
+        "SEGMENT",
+        "DDATE",
+        "DATETIME",
+        "MMONTH",
+        "DDAY",
+        "HHOUR",
+        "FF",
+        "RATIO",
+        "LLOWER",
+        "total_PREDICT",
+        "UUPPER",
+        "TRAN_TYPE_NAME",
+        "PREDICT"
+      ],
+      "aligned": [
+        "DATE",
+        "PORT_CODE",
+        "GROUP",
+        "SOURCE",
+        "CFE_UPPER",
+        "CFE_LOWER",
+        "PROD_BEST_FORECAST"
+      ],
+      "anomaly": [
+        "DATE",
+        "PORT_CODE",
+        "PORT_NAME",
+        "COUNTRY",
+        "GROUP",
+        "SOURCE",
+        "ZONE",
+        "DAY_TYPE",
+        "EVENT",
+        "EVENT_NAME_AR",
+        "EVENT_FAMILY",
+        "SHOULDER",
+        "FORECAST",
+        "ACTUAL",
+        "EXPECTED",
+        "ENVELOPE_LO",
+        "ENVELOPE_HI",
+        "CFE_LOWER",
+        "CFE_UPPER",
+        "GAP_PCT",
+        "Z_ACTUAL",
+        "OUTCOME",
+        "FINDING",
+        "SEVERITY",
+        "REASON",
+        "ACTION",
+        "BASELINE",
+        "BASELINE_CONFIDENCE",
+        "BASELINE_N",
+        "ESCALATE_TO",
+        "DIRECTION_SIGN",
+        "NEEDS_ACTION",
+        "PRIORITY_SCORE",
+        "PRIORITY_TIER",
+        "MAJOR_ACTION",
+        "SCENARIO",
+        "HORIZON_DAY",
+        "التفسير",
+        "الإجراء المطلوب"
+      ],
+      "actuals": [
+        "DATE",
+        "PORT_NAME",
+        "PORT_CD",
+        "GROUP",
+        "VOLUME",
+        "SEGMENT"
+      ],
+      "hourly_actuals": [
+        "DATETIME",
+        "PORT_NAME",
+        "PORT_CD",
+        "GROUP",
+        "VOLUME"
+      ]
+    },
+    "backend/app/services/excel_parser.py:_ALIASES": {
+      "DATE": [
+        "DATE",
+        "التاريخ",
+        "DATES",
+        "DT",
+        "DDATE"
+      ],
+      "PORT_CD": [
+        "PORT_CD",
+        "PORT_CODE",
+        "رمز_المنفذ",
+        "PORTCD"
+      ],
+      "PORT_NAME": [
+        "PORT_NAME",
+        "PORTNAME",
+        "اسم_المنفذ",
+        "PORT"
+      ],
+      "VOLUME": [
+        "VOLUME",
+        "VOL",
+        "الحجم",
+        "TOTAL_VOLUME"
+      ],
+      "SEGMENT": [
+        "SEGMENT",
+        "SEG",
+        "القطاع"
+      ],
+      "ARRIVAL": [
+        "ARRIVAL",
+        "FROM",
+        "الوصول"
+      ],
+      "DEPARTURE": [
+        "DEPARTURE",
+        "TO",
+        "المغادرة"
+      ],
+      "LATITUDE": [
+        "LATITUDE",
+        "LAT"
+      ],
+      "LONGITUDE": [
+        "LONGITUDE",
+        "LNG",
+        "LON",
+        "LONG"
+      ],
+      "SERIES_ID": [
+        "SERIES_ID",
+        "SERIESID",
+        "SERIES"
+      ],
+      "GROUP": [
+        "GROUP",
+        "GROUP_ID",
+        "GGROUP"
+      ],
+      "PREDICTED": [
+        "BEST PREDICTIONS #",
+        "BESTPREDICTIONS",
+        "PREDICTED",
+        "PREDICTION",
+        "FF"
+      ],
+      "BEST_ALGO": [
+        "BEST PREDICTIONS ALGO",
+        "BEST_PREDICTIONS_ALGO"
+      ],
+      "ACTUAL": [
+        "ACTUAL",
+        "ACTUALS",
+        "القيم الفعلية"
+      ],
+      "CFE_LOWER": [
+        "CFE_LOWER",
+        "LLOWER"
+      ],
+      "CFE_UPPER": [
+        "CFE_UPPER",
+        "UUPPER"
+      ],
+      "HOUR": [
+        "HOUR",
+        "HHOUR"
+      ]
+    },
+    "backend/app/services/excel_parser.py:_ACTUALS_ALIASES": {
+      "DATE": [
+        "DATE",
+        "DDATE",
+        "التاريخ"
+      ],
+      "PORT_CD": [
+        "PORT_CD",
+        "PORT_CODE",
+        "PORTCD"
+      ],
+      "GROUP": [
+        "GROUP",
+        "GROUP_ID",
+        "GGROUP"
+      ],
+      "ACTUAL": [
+        "ACTUAL",
+        "ACTUALS",
+        "القيم الفعلية",
+        "VOLUME"
+      ],
+      "SERIES_ID": [
+        "SERIES_ID",
+        "SERIESID",
+        "SERIES"
+      ]
+    },
+    "backend/app/services/excel_parser.py:_ALIGNED_ALIASES": {
+      "DATE": [
+        "DATE",
+        "DDATE",
+        "التاريخ"
+      ],
+      "PORT_CD": [
+        "PORT_CD",
+        "PORT_CODE",
+        "PORTCD"
+      ],
+      "GROUP": [
+        "GROUP",
+        "GROUP_ID",
+        "GGROUP"
+      ],
+      "SOURCE": [
+        "SOURCE",
+        "TYPE"
+      ],
+      "PREDICTED": [
+        "PROD_BEST_FORECAST",
+        "PREDICTED",
+        "BEST_FORECAST",
+        "FF"
+      ],
+      "CI_UPPER": [
+        "CFE_UPPER",
+        "CI_UPPER",
+        "UPPER",
+        "UUPPER"
+      ],
+      "CI_LOWER": [
+        "CFE_LOWER",
+        "CI_LOWER",
+        "LOWER",
+        "LLOWER"
+      ]
+    },
+    "backend/app/services/excel_parser.py:_EVENT_ALIASES": {
+      "DATE": [
+        "DATE",
+        "DDATE",
+        "DATE_START",
+        "START_DATE"
+      ],
+      "DATE_END": [
+        "DATE_END",
+        "END_DATE"
+      ],
+      "DAY": [
+        "DAY",
+        "DAY_NAME"
+      ],
+      "DAY_AR": [
+        "DAY_AR",
+        "DAY_NAME_AR"
+      ],
+      "COUNTRY": [
+        "COUNTRY",
+        "REGION",
+        "COUNTRIES"
+      ],
+      "COUNTRY_AR": [
+        "COUNTRY_AR",
+        "REGION_AR",
+        "COUNTRIES_AR"
+      ],
+      "EVENT_TYPE": [
+        "EVENT_TYPE",
+        "TYPE"
+      ],
+      "EVENT_TYPE_AR": [
+        "EVENT_TYPE_AR",
+        "TYPE_AR"
+      ],
+      "EVENT_BEHAVIOR": [
+        "EVENT_BEHAVIOR",
+        "BEHAVIOR"
+      ],
+      "EVENT_BEHAVIOR_AR": [
+        "EVENT_BEHAVIOR_AR",
+        "BEHAVIOR_AR"
+      ],
+      "EVENT_NAME": [
+        "EVENT_NAME",
+        "NAME"
+      ],
+      "EVENT_NAME_AR": [
+        "EVENT_NAME_AR",
+        "NAME_AR"
+      ],
+      "EVENT_CATEGORY": [
+        "EVENT_CATEGORY_NEW",
+        "EVENT_CATEGORY",
+        "CATEGORY"
+      ],
+      "EVENT_CATEGORY_AR": [
+        "EVENT_CATEGORY_NEW_AR",
+        "EVENT_CATEGORY_AR",
+        "CATEGORY_AR"
+      ],
+      "PRESSURE_TIER": [
+        "PRESSURE_TIER",
+        "TIER"
+      ]
+    },
+    "backend/app/services/qmo/resource_upload.py:PORT_COLUMNS": {
+      "Port Name": "port_name",
+      "Lane Type (Trucks / Passenger Vehicles)": "lane_type",
+      "Journey Direction": "direction",
+      "Type/Track": "type_track",
+      "Stage in correct order": "stage",
+      "% of vehicles to complete this stage (% of total)": "stage_pct",
+      "Number of Lanes": "num_lanes",
+      "Time Spent on Process (seconds)": "process_time_sec",
+      "Maximum Acceptable Wait Time (Minutes)": "max_wait_min",
+      "Lanes/Vehicles  handled per employee": "lanes_per_employee",
+      "Employee Roles": "employee_role"
+    },
+    "backend/app/services/qmo/resource_upload.py:EMPLOYEE_COLUMNS": {
+      "Port Name": "port_name",
+      "Lane Type (Trucks / Passenger Vehicles)": "lane_type",
+      "Employee Roles": "job_family",
+      "Shift 1": "shift_1_min",
+      "Shift 2": "shift_2_min",
+      "Shift 3": "shift_3_min",
+      "Total Employees": "total_employees",
+      "Productivity per Hour": "productivity_per_hour"
+    }
+  }
+}

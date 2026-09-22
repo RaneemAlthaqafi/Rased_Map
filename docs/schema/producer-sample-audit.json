@@ -1,0 +1,362 @@
+[
+  {
+    "file": "events_AR_En_updated_rasid_updated_20260826_091020.xlsx",
+    "sha256": "e2eb3b9a451c5e4cb7522f069146b512a6b8d073833dda3dce7bc82408a1452f",
+    "sheets": [
+      "Sheet1"
+    ],
+    "encoding": "XLSX",
+    "rows": 1292,
+    "columns": [
+      "Date_Start",
+      "Date_End",
+      "Category",
+      "Category_AR",
+      "Event_Name",
+      "Event_Name_AR",
+      "Countries",
+      "Countries_AR",
+      "Notes"
+    ],
+    "nulls": {},
+    "detected_schema": "events",
+    "parsed": {
+      "dataset": "events",
+      "rows": 12341,
+      "columns": [
+        "DATE_STR",
+        "COUNTRY",
+        "EVENT_NAME",
+        "COUNTRY_AR",
+        "EVENT_NAME_AR",
+        "EVENT_CATEGORY",
+        "EVENT_CATEGORY_AR"
+      ],
+      "missing_keys": [],
+      "duplicate_keys": 0,
+      "dates": [
+        "2021-01-01",
+        "2028-01-02"
+      ]
+    },
+    "storage_verification": {
+      "rows_first": 12341,
+      "rows_retry": 12341,
+      "revisions_on_identical_retry": 0,
+      "seconds_two_imports": 0.36
+    }
+  },
+  {
+    "file": "final_hourly_forecast_ALIGNED_SAMPLE.csv",
+    "sha256": "625407426c921a3879bec8fd87fc3e0bd23042647473d335d82d3937c9992d40",
+    "encoding": "cp1256",
+    "rows": 50,
+    "columns": [
+      "Crossing",
+      "tType",
+      "Type_Tracks",
+      "CAR_COUNTRY",
+      "ARRIVAL",
+      "DEPARTURE",
+      "GGROUP",
+      "LATITUDE",
+      "LONGITUDE",
+      "PORT_CD",
+      "PORT_NAME",
+      "SEGMENT",
+      "DDATE",
+      "DATETIME",
+      "MMONTH",
+      "DDAY",
+      "HHOUR",
+      "FF",
+      "RATIO",
+      "LLOWER",
+      "total_PREDICT",
+      "UUPPER",
+      "TRAN_TYPE_NAME",
+      "PREDICT"
+    ],
+    "nulls": {
+      "CAR_COUNTRY": 50
+    },
+    "detected_schema": "hourly",
+    "parsed": {
+      "dataset": "forecast",
+      "rows": 50,
+      "columns": [
+        "CROSSING",
+        "TTYPE",
+        "TYPE_TRACKS",
+        "CAR_COUNTRY",
+        "ARRIVAL",
+        "DEPARTURE",
+        "GROUP",
+        "LATITUDE",
+        "LONGITUDE",
+        "PORT_CD",
+        "PORT_NAME",
+        "SEGMENT",
+        "DATE",
+        "DATETIME",
+        "MMONTH",
+        "DDAY",
+        "HOUR",
+        "PREDICTED",
+        "RATIO",
+        "CFE_LOWER",
+        "TOTAL_PREDICT",
+        "CFE_UPPER",
+        "TRAN_TYPE_NAME",
+        "PREDICT",
+        "DATE_STR",
+        "PREDICT_HOUR"
+      ],
+      "missing_keys": [],
+      "duplicate_keys": 0,
+      "dates": [
+        "2026-09-20",
+        "2026-10-19"
+      ]
+    },
+    "storage_verification": {
+      "rows_first": 50,
+      "rows_retry": 50,
+      "revisions_on_identical_retry": 0,
+      "seconds_two_imports": 0.05
+    }
+  },
+  {
+    "file": "FORECASTING_RASID_All_Predictions.csv",
+    "sha256": "d2acf7612b3c6ab24fa4003bc2af3bb284f844ae320d387b95e510eb281b7688",
+    "encoding": "utf-8-sig",
+    "rows": 6856,
+    "columns": [
+      "DATE",
+      "PORT_CODE",
+      "GROUP",
+      "SOURCE",
+      "CFE_UPPER",
+      "CFE_LOWER",
+      "PROD_BEST_FORECAST"
+    ],
+    "nulls": {},
+    "detected_schema": "aligned",
+    "parsed": {
+      "dataset": "aligned",
+      "rows": 6856,
+      "columns": [
+        "DATE_STR",
+        "PORT_CD",
+        "GROUP",
+        "SOURCE",
+        "PREDICTED",
+        "CI_LOWER",
+        "CI_UPPER"
+      ],
+      "missing_keys": [],
+      "duplicate_keys": 0,
+      "dates": [
+        "2026-04-11",
+        "2026-10-19"
+      ]
+    },
+    "storage_verification": {
+      "rows_first": 6856,
+      "rows_retry": 6856,
+      "revisions_on_identical_retry": 0,
+      "seconds_two_imports": 0.21
+    }
+  },
+  {
+    "file": "rasid_anomaly_actions_MINI.csv",
+    "sha256": "5e19e81e7d5e24ac1fe24cd15c0868ece11aea979bcd4895df832e4d28b6198d",
+    "encoding": "cp1256",
+    "rows": 15,
+    "columns": [
+      "DATE",
+      "PORT_CODE",
+      "PORT_NAME",
+      "COUNTRY",
+      "GROUP",
+      "SOURCE",
+      "ZONE",
+      "DAY_TYPE",
+      "EVENT",
+      "EVENT_NAME_AR",
+      "EVENT_FAMILY",
+      "SHOULDER",
+      "FORECAST",
+      "ACTUAL",
+      "EXPECTED",
+      "ENVELOPE_LO",
+      "ENVELOPE_HI",
+      "CFE_LOWER",
+      "CFE_UPPER",
+      "GAP_PCT",
+      "Z_ACTUAL",
+      "OUTCOME",
+      "FINDING",
+      "SEVERITY",
+      "REASON",
+      "ACTION",
+      "BASELINE",
+      "BASELINE_CONFIDENCE",
+      "BASELINE_N",
+      "ESCALATE_TO",
+      "DIRECTION_SIGN",
+      "NEEDS_ACTION",
+      "PRIORITY_SCORE",
+      "PRIORITY_TIER",
+      "MAJOR_ACTION",
+      "SCENARIO",
+      "HORIZON_DAY",
+      "التفسير",
+      "الإجراء المطلوب"
+    ],
+    "nulls": {
+      "EVENT_FAMILY": 6,
+      "SHOULDER": 13,
+      "ACTUAL": 2,
+      "GAP_PCT": 2,
+      "Z_ACTUAL": 2
+    },
+    "detected_schema": "anomaly",
+    "parsed": {
+      "dataset": "anomaly",
+      "rows": 15,
+      "columns": [
+        "DATE",
+        "PORT_CD",
+        "PORT_NAME",
+        "COUNTRY",
+        "GROUP",
+        "SOURCE",
+        "ZONE",
+        "DAY_TYPE",
+        "EVENT",
+        "EVENT_NAME_AR",
+        "EVENT_FAMILY",
+        "SHOULDER",
+        "FORECAST",
+        "ACTUAL",
+        "EXPECTED",
+        "ENVELOPE_LO",
+        "ENVELOPE_HI",
+        "CFE_LOWER",
+        "CFE_UPPER",
+        "GAP_PCT",
+        "Z_ACTUAL",
+        "OUTCOME",
+        "FINDING",
+        "SEVERITY",
+        "REASON",
+        "ACTION",
+        "BASELINE",
+        "BASELINE_CONFIDENCE",
+        "BASELINE_N",
+        "ESCALATE_TO",
+        "DIRECTION_SIGN",
+        "NEEDS_ACTION",
+        "PRIORITY_SCORE",
+        "PRIORITY_TIER",
+        "MAJOR_ACTION",
+        "SCENARIO",
+        "HORIZON_DAY",
+        "التفسير",
+        "الإجراء المطلوب",
+        "DATE_STR"
+      ],
+      "missing_keys": [],
+      "duplicate_keys": 0,
+      "dates": [
+        "2026-04-23",
+        "2026-10-18"
+      ]
+    },
+    "storage_verification": {
+      "rows_first": 15,
+      "rows_retry": 15,
+      "revisions_on_identical_retry": 0,
+      "seconds_two_imports": 0.06
+    }
+  },
+  {
+    "file": "table_PORT_VOLUME_DAILY_V2_updated.csv",
+    "sha256": "2cd197ff0f999de8d556c1462973e802df3a45629095f4018dedb8b862b1734c",
+    "encoding": "utf-8-sig",
+    "rows": 88031,
+    "columns": [
+      "DATE",
+      "PORT_NAME",
+      "PORT_CD",
+      "GROUP",
+      "VOLUME",
+      "SEGMENT"
+    ],
+    "nulls": {},
+    "detected_schema": "actuals",
+    "parsed": {
+      "dataset": "actuals",
+      "rows": 88031,
+      "columns": [
+        "DATE_STR",
+        "PORT_CD",
+        "GROUP",
+        "ACTUAL"
+      ],
+      "missing_keys": [],
+      "duplicate_keys": 0,
+      "dates": [
+        "2021-01-01",
+        "2026-09-19"
+      ]
+    },
+    "storage_verification": {
+      "rows_first": 88031,
+      "rows_retry": 88031,
+      "revisions_on_identical_retry": 0,
+      "seconds_two_imports": 1.87
+    }
+  },
+  {
+    "file": "table_PORT_VOLUME_HOURLY_V2_SAMPLE.csv",
+    "sha256": "5f637cfb5283e71aef672c599320d8e0fbb14d5da777065b7b5841343312f363",
+    "encoding": "cp1256",
+    "rows": 50,
+    "columns": [
+      "DATETIME",
+      "PORT_NAME",
+      "PORT_CD",
+      "GROUP",
+      "VOLUME"
+    ],
+    "nulls": {},
+    "detected_schema": "hourly_actuals",
+    "parsed": {
+      "dataset": "hourly_actuals",
+      "rows": 50,
+      "columns": [
+        "DATETIME",
+        "PORT_NAME",
+        "PORT_CD",
+        "GROUP",
+        "ACTUAL",
+        "HOUR",
+        "DATE_STR"
+      ],
+      "missing_keys": [],
+      "duplicate_keys": 0,
+      "dates": [
+        "2024-07-15",
+        "2026-08-30"
+      ]
+    },
+    "storage_verification": {
+      "rows_first": 50,
+      "rows_retry": 50,
+      "revisions_on_identical_retry": 0,
+      "seconds_two_imports": 0.03
+    }
+  }
+]

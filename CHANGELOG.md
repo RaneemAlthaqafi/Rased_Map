@@ -3,6 +3,14 @@
 Versions follow Semantic Versioning. Release tags are immutable source snapshots,
 not evidence that a running server has been updated.
 
+## 1.2.0-rc.1 - 2026-09-21
+
+- Add authenticated six-channel scheduled ingestion, transactional history and raw/prior-row archives.
+- Add Windows Task Scheduler installation with DPAPI credentials, stable snapshots, checksum receipts and per-environment retry.
+- Refresh map, forecast, KPI and event data when committed source versions change; preserve dashboard selection.
+- Document approved producer schemas and migration boundaries. Back up data before upgrade; no automatic QMO calculation or new diagnostic widgets.
+- Production 1.1.0 receives only this ingestion feature, not the separate Staging roster/QMO stack.
+
 ## 1.1.0-rc.2 - 2026-09-17
 
 Staging candidate for employee staffing and shift-roster planning. Not a production promotion or deployment approval.

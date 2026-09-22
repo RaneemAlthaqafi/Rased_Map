@@ -42,6 +42,10 @@ services:
       production-internal:
         aliases:
           - backend
+      # The edge proxies /api/ingestion* directly to this backend.
+      edge:
+        aliases:
+          - rased-production-backend
     depends_on:
       production-data-permissions:
         condition: service_completed_successfully
@@ -156,6 +160,10 @@ services:
       staging-internal:
         aliases:
           - backend
+      # The edge proxies /api/ingestion* directly to this backend.
+      edge:
+        aliases:
+          - rased-staging-backend
     depends_on:
       staging-data-permissions:
         condition: service_completed_successfully
