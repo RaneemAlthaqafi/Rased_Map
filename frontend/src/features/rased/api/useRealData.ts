@@ -9,6 +9,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDataVersion } from "../hooks/useDataVersion";
 import {
   checkHealth,
   fetchDailyTraffic,
@@ -140,6 +141,7 @@ function userAllowedPortSet(): Set<string> | null {
 }
 
 export function useRealData() {
+  const dataVersion = useDataVersion();
   const [allowedPorts] = useState<Set<string> | null>(() => userAllowedPortSet());
   const [backendReady, setBackendReady] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -190,7 +192,7 @@ export function useRealData() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [dataVersion]);
 
   // Snapshots: real or simulated.
   const snapshots = useMemo(() => {

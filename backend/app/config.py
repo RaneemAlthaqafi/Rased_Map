@@ -8,6 +8,7 @@ from pathlib import Path
 # container restarts.
 DATA_DIR = Path(os.getenv("RASED_DATA_DIR", str(Path(__file__).resolve().parent.parent / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+DATABASE_PATH = Path(os.getenv("RASED_TRAFFIC_DB_PATH", str(DATA_DIR / "traffic-history.sqlite3")))
 
 # QMO resource-board exports are mounted separately from user uploads.
 # Do not create this directory on startup: missing mounts should degrade to

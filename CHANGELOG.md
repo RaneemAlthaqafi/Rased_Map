@@ -3,6 +3,14 @@
 Versions follow Semantic Versioning. Release tags are immutable source snapshots,
 not evidence that a running server has been updated.
 
+## 1.1.0 - 2026-09-21
+
+- Add six-channel scheduled ingestion with authenticated APIs and independent hourly-actual/anomaly storage.
+- Preserve traffic history in traffic-history.sqlite3; matching records update while absent dates/ports remain. Raw files and prior values are archived.
+- Add Windows Task Scheduler automation, protected credentials, upload checksums, retry receipts and deployment backup tooling.
+- Refresh existing dashboard data on source-version changes. Staging QMO/roster changes are not included.
+- Migration: stop writers and back up the entire data volume before startup imports legacy files. Restore matching images and data on rollback.
+
 ## 1.0.1 - 2026-09-20
 
 - Restore CARTO basemap tiles using a runtime project Basemaps key.

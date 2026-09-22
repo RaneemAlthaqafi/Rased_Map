@@ -30,11 +30,12 @@ async def lifespan(app: FastAPI):
         print(f"[rased] Could not initialize activity monitoring store: {e}")
         raise
 
-    # Load the most recent predictions file (.xlsx or .csv).
+    db_datasets = data_store.initialize_from_database()
+    # Import legacy files only when the durable dataset does not yet exist.
     pred_candidates = [EXCEL_PATH, EXCEL_PATH.with_suffix(".csv")]
     pred_existing = [p for p in pred_candidates if p.exists()]
     pred_path = max(pred_existing, key=lambda p: p.stat().st_mtime) if pred_existing else None
-    if pred_path:
+    if pred_path and "forecast" not in db_datasets:
         try:
             n = data_store.load_from_disk(pred_path)
             print(f"[rased] Loaded {n} prediction rows from {pred_path}")
@@ -47,7 +48,7 @@ async def lifespan(app: FastAPI):
     act_candidates = [ACTUALS_PATH, ACTUALS_PATH.with_suffix(".csv")]
     act_existing = [p for p in act_candidates if p.exists()]
     act_path = max(act_existing, key=lambda p: p.stat().st_mtime) if act_existing else None
-    if act_path:
+    if act_path and "actuals" not in db_datasets:
         try:
             n = data_store.load_actuals_from_disk(act_path)
             print(f"[rased] Loaded {n} actual values from {act_path}")
@@ -60,7 +61,7 @@ async def lifespan(app: FastAPI):
     al_candidates = [ALIGNED_PATH, ALIGNED_PATH.with_suffix(".csv")]
     al_existing = [p for p in al_candidates if p.exists()]
     al_path = max(al_existing, key=lambda p: p.stat().st_mtime) if al_existing else None
-    if al_path:
+    if al_path and "aligned" not in db_datasets:
         try:
             n = data_store.load_aligned_from_disk(al_path)
             print(f"[rased] Loaded {n} aligned-forecast rows from {al_path}")
@@ -73,7 +74,7 @@ async def lifespan(app: FastAPI):
     ev_candidates = [EVENTS_PATH, EVENTS_PATH.with_suffix(".csv")]
     ev_existing = [p for p in ev_candidates if p.exists()]
     ev_path = max(ev_existing, key=lambda p: p.stat().st_mtime) if ev_existing else None
-    if ev_path:
+    if ev_path and "events" not in db_datasets:
         try:
             n = data_store.load_events_from_disk(ev_path)
             print(f"[rased] Loaded {n} events from {ev_path}")
