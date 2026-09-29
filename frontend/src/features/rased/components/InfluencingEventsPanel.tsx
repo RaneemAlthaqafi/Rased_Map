@@ -155,12 +155,13 @@ export function InfluencingEventsPanel({
   const [error, setError] = useState(false);
   const [exporting, setExporting] = useState<"pdf" | "xlsx" | null>(null);
   const [exportError, setExportError] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState<string | null>(null);
-  const [calendarDay, setCalendarDay] = useState<string | null>(null);
-  const browsingDays = calendarMonth ? monthGrid(calendarMonth + "-01") : null;
-  const queryDate = calendarMonth ? undefined : date;
-  const queryFrom = browsingDays?.[0] ?? dateFrom;
-  const queryTo = browsingDays?.[41] ?? dateTo ?? dateFrom;
+  const mode = resolveMode(date, dateFrom, dateTo);
+  const baseDate = filter?.date ?? date ?? dateFrom ?? new Date().toISOString().slice(0, 10);
+  const visibleDays = mode === "month" ? monthGrid(baseDate) : weekGrid(baseDate);
+  // Event dots follow the calendar cells, not the available forecast window.
+  const queryDate = mode === "day" ? date : undefined;
+  const queryFrom = visibleDays[0];
+  const queryTo = visibleDays[visibleDays.length - 1];
 
   useEffect(() => {
     let cancelled = false;
@@ -214,11 +215,8 @@ export function InfluencingEventsPanel({
     return map;
   }, [calendarEvents]);
 
-  const mode = calendarMonth ? "month" : resolveMode(date, dateFrom, dateTo);
-  const baseDate = calendarMonth ? calendarMonth + "-01" : filter?.date ?? date ?? dateFrom ?? new Date().toISOString().slice(0, 10);
-  const selectedDay = calendarMonth ? calendarDay : date ?? filter?.date;
+  const selectedDay = date ?? filter?.date;
   const selectedEvents = selectedDay ? (eventsByDate.get(selectedDay) ?? []) : [];
-  const visibleDays = mode === "month" ? monthGrid(baseDate) : weekGrid(baseDate);
   const title = isAr ? "الأحداث المؤثرة" : "Influencing events";
   const subtitle = mode === "day"
     ? (isAr ? "قائمة أحداث اليوم" : "Today events")
@@ -228,10 +226,6 @@ export function InfluencingEventsPanel({
     : `${calendarEvents.length} events`;
 
   function selectDay(day: string, source: DashboardEventFilter["source"] = "calendar") {
-    if (calendarMonth) {
-      setCalendarDay(day);
-      return;
-    }
     onFilterChange?.({ source, date: day });
     onDaySelect?.(day);
   }
@@ -262,25 +256,6 @@ export function InfluencingEventsPanel({
           <span className="rased-events-cal-kicker">{subtitle}</span>
           <h3>{title}</h3>
           <p>{summary}</p>
-          <label style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 8 }}>
-            <span>{isAr ? "شهر الأحداث" : "Events month"}</span>
-            <input
-              type="month"
-              style={{ background: "transparent", color: "inherit", border: "1px solid currentColor", borderRadius: 4, padding: "4px 8px", maxWidth: "100%", minWidth: 0 }}
-              value={calendarMonth ?? baseDate.slice(0, 7)}
-              onChange={(event) => {
-                const month = event.target.value;
-                if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
-                setCalendarMonth(month);
-                setCalendarDay(null);
-              }}
-            />
-          </label>
-          {calendarMonth && (
-            <button type="button" onClick={() => { setCalendarMonth(null); setCalendarDay(null); }}>
-              {isAr ? "العودة لفترة اللوحة" : "Dashboard period"}
-            </button>
-          )}
         </div>
         <div className="rased-events-cal-actions">
           <div className="rased-events-export-actions" role="group" aria-label={isAr ? "تحميل بيانات الأحداث" : "Download event data"}>

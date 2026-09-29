@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0-rc.4 - 2026-09-29
+- Remove the additional events-month selector and dashboard-period button.
+- Populate dots for every visible day in the existing calendar, independently of forecast coverage.
+- Respect the dashboard date selection before the forecast-series date window.
+
 ## 1.2.0-rc.3 - 2026-09-29
 - Split all-port QMO calculation into sequential port/day requests to avoid one unbounded gateway request.
 - Show calculation progress and partial-failure context without changing equations or authorization.
