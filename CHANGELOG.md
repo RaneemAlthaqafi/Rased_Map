@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2 - 2026-09-29
+- Remove the additional events-month selector and dashboard-period button.
+- Populate dots for every visible day in the existing calendar, independently of forecast coverage.
+- Respect the dashboard date selection before the forecast-series date window.
+
 ## 1.1.1 - 2026-09-29
 - Allow the events calendar to browse any month independently of the forecast window.
 - Fetch and export the displayed calendar range, including dates beyond 30 days.

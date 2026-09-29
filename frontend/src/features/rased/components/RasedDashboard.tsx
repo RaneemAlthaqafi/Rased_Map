@@ -725,14 +725,13 @@ export function RasedDashboard({
     return windowSeries(mergedSeries([activeGroup]));
   }, [isDay, windowSeries, mergedSeries, activeGroup]);
 
-  // Event window for the right column — match the visible chart window so the
-  // events listed are the ones that could explain the curve on screen.
+  // Respect the selected period even when the forecast covers fewer dates.
   const eventWindow = useMemo(() => {
     if (isDay) return { date: selectedDate };
+    if (dateRange?.from) return { dateFrom: dateRange.from, dateTo: dateRange.to || dateRange.from };
     if (windowed.length > 0) {
       return { dateFrom: windowed[0].date, dateTo: windowed[windowed.length - 1].date };
     }
-    if (dateRange?.from) return { dateFrom: dateRange.from, dateTo: dateRange.to || dateRange.from };
     return { dateFrom: selectedDate, dateTo: selectedDate };
   }, [isDay, windowed, dateRange?.from, dateRange?.to, selectedDate]);
 
