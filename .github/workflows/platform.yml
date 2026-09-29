@@ -86,7 +86,7 @@ jobs:
         run: npm run lint
 
       - name: Test map tile configuration
-        run: node --test frontend/tests/map-tiles.test.mjs
+        run: node --test frontend/tests/map-tiles.test.mjs frontend/tests/qmo-batch.test.mjs
 
       - name: Build staging frontend
         working-directory: frontend

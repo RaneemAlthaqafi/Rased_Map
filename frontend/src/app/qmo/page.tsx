@@ -2,6 +2,7 @@
 
 import "./qmo.css";
 import { QmoForecastDate } from "./QmoForecastDate";
+import { calculateAllPorts } from "./calculateAllPorts";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -414,17 +415,29 @@ function QmoWorkspace() {
   };
 
   const calculateAll = async () => {
-    if (!scenarioId) return;
+    if (!scenarioId || !isAdmin || busy !== null) return;
     setBusy("calculate-all");
     setError(null);
     setMessage(null);
+    setRunResult(null);
+    let completed = 0;
+    let current = "";
     try {
-      const result = await calculateQmoScenario(scenarioId);
+      const result = await calculateAllPorts(scenarioId, ports, {
+        dates: fetchQmoForecastDates,
+        calculate: calculateQmoScenario,
+        progress: (done, total, port, day) => {
+          completed = done;
+          current = `${portLabel(port, lang)} · ${day}`;
+          setMessage(t(`جارٍ الحساب: ${done} من ${total} · ${current}`, `Calculating: ${done} of ${total} · ${current}`));
+        },
+      });
       setRunResult(result);
       if (selectedPort) await loadResults(scenarioId, selectedPort, selectedDate, true);
       setMessage(t("تم تحديث نتائج جميع المنافذ.", "All port results were updated."));
     } catch (caught) {
-      setError(errorText(caught, lang));
+      setMessage(null);
+      setError({ ...errorText(caught, lang), summary: t(`توقف الحساب بعد إكمال ${completed} طلب. ${current}. النتائج المكتملة محفوظة.`, `Calculation stopped after ${completed} requests. ${current}. Completed results are saved.`) });
     } finally {
       setBusy(null);
     }

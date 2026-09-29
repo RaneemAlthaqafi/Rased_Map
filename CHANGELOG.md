@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0-rc.3 - 2026-09-29
+- Split all-port QMO calculation into sequential port/day requests to avoid one unbounded gateway request.
+- Show calculation progress and partial-failure context without changing equations or authorization.
+- Keep the QMO page open until completion; completed port/day results remain persisted if a later request fails.
+
 ## 1.2.0-rc.2 - 2026-09-29
 - Allow the events calendar to browse any month independently of the forecast window.
 - Fetch and export the displayed calendar range, including dates beyond 30 days.
