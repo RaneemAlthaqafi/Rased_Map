@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0-rc.2 - 2026-09-29
+- Allow the events calendar to browse any month independently of the forecast window.
+- Fetch and export the displayed calendar range, including dates beyond 30 days.
+- Preserve port-country filtering and the existing dashboard day/week/month view.
+
 Versions follow Semantic Versioning. Release tags are immutable source snapshots,
 not evidence that a running server has been updated.
 

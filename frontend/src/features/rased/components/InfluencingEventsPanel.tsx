@@ -155,10 +155,16 @@ export function InfluencingEventsPanel({
   const [error, setError] = useState(false);
   const [exporting, setExporting] = useState<"pdf" | "xlsx" | null>(null);
   const [exportError, setExportError] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState<string | null>(null);
+  const [calendarDay, setCalendarDay] = useState<string | null>(null);
+  const browsingDays = calendarMonth ? monthGrid(calendarMonth + "-01") : null;
+  const queryDate = calendarMonth ? undefined : date;
+  const queryFrom = browsingDays?.[0] ?? dateFrom;
+  const queryTo = browsingDays?.[41] ?? dateTo ?? dateFrom;
 
   useEffect(() => {
     let cancelled = false;
-    if (!Number.isFinite(portCd) || (!date && !dateFrom)) {
+    if (!Number.isFinite(portCd) || (!queryDate && !queryFrom)) {
       setEvents([]);
       setLoading(false);
       setError(false);
@@ -168,9 +174,9 @@ export function InfluencingEventsPanel({
     setLoading(true);
     setError(false);
 
-    const params = date
-      ? { port_cd: portCd, date }
-      : { port_cd: portCd, date_from: dateFrom!, date_to: dateTo || dateFrom! };
+    const params = queryDate
+      ? { port_cd: portCd, date: queryDate }
+      : { port_cd: portCd, date_from: queryFrom!, date_to: queryTo };
 
     fetchEvents(params)
       .then((rows) => {
@@ -188,7 +194,7 @@ export function InfluencingEventsPanel({
       });
 
     return () => { cancelled = true; };
-  }, [portCd, date, dateFrom, dateTo, dataVersion]);
+  }, [portCd, queryDate, queryFrom, queryTo, dataVersion]);
 
   const calendarEvents = useMemo(
     () => events
@@ -208,9 +214,9 @@ export function InfluencingEventsPanel({
     return map;
   }, [calendarEvents]);
 
-  const mode = resolveMode(date, dateFrom, dateTo);
-  const baseDate = filter?.date ?? date ?? dateFrom ?? new Date().toISOString().slice(0, 10);
-  const selectedDay = date ?? filter?.date;
+  const mode = calendarMonth ? "month" : resolveMode(date, dateFrom, dateTo);
+  const baseDate = calendarMonth ? calendarMonth + "-01" : filter?.date ?? date ?? dateFrom ?? new Date().toISOString().slice(0, 10);
+  const selectedDay = calendarMonth ? calendarDay : date ?? filter?.date;
   const selectedEvents = selectedDay ? (eventsByDate.get(selectedDay) ?? []) : [];
   const visibleDays = mode === "month" ? monthGrid(baseDate) : weekGrid(baseDate);
   const title = isAr ? "الأحداث المؤثرة" : "Influencing events";
@@ -222,6 +228,10 @@ export function InfluencingEventsPanel({
     : `${calendarEvents.length} events`;
 
   function selectDay(day: string, source: DashboardEventFilter["source"] = "calendar") {
+    if (calendarMonth) {
+      setCalendarDay(day);
+      return;
+    }
     onFilterChange?.({ source, date: day });
     onDaySelect?.(day);
   }
@@ -232,9 +242,9 @@ export function InfluencingEventsPanel({
     setExportError(false);
     try {
       await downloadEventsReport(
-        date
-          ? { port_cd: portCd, date }
-          : { port_cd: portCd, date_from: dateFrom, date_to: dateTo || dateFrom },
+        queryDate
+          ? { port_cd: portCd, date: queryDate }
+          : { port_cd: portCd, date_from: queryFrom, date_to: queryTo },
         format,
         lang,
       );
@@ -252,6 +262,24 @@ export function InfluencingEventsPanel({
           <span className="rased-events-cal-kicker">{subtitle}</span>
           <h3>{title}</h3>
           <p>{summary}</p>
+          <label>
+            <span>{isAr ? "شهر الأحداث" : "Events month"}</span>
+            <input
+              type="month"
+              value={calendarMonth ?? baseDate.slice(0, 7)}
+              onChange={(event) => {
+                const month = event.target.value;
+                if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
+                setCalendarMonth(month);
+                setCalendarDay(null);
+              }}
+            />
+          </label>
+          {calendarMonth && (
+            <button type="button" onClick={() => { setCalendarMonth(null); setCalendarDay(null); }}>
+              {isAr ? "العودة لفترة اللوحة" : "Dashboard period"}
+            </button>
+          )}
         </div>
         <div className="rased-events-cal-actions">
           <div className="rased-events-export-actions" role="group" aria-label={isAr ? "تحميل بيانات الأحداث" : "Download event data"}>
