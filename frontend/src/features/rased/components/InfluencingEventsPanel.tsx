@@ -262,10 +262,11 @@ export function InfluencingEventsPanel({
           <span className="rased-events-cal-kicker">{subtitle}</span>
           <h3>{title}</h3>
           <p>{summary}</p>
-          <label>
+          <label style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 8 }}>
             <span>{isAr ? "شهر الأحداث" : "Events month"}</span>
             <input
               type="month"
+              style={{ background: "transparent", color: "inherit", border: "1px solid currentColor", borderRadius: 4, padding: "4px 8px", maxWidth: "100%", minWidth: 0 }}
               value={calendarMonth ?? baseDate.slice(0, 7)}
               onChange={(event) => {
                 const month = event.target.value;
