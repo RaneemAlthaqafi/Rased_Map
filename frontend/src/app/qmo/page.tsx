@@ -418,7 +418,7 @@ function QmoWorkspace() {
     if (!scenarioId || !isAdmin || busy !== null) return;
     setBusy("calculate-all");
     setError(null);
-    setMessage(null);
+    setMessage(t("جارٍ تجهيز تواريخ المنافذ للحساب...", "Preparing port dates for calculation..."));
     setRunResult(null);
     let completed = 0;
     let current = "";
