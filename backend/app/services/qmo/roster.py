@@ -1,7 +1,8 @@
 """Monthly anonymous staffing plans with fixed or rotating shifts.
 
-Fixed mode staggers rest within each shift. Rotating mode uses three
-staggered teams and changes shifts only after each complete rest block.
+Fixed mode keeps employees together in a small number of rest teams instead
+of staggering every individual by one day. Rotating mode uses three staggered
+teams and changes shifts only after each complete rest block.
 Both modes retain the uploaded pool size, preserve calendar continuity from
 an explicit reference date, and report uncovered minimums.
 """
@@ -245,6 +246,25 @@ def stagger_offsets(pool_size: int, cycle_len: int) -> list[int]:
     return [(i * cycle_len) // pool_size for i in range(pool_size)]
 
 
+def fixed_team_offsets(pool_size: int, work_days: int, rest_days: int) -> list[int]:
+    """Assign whole employees to synchronized teams for a fixed shift.
+
+    For the common 12/6 pattern this produces three teams at offsets 0, 6,
+    and 12. One complete team rests while the other two work. More general
+    patterns use gcd-sized calendar blocks (for example 4/2 also yields three
+    teams). Members assigned to the same team always rest and return together.
+    """
+    if pool_size <= 0:
+        return []
+    block_days = math.gcd(work_days, rest_days)
+    team_count = (work_days + rest_days) // block_days
+    # Keep team members contiguous in employee-number/table order. For 15
+    # employees on 12/6 this displays as three visible blocks of five rather
+    # than interleaving a team as employees 1, 4, 7, ... across the grid.
+    return [min(team_count - 1, (index * team_count) // pool_size) * block_days
+            for index in range(pool_size)]
+
+
 def is_working_day(offset: int, epoch_day_index: int, work_days: int, cycle_len: int) -> bool:
     position = (epoch_day_index + offset) % cycle_len
     return position < work_days
@@ -272,10 +292,9 @@ def generate_month(
 ) -> GenerationResult:
     """Generate D/S/N/REST assignments for one rule row across one month.
 
-    Also detects coverage shortfalls: because rest days rotate through the
-    pool, a shift whose fixed headcount equals its own stated minimum will
-    necessarily dip below that minimum on some days. This is surfaced as
-    warnings rather than hidden.
+    Also detects coverage shortfalls. Employees are assigned to whole teams,
+    whose members start rest and return together. Any resulting gap is
+    surfaced as a warning rather than hidden by staggering individuals.
     """
     if rotation_pattern not in ("fixed", "rotate_after_rest"):
         raise ValueError("Unknown rotation pattern")
@@ -294,12 +313,14 @@ def generate_month(
 
     result = GenerationResult()
     for shift_no, members in by_shift.items():
-        offsets = stagger_offsets(len(members), cycle_len)
-        member_offsets = list(zip(members, offsets))
+        member_offsets = zip(members, fixed_team_offsets(len(members), work_days, rest_days))
+        member_offsets = list(member_offsets)
         required = shift_min[shift_no]
         for day in days:
             epoch_idx = (day - anchor).days
             working_count = 0
+            # Team members share an offset. This removes the one-day
+            # per-person staircase while retaining operational coverage.
             for code, offset in member_offsets:
                 working = is_working_day(offset, epoch_idx, work_days, cycle_len)
                 cell_code = SHIFT_CODE[shift_no] if working else REST_CODE
@@ -359,9 +380,22 @@ def generate_rotating_month(rule, month, work_days, rest_days, anchor):
 
 
 def roster_row_sort_key(row: dict) -> tuple:
-    """Keep role/lane groups together and order generated slots numerically."""
+    """Match the operational roster's team-block ordering.
+
+    In rotating rosters team C rests first at the cycle anchor, followed by B
+    and A at six-day intervals. Keeping those complete teams together mirrors
+    the source business roster instead of interleaving roles or employees.
+    Fixed rosters retain the established role/lane ordering.
+    """
     code = row["employeeCode"]
     match = re.search(r" Emp(\d+)(?: \[([ABC])\])?$", code)
-    return (row["jobFamily"], row["laneType"],
-            code[:match.start()] if match else code,
-            int(match.group(1)) if match else 0, code)
+    number = int(match.group(1)) if match else 0
+    team = match.group(2) if match else None
+    if team:
+        first_work_code = next((value for value in row.get("cells", {}).values() if value != REST_CODE), "D")
+        return (0, {"C": 0, "B": 1, "A": 2}[team],
+                {"D": 0, "S": 1, "N": 2}.get(first_work_code, 3),
+                0 if row["laneType"] == "Cargo" else 1,
+                row["jobFamily"], number, code)
+    return (1, row["jobFamily"], row["laneType"],
+            code[:match.start()] if match else code, number, code)

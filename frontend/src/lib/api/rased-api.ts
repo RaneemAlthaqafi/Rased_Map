@@ -1243,6 +1243,18 @@ export async function updateBaselineEmployee(employeeId: number, payload: {
   return response.json();
 }
 
+export async function createRosterOnlyEmployee(payload: {
+  port_name: string; lane_type: "Passenger" | "Cargo"; job_family: string;
+  shift_1: number; shift_2: number; shift_3: number;
+  total_employees: number; productivity_per_hour: number;
+}): Promise<QmoRosterRuleRow> {
+  const response = await rasedFetch(`${API_BASE}/api/qmo/roster-rules`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, roster_only: true }),
+  });
+  if (!response.ok) throw new Error(await apiErrorMessage(response, "Roster role create"));
+  return response.json();
+}
+
 export interface RosterCsvPreview {
   portName: string; workDays: number; restDays: number; saved: boolean;
   rows: { port_name: string; lane_type: string; job_family: string; shift_1_min: number; shift_2_min: number; shift_3_min: number; total_employees: number; productivity_per_hour: number }[];

@@ -531,6 +531,84 @@ def list_roster_rules(port_name: str | None = None) -> list[dict[str, Any]]:
         session.close()
 
 
+def create_roster_only_employee(values: dict[str, Any]) -> dict[str, Any]:
+    """Create staffing that belongs to the shift roster, not port capacity.
+
+    Deliberately creates no PortConfig row, so the role cannot become a QMO
+    processing stage or participate in lane/capacity calculations.
+    """
+    port_name = _clean_text(values.get("port_name"))
+    lane_type = _clean_text(values.get("lane_type"))
+    job_family = _clean_text(values.get("job_family"))
+    if not port_name or not job_family:
+        raise ValueError("port_name and job_family are required")
+    if lane_type not in {"Passenger", "Cargo"}:
+        raise ValueError("lane_type must be Passenger or Cargo")
+
+    counts: dict[str, int] = {}
+    for field in ("shift_1", "shift_2", "shift_3", "total_employees"):
+        value = values.get(field)
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{field} must be a nonnegative whole number") from exc
+        if isinstance(value, bool) or not math.isfinite(numeric) or numeric < 0 or not numeric.is_integer():
+            raise ValueError(f"{field} must be a nonnegative whole number")
+        counts[field] = int(numeric)
+    minimum = counts["shift_1"] + counts["shift_2"] + counts["shift_3"]
+    if counts["total_employees"] < minimum:
+        raise ValueError(f"total_employees must be at least the sum of all shifts ({minimum})")
+    try:
+        productivity = float(values.get("productivity_per_hour"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("productivity_per_hour must be positive and finite") from exc
+    if isinstance(values.get("productivity_per_hour"), bool) or not math.isfinite(productivity) or productivity <= 0:
+        raise ValueError("productivity_per_hour must be positive and finite")
+
+    session = get_session()
+    try:
+        baseline = get_or_create_baseline(session)
+        key = {
+            "port_name": port_name, "lane_type": lane_type,
+            "employee_role": job_family,
+        }
+        if session.query(Employee).filter_by(scenario_id=baseline.id, **key).first() is not None:
+            raise ValueError("An employee group already exists for this port, category, and role")
+        if session.query(QMORosterRule).filter_by(
+            port_name=port_name, lane_type=lane_type, job_family=job_family,
+        ).first() is not None:
+            raise ValueError("A roster rule already exists for this port, category, and role")
+
+        employee = Employee(
+            scenario_id=baseline.id, **key,
+            shift_1=counts["shift_1"], shift_2=counts["shift_2"], shift_3=counts["shift_3"],
+            total_employees=counts["total_employees"], productivity_per_hour=productivity,
+        )
+        peak_shift, peak_shift_source = _derive_peak_shift(
+            session, port_name, lane_type,
+            counts["shift_1"], counts["shift_2"], counts["shift_3"],
+        )
+        rule = QMORosterRule(
+            port_name=port_name, lane_type=lane_type, job_family=job_family,
+            surplus_count=0, productivity_per_hour=productivity, peak_shift=peak_shift,
+        )
+        session.add_all([employee, rule])
+        session.commit()
+        session.refresh(employee)
+        session.refresh(rule)
+        result = _roster_rule_dict(
+            rule, (employee.shift_1, employee.shift_2, employee.shift_3), employee,
+        )
+        result["employeeId"] = employee.id
+        result["peakShiftSource"] = peak_shift_source
+        return result
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
 def _sync_legacy_productivity(session, row, baseline_id, values):
     """Legacy rule writes must update the authoritative Employee fact too."""
     if "productivity_per_hour" not in values:

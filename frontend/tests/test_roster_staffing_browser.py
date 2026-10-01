@@ -215,8 +215,9 @@ class RosterStaffingBrowserTests(unittest.TestCase):
         expect(save).to_be_disabled()
         productivity.fill('35')
         save.click()
-        expect(self.roster.get_by_role('cell', name='45', exact=True)).to_be_visible()
-        expect(self.roster.get_by_role('cell', name='35', exact=True)).to_be_visible()
+        staffing_row = self.roster.locator('tbody tr').filter(has_text='Inspector').first
+        expect(staffing_row.locator('td').nth(5)).to_have_text('45')
+        expect(staffing_row.locator('td').nth(6)).to_have_text('35')
         expect(self.roster.locator('tbody input')).to_have_count(0)
         expect(self.roster.get_by_role('button', name='Generate roster', exact=True)).to_be_enabled()
         updates = [call for call in self.calls if '/baseline-employees/' in call[0]]
@@ -224,7 +225,8 @@ class RosterStaffingBrowserTests(unittest.TestCase):
         self.assertEqual(json.loads(updates[0][2]), {'shift_1': 10, 'shift_2': 7, 'shift_3': 6, 'total_employees': 45, 'productivity_per_hour': 35})
         self.page.reload()
         self.page.get_by_role('button', name='English', exact=True).click()
-        expect(self.roster.get_by_role('cell', name='35', exact=True)).to_be_visible()
+        staffing_row = self.roster.locator('tbody tr').filter(has_text='Inspector').first
+        expect(staffing_row.locator('td').nth(6)).to_have_text('35')
         self.assertFalse(self.errors)
 
     def test_missing_total_can_be_completed_without_csv(self):

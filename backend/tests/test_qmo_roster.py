@@ -84,6 +84,52 @@ def test_create_and_list_roster_rule(flow):
     assert len(listing.json()) == 1
 
 
+def test_create_roster_only_employee_does_not_add_qmo_capacity(flow):
+    response = flow.client.post(
+        "/api/qmo/roster-rules",
+        headers=ADMIN,
+        json={
+            "port_name": "Al Raqee", "lane_type": "Passenger",
+            "job_family": "Administrative Support",
+            "shift_1": 2, "shift_2": 1, "shift_3": 0,
+            "total_employees": 4, "productivity_per_hour": 1, "roster_only": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["jobFamily"] == "Administrative Support"
+    assert response.json()["totalEmployees"] == 4
+
+    with flow.factory() as session:
+        employee = session.query(Employee).filter_by(
+            port_name="Al Raqee", employee_role="Administrative Support",
+        ).one()
+        assert employee.shift_1 == 2
+        assert session.query(PortConfig).filter_by(
+            port_name="Al Raqee", employee_role="Administrative Support",
+        ).count() == 0
+
+    listing = flow.client.get(
+        "/api/qmo/roster-rules", headers=ADMIN, params={"port_name": "Al Raqee"},
+    )
+    assert listing.status_code == 200
+    assert [row["jobFamily"] for row in listing.json()] == ["Administrative Support"]
+
+
+def test_create_roster_only_employee_validates_staffing_and_auth(flow):
+    payload = {
+        "port_name": "Al Raqee", "lane_type": "Passenger", "job_family": "Support",
+        "shift_1": 2, "shift_2": 2, "shift_3": 1,
+        "total_employees": 4, "productivity_per_hour": 1, "roster_only": True,
+    }
+    denied = flow.client.post(
+        "/api/qmo/roster-rules", headers={"x-test-role": "operator"}, json=payload,
+    )
+    assert denied.status_code == 403
+    invalid = flow.client.post("/api/qmo/roster-rules", headers=ADMIN, json=payload)
+    assert invalid.status_code == 400
+    assert "sum of all shifts" in invalid.json()["detail"]
+
+
 def test_non_admin_cannot_write_roster_rules(flow):
     resp = flow.client.post(
         "/api/qmo/roster-rules",
@@ -383,6 +429,21 @@ def test_generate_month_custom_work_rest_pattern():
     assert codes == expected
     # and the pattern genuinely repeats every 4 work / 2 rest, not 12/6
     assert expected.count("REST") in (1, 2)  # within any 6-day window of a 4/2 cycle
+
+
+def test_fixed_pattern_uses_whole_teams_instead_of_one_day_staircase():
+    offsets = roster_engine.fixed_team_offsets(9, work_days=12, rest_days=6)
+    assert offsets == [0, 0, 0, 6, 6, 6, 12, 12, 12]
+
+    result = roster_engine.generate_month(_Rule(), "2026-08", work_days=12, rest_days=6)
+    employee_rows = {}
+    for row in result.rows:
+        employee_rows.setdefault(row.employee_code, {})[row.date] = row.code == "REST"
+    # Employees 1 and 2 are in the same fixed-shift team and therefore always
+    # enter rest and return on exactly the same date.
+    assert employee_rows["Customs Inspection-Cargo Emp1"] == employee_rows["Customs Inspection-Cargo Emp2"]
+    # A different team is offset by a complete six-day block, not one day.
+    assert employee_rows["Customs Inspection-Cargo Emp1"] != employee_rows["Customs Inspection-Cargo Emp7"]
 
 
 def test_generate_month_flags_coverage_shortfall_when_pool_equals_minimum():

@@ -1151,6 +1151,8 @@ def qmo_create_roster_rule(
     """Create one QMO shift-roster staffing rule row."""
     _require_qmo_admin(request)
     try:
+        if payload.get("roster_only") is True:
+            return qmo_service.create_roster_only_employee(payload)
         return qmo_service.create_roster_rule(payload)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
