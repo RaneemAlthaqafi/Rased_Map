@@ -707,6 +707,15 @@ def test_rotating_teams_continue_across_months_and_change_only_after_rest():
     assert feb.rows == [r for r in rows if r.date.startswith('2026-02')]
 
 
+def test_rotating_teams_are_balanced_across_the_complete_role_pool():
+    rule = SimpleNamespace(id=1, job_family='Inspector', lane_type='Passenger', shift_1_min=3, shift_2_min=3, shift_3_min=3, total_employees=15, surplus_count=0, peak_shift=1)
+    result = roster_engine.generate_month(rule, '2026-08', rotation_pattern='rotate_after_rest', cycle_start_date='2026-08-01')
+    employees = {row.employee_code for row in result.rows}
+    assert sum(code.endswith('[A]') for code in employees) == 5
+    assert sum(code.endswith('[B]') for code in employees) == 5
+    assert sum(code.endswith('[C]') for code in employees) == 5
+
+
 def test_rotation_keeps_real_pool_and_reports_unequal_shift_shortages():
     rule = SimpleNamespace(id=1, job_family='Inspector', lane_type='Cargo', shift_1_min=6, shift_2_min=4, shift_3_min=2, total_employees=20, surplus_count=0, peak_shift=1)
     result = roster_engine.generate_month(rule, '2026-09', rotation_pattern='rotate_after_rest', cycle_start_date='2026-08-01')

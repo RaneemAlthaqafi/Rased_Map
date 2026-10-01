@@ -359,20 +359,22 @@ def generate_rotating_month(rule, month, work_days, rest_days, anchor):
     """
     pool = build_pool(rule, work_days, rest_days)
     cycle = work_days + rest_days
-    members = {shift: [code for code, initial in pool if initial == shift] for shift in (1, 2, 3)}
     result = GenerationResult()
     minimum = [rule.shift_1_min or 0, rule.shift_2_min or 0, rule.shift_3_min or 0]
     for day in days_in_month(month):
         available = [0, 0, 0]
-        for initial, codes in members.items():
-            for index, code in enumerate(codes):
-                team = index % 3
-                elapsed = (day - anchor).days + (team * cycle) // 3
-                block, position = divmod(elapsed, cycle)
-                shift = (initial - 1 + block) % 3 + 1
-                working = position < work_days
-                result.rows.append(AssignmentRow(f"{code} [{chr(65 + team)}]", shift, day.isoformat(), SHIFT_CODE[shift] if working else REST_CODE))
-                available[shift - 1] += int(working)
+        # Assign teams across the complete role pool, not separately inside
+        # each initial shift. Restarting at every shift produced uneven teams
+        # (for example 3/6/6 from a 15-person pool) instead of the source
+        # roster's balanced 5/5/5 distribution.
+        for index, (code, initial) in enumerate(pool):
+            team = index % 3
+            elapsed = (day - anchor).days + (team * cycle) // 3
+            block, position = divmod(elapsed, cycle)
+            shift = (initial - 1 + block) % 3 + 1
+            working = position < work_days
+            result.rows.append(AssignmentRow(f"{code} [{chr(65 + team)}]", shift, day.isoformat(), SHIFT_CODE[shift] if working else REST_CODE))
+            available[shift - 1] += int(working)
         for shift in (1, 2, 3):
             if available[shift - 1] < minimum[shift - 1]:
                 result.warnings.append(CoverageWarning(rule.id, rule.lane_type, rule.job_family, shift, day.isoformat(), minimum[shift - 1], available[shift - 1], minimum[shift - 1] - available[shift - 1]))
