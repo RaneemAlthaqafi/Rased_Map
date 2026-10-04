@@ -431,6 +431,40 @@ def test_generate_month_custom_work_rest_pattern():
     assert expected.count("REST") in (1, 2)  # within any 6-day window of a 4/2 cycle
 
 
+def test_rest_day_ordinals_support_non_six_day_cycles():
+    result = roster_engine.generate_month(
+        _Rule(), "2026-01", work_days=4, rest_days=8, cycle_start_date="2026-01-01",
+    )
+    ordinals = {row.rest_day for row in result.rows if row.code == "REST"}
+    assert ordinals == set(range(1, 9))
+    assert all(row.rest_day is None for row in result.rows if row.code != "REST")
+
+
+def test_rest_day_ordinals_continue_across_month_boundary():
+    january = roster_engine.generate_month(
+        _Rule(), "2026-01", work_days=4, rest_days=8, cycle_start_date="2026-01-01",
+    )
+    february = roster_engine.generate_month(
+        _Rule(), "2026-02", work_days=4, rest_days=8, cycle_start_date="2026-01-01",
+    )
+    jan_last = {row.employee_code: row for row in january.rows if row.date == "2026-01-31"}
+    feb_first = {row.employee_code: row for row in february.rows if row.date == "2026-02-01"}
+    continuing = [code for code in jan_last if jan_last[code].code == feb_first[code].code == "REST"]
+    assert continuing
+    assert all(feb_first[code].rest_day == jan_last[code].rest_day + 1 for code in continuing)
+
+
+def test_excel_calendar_uses_authoritative_rest_ordinals():
+    from app.services.qmo.roster_export import _calendar_cell
+
+    days = [f"2026-01-{day:02d}" for day in range(1, 9)]
+    row = {
+        "cells": {day: "REST" for day in days},
+        "restDayOrdinals": {day: index for index, day in enumerate(days, 1)},
+    }
+    assert [_calendar_cell(row, days, index, {}) for index in range(8)] == [str(i) for i in range(1, 9)]
+
+
 def test_fixed_pattern_uses_whole_teams_instead_of_one_day_staircase():
     offsets = roster_engine.fixed_team_offsets(9, work_days=12, rest_days=6)
     assert offsets == [0, 0, 0, 6, 6, 6, 12, 12, 12]

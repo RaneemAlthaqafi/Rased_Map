@@ -945,6 +945,7 @@ def generate_roster(
                     assigned_shift=r.assigned_shift,
                     date=r.date,
                     code=r.code,
+                    rest_day=r.rest_day,
                     required_staff=values[r.assigned_shift - 1],
                     required_staff_by_shift=json.dumps(values),
                 ))
@@ -995,10 +996,13 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
                 "employeeCode": r.employee_code,
                 "assignedShift": r.assigned_shift,
                 "cells": {},
+                "restDayOrdinals": {},
             })
             if entry["assignedShift"] != r.assigned_shift:
                 entry["assignedShift"] = 0
             entry["cells"][r.date] = r.code
+            if r.rest_day is not None:
+                entry["restDayOrdinals"][r.date] = r.rest_day
 
         # Recompute warnings from the generated assignment snapshot itself.
         # This preserves one-time manager overrides without persisting them

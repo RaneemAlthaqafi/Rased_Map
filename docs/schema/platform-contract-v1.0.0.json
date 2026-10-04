@@ -100,6 +100,7 @@
         "assigned_shift": "Column(Integer, nullable=False)",
         "date": "Column(String, nullable=False)",
         "code": "Column(String, nullable=False)",
+        "rest_day": "Column(Integer, nullable=True)",
         "status_code": "Column(String, nullable=True)",
         "required_staff": "Column(Integer, nullable=True)",
         "required_staff_by_shift": "Column(String, nullable=True)",

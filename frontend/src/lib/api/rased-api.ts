@@ -363,6 +363,7 @@ export interface QmoRosterEmployeeRow {
   employeeCode: string;
   assignedShift: 0 | 1 | 2 | 3;
   cells: Record<string, QmoRosterShiftCode>;
+  restDayOrdinals?: Record<string, number>;
 }
 
 export interface QmoRosterDailySummary {

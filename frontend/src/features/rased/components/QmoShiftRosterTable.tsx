@@ -70,12 +70,11 @@ const SHIFT_TIME: Record<Exclude<QmoRosterShiftCode, "REST">, string> = {
   D: "07:00", S: "15:00", N: "23:00",
 };
 
-function calendarCell(cells: Record<string, QmoRosterShiftCode>, days: string[], index: number): string {
+function calendarCell(cells: Record<string, QmoRosterShiftCode>, restDayOrdinals: Record<string, number> | undefined, days: string[], index: number): string {
   const code = cells[days[index]] ?? "REST";
   if (code !== "REST") return SHIFT_TIME[code];
-  let restDay = 1;
-  for (let cursor = index - 1; cursor >= 0 && cells[days[cursor]] === "REST"; cursor -= 1) restDay += 1;
-  return String(((restDay - 1) % 6) + 1);
+  const ordinal = restDayOrdinals?.[days[index]];
+  return ordinal !== undefined && Number.isInteger(ordinal) && ordinal > 0 ? String(ordinal) : "R";
 }
 
 // Fixed, distinguishable palette so each job family gets a stable color.
@@ -292,7 +291,7 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate, canEditSettin
                           const code = row.cells[d] ?? "REST";
                           return (
                             <td key={d} className={CODE_CLASS[code]}>
-                              {calendarCell(row.cells, grid.days, dayIndex)}
+                              {calendarCell(row.cells, row.restDayOrdinals, grid.days, dayIndex)}
                             </td>
                           );
                         })}

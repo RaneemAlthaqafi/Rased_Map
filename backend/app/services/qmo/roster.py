@@ -48,6 +48,7 @@ class AssignmentRow:
     assigned_shift: int
     date: str
     code: str
+    rest_day: int | None = None
 
 
 @dataclass
@@ -322,7 +323,8 @@ def generate_month(
             # Team members share an offset. This removes the one-day
             # per-person staircase while retaining operational coverage.
             for code, offset in member_offsets:
-                working = is_working_day(offset, epoch_idx, work_days, cycle_len)
+                position = (epoch_idx + offset) % cycle_len
+                working = position < work_days
                 cell_code = SHIFT_CODE[shift_no] if working else REST_CODE
                 result.rows.append(
                     AssignmentRow(
@@ -330,6 +332,7 @@ def generate_month(
                         assigned_shift=shift_no,
                         date=day.isoformat(),
                         code=cell_code,
+                        rest_day=None if working else position - work_days + 1,
                     )
                 )
                 if working:
@@ -373,7 +376,11 @@ def generate_rotating_month(rule, month, work_days, rest_days, anchor):
             block, position = divmod(elapsed, cycle)
             shift = (initial - 1 + block) % 3 + 1
             working = position < work_days
-            result.rows.append(AssignmentRow(f"{code} [{chr(65 + team)}]", shift, day.isoformat(), SHIFT_CODE[shift] if working else REST_CODE))
+            result.rows.append(AssignmentRow(
+                f"{code} [{chr(65 + team)}]", shift, day.isoformat(),
+                SHIFT_CODE[shift] if working else REST_CODE,
+                None if working else position - work_days + 1,
+            ))
             available[shift - 1] += int(working)
         for shift in (1, 2, 3):
             if available[shift - 1] < minimum[shift - 1]:

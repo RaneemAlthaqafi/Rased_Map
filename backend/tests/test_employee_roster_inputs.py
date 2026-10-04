@@ -72,6 +72,13 @@ def test_upload_drives_roster_and_preserves_total_in_scenario(database):
     grid = service.get_roster_grid('Al Raqee', '2026-09')
     assert generated['assignmentsCreated'] == 42 * 30
     assert len(grid['rows']) == 42
+    rest_ordinals = [
+        row['restDayOrdinals'][day]
+        for row in grid['rows']
+        for day, code in row['cells'].items()
+        if code == 'REST'
+    ]
+    assert set(rest_ordinals) == set(range(1, 7))
     assert generated['warnings'] == grid['warnings'] == []
     assert len(grid['dailySummary']) == 30
     for day in grid['dailySummary']:

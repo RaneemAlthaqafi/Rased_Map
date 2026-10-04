@@ -6,6 +6,8 @@ This runbook documents an upgrade; it does not authorize a deployment. Productio
 
 The branch consolidates forecast data in `volume_forecasts` and adds/migrates Employee lane/total/productivity fields, roster rules, port work/rest/rotation settings, and assignment snapshots. Startup performs migrations, including legacy table conversion and uniqueness enforcement. Unknown employee totals remain unknown. Existing saved calculations must be recalculated/regenerated after upgrading.
 
+The assignment snapshot now stores each REST cell's cycle ordinal so UI and Excel labels remain correct for any configured rest length and across month boundaries. On the first startup that adds this nullable column, existing generated assignment rows are cleared because their authoritative cross-month ordinal cannot be reconstructed from the visible snapshot. Staffing inputs, employees, rules and port settings are not changed; regenerate the affected roster months after the upgrade.
+
 Admin Employee CSV requires eight named columns; roster CSV requires those plus Work Days and Rest Days. Download the UI template instead of uploading an old six-column file. Admin resource uploads replace mentioned ports; roster imports update only matching included groups. Existing what-if scenario copies are intentionally independent.
 
 ## Before starting the new backend

@@ -126,12 +126,8 @@ def _lane_type_label(lane_type: str, labels: dict[str, str]) -> str:
 def _calendar_cell(row: dict[str, Any], days: list[str], index: int, shift_hours: dict) -> str:
     code = row["cells"].get(days[index], "")
     if code == "REST":
-        rest_day = 1
-        cursor = index - 1
-        while cursor >= 0 and row["cells"].get(days[cursor]) == "REST":
-            rest_day += 1
-            cursor -= 1
-        return str(((rest_day - 1) % 6) + 1)
+        ordinal = row.get("restDayOrdinals", {}).get(days[index])
+        return str(ordinal) if isinstance(ordinal, int) and ordinal > 0 else "R"
     shift_number = {"D": "1", "S": "2", "N": "3"}.get(code)
     hours = shift_hours.get(shift_number) if shift_number else None
     return f"{hours['start']:02d}:00" if hours else code
