@@ -134,6 +134,8 @@ def _calendar_cell(row: dict[str, Any], days: list[str], index: int, shift_hours
     shift_number = {"D": "1", "S": "2", "N": "3"}.get(code)
     hours = shift_hours.get(shift_number) if shift_number else None
     value = f"{hours['start']:02d}:00" if hours else code
+    if isinstance(status, str) and status.startswith("OVERTIME:"):
+        return f"{value} + OT{status.split(':', 1)[1]}"
     return f"{value}*" if status == "RECALLED" else value
 
 

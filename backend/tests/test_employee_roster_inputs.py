@@ -135,6 +135,7 @@ def test_shortage_is_preserved_after_reload(database, monkeypatch):
     assert any(day['shortage'] > 0 for day in grid['dailySummary'])
     recalled = [row for row in grid['rows'] if row['recalledDays']]
     assert recalled
+    assert any(row['overtimeDays'] for row in grid['rows'])
     assert all(row['recalledDays'] == row['compensatoryRestDays'] for row in recalled)
     assert all(row['restCompliance'] == 'balanced' for row in grid['rows'])
     assert all(row['maxConsecutiveWorkDays'] <= 12 for row in grid['rows'])

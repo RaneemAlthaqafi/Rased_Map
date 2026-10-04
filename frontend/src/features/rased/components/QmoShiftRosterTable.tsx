@@ -70,11 +70,14 @@ const SHIFT_TIME: Record<Exclude<QmoRosterShiftCode, "REST">, string> = {
   D: "07:00", S: "15:00", N: "23:00",
 };
 
-function calendarCell(cells: Record<string, QmoRosterShiftCode>, restDayOrdinals: Record<string, number> | undefined, statuses: Record<string, "RECALLED" | "COMP_REST"> | undefined, days: string[], index: number): string {
+function calendarCell(cells: Record<string, QmoRosterShiftCode>, restDayOrdinals: Record<string, number> | undefined, statuses: Record<string, string> | undefined, days: string[], index: number): string {
   const status = statuses?.[days[index]];
   if (status === "COMP_REST") return "CR";
   const code = cells[days[index]] ?? "REST";
-  if (code !== "REST") return `${SHIFT_TIME[code]}${status === "RECALLED" ? "*" : ""}`;
+  if (code !== "REST") {
+    if (status?.startsWith("OVERTIME:")) return `${SHIFT_TIME[code]} + OT${status.split(":")[1]}`;
+    return `${SHIFT_TIME[code]}${status === "RECALLED" ? "*" : ""}`;
+  }
   const ordinal = restDayOrdinals?.[days[index]];
   return ordinal !== undefined && Number.isInteger(ordinal) && ordinal > 0 ? String(ordinal) : "R";
 }
@@ -234,10 +237,10 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate, canEditSettin
         <>
           {!!grid.dailySummary?.length && <div className="qmo-table-wrap">
             <label className="qmo-roster-summary-date">{lang === "ar" ? "ملخص التغطية اليومية" : "Daily coverage summary"} <select value={summaryDate} onChange={e => setSummaryDate(e.target.value)}>{grid.days.map(day => <option key={day} value={day}>{day}</option>)}</select></label>
-            <table className="qmo-table"><thead><tr>{(lang === "ar" ? ["نوع المسار / الدور", "الإجمالي", "راحة دورية", "المتاح", "احتياج توقع راصد", "الفائض", "العجز"] : ["Lane / Role", "Total", "Scheduled rest", "Available", "Rased forecast required", "Surplus", "Shortage"]).map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{grid.dailySummary.filter(row => row.date === summaryDate).map(row => <tr key={row.ruleId}><td>{row.laneType === "Cargo" ? (lang === "ar" ? "شاحنات" : "Cargo") : (lang === "ar" ? "مركبات" : "Passenger")} · {row.jobFamily}</td><td>{row.totalEmployees}</td><td>{row.resting}</td><td>{row.available}</td><td>{row.minimum}</td><td>{row.surplus}</td><td>{row.shortage}</td></tr>)}</tbody></table>
+            <table className="qmo-table"><thead><tr>{(lang === "ar" ? ["نوع المسار / الدور", "الإجمالي", "راحة دورية", "المتاح", "وقت إضافي", "احتياج توقع راصد", "الفائض", "العجز"] : ["Lane / Role", "Total", "Scheduled rest", "Available", "Overtime", "Rased forecast required", "Surplus", "Shortage"]).map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{grid.dailySummary.filter(row => row.date === summaryDate).map(row => <tr key={row.ruleId}><td>{row.laneType === "Cargo" ? (lang === "ar" ? "شاحنات" : "Cargo") : (lang === "ar" ? "مركبات" : "Passenger")} · {row.jobFamily}</td><td>{row.totalEmployees}</td><td>{row.resting}</td><td>{row.available}</td><td>{row.overtime ?? 0}</td><td>{row.minimum}</td><td>{row.surplus}</td><td>{row.shortage}</td></tr>)}</tbody></table>
           </div>}
           <div className="qmo-table-wrap" style={{ overflowX: "auto" }}>
-            <p>{lang === "ar" ? "* استدعاء من الراحة · CR راحة تعويضية" : "* Recalled from rest · CR Compensatory rest"}</p>
+            <p>{lang === "ar" ? "OT وردية إضافية · * استدعاء من الراحة · CR راحة تعويضية" : "OT Additional shift · * Recalled from rest · CR Compensatory rest"}</p>
             <table className="qmo-table qmo-roster-grid">
               <thead>
                 <tr>

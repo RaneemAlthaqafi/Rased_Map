@@ -1067,6 +1067,7 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
             statuses = entry["cellStatuses"]
             entry["recalledDays"] = sum(value == "RECALLED" for value in statuses.values())
             entry["compensatoryRestDays"] = sum(value == "COMP_REST" for value in statuses.values())
+            entry["overtimeDays"] = sum(value.startswith(roster_engine.OVERTIME_PREFIX) for value in statuses.values())
             consecutive = maximum = 0
             for day in days:
                 if entry["cells"].get(day) == roster_engine.REST_CODE:
@@ -1094,7 +1095,7 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
             for shift in (1, 2, 3):
                 for day in days:
                     required = requirements_by_day[day][shift - 1]
-                    available = sum(1 for row in rule_rows if row.assigned_shift == shift and row.date == day and row.code != roster_engine.REST_CODE)
+                    available = sum(1 for row in rule_rows if row.date == day and roster_engine._covers_shift(row, shift))
                     if available < required:
                         warnings.append({
                             "ruleId": rule.id, "laneType": rule.lane_type,
@@ -1106,14 +1107,15 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
                 if not day_rows:
                     continue
                 resting = sum(row.code == roster_engine.REST_CODE for row in day_rows)
-                available = len(day_rows) - resting
+                overtime = sum(roster_engine.overtime_shift(row) is not None for row in day_rows)
+                available = len(day_rows) - resting + overtime
                 minima = {shift: requirements_by_day[day][shift - 1] for shift in (1, 2, 3)}
                 minimum = sum(minima.values())
-                counts = {shift: sum(row.assigned_shift == shift and row.code != roster_engine.REST_CODE for row in day_rows) for shift in (1, 2, 3)}
+                counts = {shift: sum(roster_engine._covers_shift(row, shift) for row in day_rows) for shift in (1, 2, 3)}
                 daily_summary.append({
                     "ruleId": rule.id, "laneType": rule.lane_type, "jobFamily": rule.job_family,
                     "date": day, "totalEmployees": len(day_rows), "resting": resting,
-                    "available": available, "minimum": minimum,
+                    "available": available, "overtime": overtime, "minimum": minimum,
                     "surplus": sum(max(0, counts[shift] - minima[shift]) for shift in (1, 2, 3)),
                     "shortage": sum(max(0, minima[shift] - counts[shift]) for shift in (1, 2, 3)),
                 })

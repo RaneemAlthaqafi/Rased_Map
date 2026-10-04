@@ -25,6 +25,7 @@ CYCLE_EPOCH = date(2026, 1, 1)
 
 SHIFT_CODE = {1: "D", 2: "S", 3: "N"}
 REST_CODE = "REST"
+OVERTIME_PREFIX = "OVERTIME:"
 
 DEFAULT_WORK_DAYS = 12
 DEFAULT_REST_DAYS = 6
@@ -345,13 +346,26 @@ def generate_month(
     return rebalance_rest_for_demand(result, rule, work_days, required_by_date) if required_by_date else result
 
 
+def overtime_shift(row: AssignmentRow) -> int | None:
+    if row.status_code and row.status_code.startswith(OVERTIME_PREFIX):
+        try:
+            return int(row.status_code.removeprefix(OVERTIME_PREFIX))
+        except ValueError:
+            return None
+    return None
+
+
+def _covers_shift(row: AssignmentRow, shift: int) -> bool:
+    return (row.assigned_shift == shift and row.code != REST_CODE) or overtime_shift(row) == shift
+
+
 def rebalance_rest_for_demand(
     result: GenerationResult,
     rule: QMORosterRule,
     work_days: int,
     required_by_date: dict[str, tuple[int, int, int]],
 ) -> GenerationResult:
-    """Recall eligible resting staff, pairing every recall with compensatory rest.
+    """Cover demand with fair overtime first, then compensated rest recall.
 
     A recall is allowed only when it cannot exceed ``work_days`` consecutive
     work days and a later nominal work day in the same generated month can be
@@ -365,16 +379,44 @@ def rebalance_rest_for_demand(
     for rows in rows_by_employee.values():
         rows.sort(key=lambda row: row.date)
 
-    # Reserve the next ordinary work day before applying a recall, guaranteeing
-    # that the employee receives the displaced rest rather than losing it.
+    overtime_dates: dict[str, list[date]] = {employee: [] for employee in rows_by_employee}
+
+    # Preserve every employee's base team pattern. Overtime is metadata on an
+    # existing work day; it does not move the employee out of their base shift
+    # or alter the team's ordinary work/rest cells.
     for day in sorted(required_by_date):
+        current_date = date.fromisoformat(day)
         for shift in (1, 2, 3):
             required = required_by_date[day][shift - 1]
             day_rows = [r for r in result.rows if r.date == day and r.assigned_shift == shift]
-            available = sum(r.code != REST_CODE for r in day_rows)
+            available = sum(_covers_shift(r, shift) for r in result.rows if r.date == day)
             shortage = max(0, required - available)
             if not shortage:
                 continue
+
+            overtime_candidates = []
+            for candidate in result.rows:
+                if candidate.date != day or candidate.code == REST_CODE or candidate.assigned_shift == shift or candidate.status_code is not None:
+                    continue
+                recent = [worked for worked in overtime_dates[candidate.employee_code]
+                          if 0 <= (current_date - worked).days < 7]
+                if recent:
+                    continue
+                all_dates = overtime_dates[candidate.employee_code]
+                overtime_candidates.append((len(all_dates), all_dates[-1] if all_dates else date.min,
+                                            candidate.employee_code, candidate))
+            for _count, _last, _code, candidate in sorted(overtime_candidates):
+                candidate.status_code = f"{OVERTIME_PREFIX}{shift}"
+                overtime_dates[candidate.employee_code].append(current_date)
+                shortage -= 1
+                if shortage == 0:
+                    break
+
+            if shortage == 0:
+                continue
+
+            # Reserve the next ordinary work day before applying a recall,
+            # guaranteeing that displaced rest is returned as CR.
             for candidate in [r for r in day_rows if r.code == REST_CODE and r.status_code is None]:
                 # REST day 1 immediately follows a complete work block; a
                 # recall here would exceed the configured consecutive limit,
@@ -407,7 +449,7 @@ def rebalance_rest_for_demand(
     result.warnings = []
     for day, required_shifts in sorted(required_by_date.items()):
         for shift, required in enumerate(required_shifts, 1):
-            available = sum(r.date == day and r.assigned_shift == shift and r.code != REST_CODE for r in result.rows)
+            available = sum(r.date == day and _covers_shift(r, shift) for r in result.rows)
             if available < required:
                 result.warnings.append(CoverageWarning(
                     rule.id, rule.lane_type, rule.job_family, shift, day,

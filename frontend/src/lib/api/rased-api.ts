@@ -364,16 +364,17 @@ export interface QmoRosterEmployeeRow {
   assignedShift: 0 | 1 | 2 | 3;
   cells: Record<string, QmoRosterShiftCode>;
   restDayOrdinals?: Record<string, number>;
-  cellStatuses?: Record<string, "RECALLED" | "COMP_REST">;
+  cellStatuses?: Record<string, "RECALLED" | "COMP_REST" | `OVERTIME:${1 | 2 | 3}`>;
   recalledDays?: number;
   compensatoryRestDays?: number;
+  overtimeDays?: number;
   maxConsecutiveWorkDays?: number;
   restCompliance?: "balanced" | "pending";
 }
 
 export interface QmoRosterDailySummary {
   ruleId: number; laneType: string; jobFamily: string; date: string;
-  totalEmployees: number; resting: number; available: number; minimum: number; surplus: number; shortage: number;
+  totalEmployees: number; resting: number; available: number; overtime?: number; minimum: number; surplus: number; shortage: number;
 }
 
 export interface QmoRosterGridResponse {

@@ -1,5 +1,6 @@
 """HTTP + generation-logic tests for the auto-generated QMO shift roster."""
 from types import SimpleNamespace
+from datetime import date
 
 import pytest
 from fastapi import FastAPI
@@ -481,6 +482,8 @@ def test_excel_calendar_uses_authoritative_rest_ordinals():
     hours = {"1": {"start": 7, "end": 15}}
     assert _calendar_cell(recalled, days, 0, hours) == "07:00*"
     assert _calendar_cell(recalled, days, 1, hours) == "CR"
+    overtime = {"cells": {days[0]: "D"}, "cellStatuses": {days[0]: "OVERTIME:2"}}
+    assert _calendar_cell(overtime, days, 0, hours) == "07:00 + OT2"
 
 
 def test_recall_from_rest_is_compensated_without_exceeding_pool_or_work_limit():
@@ -503,6 +506,31 @@ def test_recall_from_rest_is_compensated_without_exceeding_pool_or_work_limit():
             run = run + 1 if row.code != "REST" else 0
             maximum = max(maximum, run)
         assert maximum <= 2
+
+
+def test_overtime_precedes_rest_recall_and_preserves_base_team_pattern():
+    rule = SimpleNamespace(id=1, job_family="Inspector", lane_type="Passenger",
+                           shift_1_min=2, shift_2_min=2, shift_3_min=2,
+                           total_employees=6, surplus_count=0, peak_shift=1)
+    nominal = roster_engine.generate_month(
+        rule, "2026-01", work_days=2, rest_days=2, cycle_start_date="2026-01-01",
+    )
+    required = {day.isoformat(): (2, 1, 1) for day in roster_engine.days_in_month("2026-01")}
+    balanced = roster_engine.generate_month(
+        rule, "2026-01", work_days=2, rest_days=2,
+        cycle_start_date="2026-01-01", required_by_date=required,
+    )
+    nominal_cells = {(row.employee_code, row.date): row.code for row in nominal.rows}
+    assert all(row.code == nominal_cells[row.employee_code, row.date]
+               for row in balanced.rows if row.status_code and row.status_code.startswith("OVERTIME:"))
+    first_day = [row for row in balanced.rows if row.date == "2026-01-01"]
+    assert any(row.status_code == "OVERTIME:1" for row in first_day)
+    assert not any(row.status_code == "RECALLED" for row in first_day)
+
+    for employee in {row.employee_code for row in balanced.rows}:
+        overtime = [date.fromisoformat(row.date) for row in balanced.rows
+                    if row.employee_code == employee and row.status_code and row.status_code.startswith("OVERTIME:")]
+        assert all((later - earlier).days >= 7 for earlier, later in zip(overtime, overtime[1:]))
 
 
 def test_monthly_requirements_come_from_selected_rased_forecast(monkeypatch):
