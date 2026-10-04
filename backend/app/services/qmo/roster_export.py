@@ -124,13 +124,17 @@ def _lane_type_label(lane_type: str, labels: dict[str, str]) -> str:
 
 
 def _calendar_cell(row: dict[str, Any], days: list[str], index: int, shift_hours: dict) -> str:
+    status = row.get("cellStatuses", {}).get(days[index])
+    if status == "COMP_REST":
+        return "CR"
     code = row["cells"].get(days[index], "")
     if code == "REST":
         ordinal = row.get("restDayOrdinals", {}).get(days[index])
         return str(ordinal) if isinstance(ordinal, int) and ordinal > 0 else "R"
     shift_number = {"D": "1", "S": "2", "N": "3"}.get(code)
     hours = shift_hours.get(shift_number) if shift_number else None
-    return f"{hours['start']:02d}:00" if hours else code
+    value = f"{hours['start']:02d}:00" if hours else code
+    return f"{value}*" if status == "RECALLED" else value
 
 
 def build_roster_xlsx(

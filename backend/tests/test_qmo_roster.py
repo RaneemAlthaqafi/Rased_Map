@@ -15,10 +15,19 @@ from app.services.qmo.models import (
 
 @pytest.fixture
 def flow(tmp_path, monkeypatch):
+    import pandas as pd
+    from app.services import data_store
+
     engine = get_engine(str(tmp_path / "roster.db"))
     create_all_tables(engine)
     factory = get_session_factory(engine)
     monkeypatch.setattr(service, "get_session", factory)
+    monkeypatch.setattr(data_store, "_df", pd.DataFrame([
+        {"PORT_CD": 35, "GROUP": group, "DATE_STR": f"2026-{month}-{day:02d}",
+         "HOUR": hour, "PREDICT_HOUR": 10}
+        for month, count in (("08", 31), ("09", 30))
+        for day in range(1, count + 1) for hour in range(24) for group in (1, 2, 3, 4)
+    ]))
 
     app = FastAPI()
 
@@ -55,7 +64,7 @@ def seed_employee(flow, port_name, lane_type, job_family, shift_1=0, shift_2=0, 
         session.add(Employee(
             scenario_id=baseline.id, port_name=port_name, lane_type=lane_type,
             employee_role=job_family, shift_1=shift_1, shift_2=shift_2, shift_3=shift_3,
-            total_employees=shift_1 + shift_2 + shift_3,
+            total_employees=shift_1 + shift_2 + shift_3, productivity_per_hour=30,
         ))
         session.commit()
         return baseline.id
@@ -76,8 +85,8 @@ def test_create_and_list_roster_rule(flow):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["shift1Min"] == 10
-    assert body["peakShift"] == 1  # argmax default (no volume data yet)
-    assert body["peakShiftSource"] == "default"
+    assert body["peakShift"] == 1
+    assert body["peakShiftSource"] == "volume"
 
     listing = flow.client.get("/api/qmo/roster-rules", headers=ADMIN)
     assert listing.status_code == 200
@@ -186,10 +195,13 @@ def test_peak_shift_uses_live_data_store(flow, monkeypatch):
     assert body["peakShiftSource"] == "volume"
 
 
-def test_peak_shift_is_not_client_settable(flow):
+def test_peak_shift_is_not_client_settable(flow, monkeypatch):
     # No volume data at all -> falls back to argmax(shift mins, read fresh
     # from Employee). shift_3 is the largest, so peak_shift must land on 3
     # regardless of the (bogus) client-supplied value of 1.
+    import pandas as pd
+    from app.services import data_store
+    monkeypatch.setattr(data_store, "_df", pd.DataFrame())
     seed_employee(flow, "Al Raqee", "Cargo", "Customs Inspection", 1, 1, 9)
     resp = flow.client.post(
         "/api/qmo/roster-rules",
@@ -463,6 +475,62 @@ def test_excel_calendar_uses_authoritative_rest_ordinals():
         "restDayOrdinals": {day: index for index, day in enumerate(days, 1)},
     }
     assert [_calendar_cell(row, days, index, {}) for index in range(8)] == [str(i) for i in range(1, 9)]
+
+    recalled = {"cells": {days[0]: "D", days[1]: "REST"},
+                "cellStatuses": {days[0]: "RECALLED", days[1]: "COMP_REST"}}
+    hours = {"1": {"start": 7, "end": 15}}
+    assert _calendar_cell(recalled, days, 0, hours) == "07:00*"
+    assert _calendar_cell(recalled, days, 1, hours) == "CR"
+
+
+def test_recall_from_rest_is_compensated_without_exceeding_pool_or_work_limit():
+    rule = SimpleNamespace(id=1, job_family="Inspector", lane_type="Passenger",
+                           shift_1_min=2, shift_2_min=0, shift_3_min=0,
+                           total_employees=6, surplus_count=0, peak_shift=1)
+    required = {day.isoformat(): (4, 0, 0) for day in roster_engine.days_in_month("2026-01")}
+    result = roster_engine.generate_month(
+        rule, "2026-01", work_days=2, rest_days=2,
+        cycle_start_date="2026-01-01", required_by_date=required,
+    )
+    assert len(result.rows) == 6 * 31
+    recalled = [row for row in result.rows if row.status_code == "RECALLED"]
+    compensated = [row for row in result.rows if row.status_code == "COMP_REST"]
+    assert recalled
+    assert len(recalled) == len(compensated)
+    for employee in {row.employee_code for row in result.rows}:
+        run = maximum = 0
+        for row in sorted((row for row in result.rows if row.employee_code == employee), key=lambda row: row.date):
+            run = run + 1 if row.code != "REST" else 0
+            maximum = max(maximum, run)
+        assert maximum <= 2
+
+
+def test_monthly_requirements_come_from_selected_rased_forecast(monkeypatch):
+    import pandas as pd
+    from app.services import data_store
+
+    rows = [
+        {"PORT_CD": 35, "GROUP": group, "DATE_STR": f"2026-02-{day:02d}",
+         "HOUR": hour, "PREDICT_HOUR": 60 if hour == 8 else 20}
+        for day in range(1, 29) for hour in range(24) for group in (1, 2)
+    ]
+    monkeypatch.setattr(data_store, "_df", pd.DataFrame(rows))
+    requirements = service._monthly_required_staff("Al Raqee", "Passenger", "2026-02", 30)
+    assert len(requirements) == 28
+    assert requirements["2026-02-01"] == (4, 2, 2)
+
+    partial = pd.DataFrame(rows)
+    partial = partial[partial["DATE_STR"] <= "2026-02-10"]
+    monkeypatch.setattr(data_store, "_df", partial)
+    requirements = service._monthly_required_staff("Al Raqee", "Passenger", "2026-02", 30)
+    assert sorted(requirements)[-1] == "2026-02-10"
+    assert len(requirements) == 10
+
+    monkeypatch.setattr(data_store, "_df", partial[partial["DATE_STR"] != "2026-02-05"])
+    with pytest.raises(ValueError, match="missing day"):
+        service._monthly_required_staff("Al Raqee", "Passenger", "2026-02", 30)
+    with pytest.raises(ValueError, match="No Rased forecast"):
+        service._monthly_required_staff("Al Raqee", "Passenger", "2026-03", 30)
 
 
 def test_fixed_pattern_uses_whole_teams_instead_of_one_day_staircase():

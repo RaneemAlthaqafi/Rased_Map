@@ -364,6 +364,11 @@ export interface QmoRosterEmployeeRow {
   assignedShift: 0 | 1 | 2 | 3;
   cells: Record<string, QmoRosterShiftCode>;
   restDayOrdinals?: Record<string, number>;
+  cellStatuses?: Record<string, "RECALLED" | "COMP_REST">;
+  recalledDays?: number;
+  compensatoryRestDays?: number;
+  maxConsecutiveWorkDays?: number;
+  restCompliance?: "balanced" | "pending";
 }
 
 export interface QmoRosterDailySummary {
@@ -388,6 +393,7 @@ export interface QmoRosterGenerateResponse {
   assignmentsCreated: number;
   shiftHours: QmoRosterShiftHours;
   warnings: QmoRosterWarning[];
+  demandSource?: "rased_forecast";
 }
 
 export interface EventsUploadResult {

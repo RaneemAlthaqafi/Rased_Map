@@ -63,7 +63,11 @@ def test_temporary_roster_counts_do_not_change_baseline(tmp_path, monkeypatch):
     create_all_tables(db_engine)
     factory = get_session_factory(db_engine)
     monkeypatch.setattr(service, "get_session", factory)
-    monkeypatch.setattr(data_store, "_df", pd.DataFrame())
+    monkeypatch.setattr(data_store, "_df", pd.DataFrame([
+        {"PORT_CD": 35, "GROUP": group, "DATE_STR": f"2026-09-{day:02d}",
+         "HOUR": hour, "PREDICT_HOUR": 10}
+        for day in range(1, 31) for hour in range(24) for group in (1, 2)
+    ]))
 
     with factory() as session:
         baseline = Scenario(is_baseline=True)
@@ -72,6 +76,7 @@ def test_temporary_roster_counts_do_not_change_baseline(tmp_path, monkeypatch):
         session.add(Employee(
             scenario_id=baseline.id, port_name="Al Raqee", lane_type="Passenger",
             employee_role="Inspector", shift_1=10, shift_2=0, shift_3=0, total_employees=10,
+            productivity_per_hour=30,
         ))
         rule = QMORosterRule(
             port_name="Al Raqee", lane_type="Passenger", job_family="Inspector",

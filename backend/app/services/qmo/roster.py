@@ -49,6 +49,7 @@ class AssignmentRow:
     date: str
     code: str
     rest_day: int | None = None
+    status_code: str | None = None
 
 
 @dataclass
@@ -290,6 +291,7 @@ def generate_month(
     rest_days: int = DEFAULT_REST_DAYS,
     rotation_pattern: str = "fixed",
     cycle_start_date: str = "2026-01-01",
+    required_by_date: dict[str, tuple[int, int, int]] | None = None,
 ) -> GenerationResult:
     """Generate D/S/N/REST assignments for one rule row across one month.
 
@@ -301,7 +303,8 @@ def generate_month(
         raise ValueError("Unknown rotation pattern")
     anchor = date.fromisoformat(cycle_start_date)
     if rotation_pattern == "rotate_after_rest":
-        return generate_rotating_month(rule, month, work_days, rest_days, anchor)
+        result = generate_rotating_month(rule, month, work_days, rest_days, anchor)
+        return rebalance_rest_for_demand(result, rule, work_days, required_by_date) if required_by_date else result
     cycle_len = work_days + rest_days
     pool = build_pool(rule, work_days, rest_days)
     days = days_in_month(month)
@@ -316,7 +319,6 @@ def generate_month(
     for shift_no, members in by_shift.items():
         member_offsets = zip(members, fixed_team_offsets(len(members), work_days, rest_days))
         member_offsets = list(member_offsets)
-        required = shift_min[shift_no]
         for day in days:
             epoch_idx = (day - anchor).days
             working_count = 0
@@ -337,19 +339,80 @@ def generate_month(
                 )
                 if working:
                     working_count += 1
+            required = shift_min[shift_no]
             if working_count < required:
-                result.warnings.append(
-                    CoverageWarning(
-                        rule_id=rule.id,
-                        lane_type=rule.lane_type,
-                        job_family=rule.job_family,
-                        shift=shift_no,
-                        date=day.isoformat(),
-                        required=required,
-                        available=working_count,
-                        gap=required - working_count,
-                    )
-                )
+                result.warnings.append(CoverageWarning(rule.id, rule.lane_type, rule.job_family, shift_no, day.isoformat(), required, working_count, required - working_count))
+    return rebalance_rest_for_demand(result, rule, work_days, required_by_date) if required_by_date else result
+
+
+def rebalance_rest_for_demand(
+    result: GenerationResult,
+    rule: QMORosterRule,
+    work_days: int,
+    required_by_date: dict[str, tuple[int, int, int]],
+) -> GenerationResult:
+    """Recall eligible resting staff, pairing every recall with compensatory rest.
+
+    A recall is allowed only when it cannot exceed ``work_days`` consecutive
+    work days and a later nominal work day in the same generated month can be
+    reserved as compensation. The algorithm never creates employees and never
+    changes the uploaded pool size.
+    """
+    rows_by_employee: dict[str, list[AssignmentRow]] = {}
+    active_dates = set(required_by_date)
+    for row in result.rows:
+        rows_by_employee.setdefault(row.employee_code, []).append(row)
+    for rows in rows_by_employee.values():
+        rows.sort(key=lambda row: row.date)
+
+    # Reserve the next ordinary work day before applying a recall, guaranteeing
+    # that the employee receives the displaced rest rather than losing it.
+    for day in sorted(required_by_date):
+        for shift in (1, 2, 3):
+            required = required_by_date[day][shift - 1]
+            day_rows = [r for r in result.rows if r.date == day and r.assigned_shift == shift]
+            available = sum(r.code != REST_CODE for r in day_rows)
+            shortage = max(0, required - available)
+            if not shortage:
+                continue
+            for candidate in [r for r in day_rows if r.code == REST_CODE and r.status_code is None]:
+                # REST day 1 immediately follows a complete work block; a
+                # recall here would exceed the configured consecutive limit,
+                # including when the block started in the previous month.
+                if candidate.rest_day == 1:
+                    continue
+                history = rows_by_employee[candidate.employee_code]
+                index = history.index(candidate)
+                consecutive = 0
+                for prior in reversed(history[:index]):
+                    if prior.code == REST_CODE:
+                        break
+                    consecutive += 1
+                if consecutive >= work_days:
+                    continue
+                compensation = next((future for future in history[index + 1:]
+                                     if future.date in active_dates and future.code != REST_CODE and future.status_code is None), None)
+                if compensation is None:
+                    continue
+                candidate.code = SHIFT_CODE[shift]
+                candidate.rest_day = None
+                candidate.status_code = "RECALLED"
+                compensation.code = REST_CODE
+                compensation.rest_day = None
+                compensation.status_code = "COMP_REST"
+                shortage -= 1
+                if shortage == 0:
+                    break
+
+    result.warnings = []
+    for day, required_shifts in sorted(required_by_date.items()):
+        for shift, required in enumerate(required_shifts, 1):
+            available = sum(r.date == day and r.assigned_shift == shift and r.code != REST_CODE for r in result.rows)
+            if available < required:
+                result.warnings.append(CoverageWarning(
+                    rule.id, rule.lane_type, rule.job_family, shift, day,
+                    required, available, required - available,
+                ))
     return result
 
 
