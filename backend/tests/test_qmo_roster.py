@@ -1,5 +1,6 @@
 """HTTP + generation-logic tests for the auto-generated QMO shift roster."""
 from types import SimpleNamespace
+from datetime import date
 
 import pytest
 from fastapi import FastAPI
@@ -15,10 +16,19 @@ from app.services.qmo.models import (
 
 @pytest.fixture
 def flow(tmp_path, monkeypatch):
+    import pandas as pd
+    from app.services import data_store
+
     engine = get_engine(str(tmp_path / "roster.db"))
     create_all_tables(engine)
     factory = get_session_factory(engine)
     monkeypatch.setattr(service, "get_session", factory)
+    monkeypatch.setattr(data_store, "_df", pd.DataFrame([
+        {"PORT_CD": 35, "GROUP": group, "DATE_STR": f"2026-{month}-{day:02d}",
+         "HOUR": hour, "PREDICT_HOUR": 10}
+        for month, count in (("08", 31), ("09", 30))
+        for day in range(1, count + 1) for hour in range(24) for group in (1, 2, 3, 4)
+    ]))
 
     app = FastAPI()
 
@@ -55,7 +65,7 @@ def seed_employee(flow, port_name, lane_type, job_family, shift_1=0, shift_2=0, 
         session.add(Employee(
             scenario_id=baseline.id, port_name=port_name, lane_type=lane_type,
             employee_role=job_family, shift_1=shift_1, shift_2=shift_2, shift_3=shift_3,
-            total_employees=shift_1 + shift_2 + shift_3,
+            total_employees=shift_1 + shift_2 + shift_3, productivity_per_hour=30,
         ))
         session.commit()
         return baseline.id
@@ -76,12 +86,58 @@ def test_create_and_list_roster_rule(flow):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["shift1Min"] == 10
-    assert body["peakShift"] == 1  # argmax default (no volume data yet)
-    assert body["peakShiftSource"] == "default"
+    assert body["peakShift"] == 1
+    assert body["peakShiftSource"] == "volume"
 
     listing = flow.client.get("/api/qmo/roster-rules", headers=ADMIN)
     assert listing.status_code == 200
     assert len(listing.json()) == 1
+
+
+def test_create_roster_only_employee_does_not_add_qmo_capacity(flow):
+    response = flow.client.post(
+        "/api/qmo/roster-rules",
+        headers=ADMIN,
+        json={
+            "port_name": "Al Raqee", "lane_type": "Passenger",
+            "job_family": "Administrative Support",
+            "shift_1": 2, "shift_2": 1, "shift_3": 0,
+            "total_employees": 4, "productivity_per_hour": 1, "roster_only": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["jobFamily"] == "Administrative Support"
+    assert response.json()["totalEmployees"] == 4
+
+    with flow.factory() as session:
+        employee = session.query(Employee).filter_by(
+            port_name="Al Raqee", employee_role="Administrative Support",
+        ).one()
+        assert employee.shift_1 == 2
+        assert session.query(PortConfig).filter_by(
+            port_name="Al Raqee", employee_role="Administrative Support",
+        ).count() == 0
+
+    listing = flow.client.get(
+        "/api/qmo/roster-rules", headers=ADMIN, params={"port_name": "Al Raqee"},
+    )
+    assert listing.status_code == 200
+    assert [row["jobFamily"] for row in listing.json()] == ["Administrative Support"]
+
+
+def test_create_roster_only_employee_validates_staffing_and_auth(flow):
+    payload = {
+        "port_name": "Al Raqee", "lane_type": "Passenger", "job_family": "Support",
+        "shift_1": 2, "shift_2": 2, "shift_3": 1,
+        "total_employees": 4, "productivity_per_hour": 1, "roster_only": True,
+    }
+    denied = flow.client.post(
+        "/api/qmo/roster-rules", headers={"x-test-role": "operator"}, json=payload,
+    )
+    assert denied.status_code == 403
+    invalid = flow.client.post("/api/qmo/roster-rules", headers=ADMIN, json=payload)
+    assert invalid.status_code == 400
+    assert "sum of all shifts" in invalid.json()["detail"]
 
 
 def test_non_admin_cannot_write_roster_rules(flow):
@@ -140,10 +196,13 @@ def test_peak_shift_uses_live_data_store(flow, monkeypatch):
     assert body["peakShiftSource"] == "volume"
 
 
-def test_peak_shift_is_not_client_settable(flow):
+def test_peak_shift_is_not_client_settable(flow, monkeypatch):
     # No volume data at all -> falls back to argmax(shift mins, read fresh
     # from Employee). shift_3 is the largest, so peak_shift must land on 3
     # regardless of the (bogus) client-supplied value of 1.
+    import pandas as pd
+    from app.services import data_store
+    monkeypatch.setattr(data_store, "_df", pd.DataFrame())
     seed_employee(flow, "Al Raqee", "Cargo", "Customs Inspection", 1, 1, 9)
     resp = flow.client.post(
         "/api/qmo/roster-rules",
@@ -383,6 +442,138 @@ def test_generate_month_custom_work_rest_pattern():
     assert codes == expected
     # and the pattern genuinely repeats every 4 work / 2 rest, not 12/6
     assert expected.count("REST") in (1, 2)  # within any 6-day window of a 4/2 cycle
+
+
+def test_rest_day_ordinals_support_non_six_day_cycles():
+    result = roster_engine.generate_month(
+        _Rule(), "2026-01", work_days=4, rest_days=8, cycle_start_date="2026-01-01",
+    )
+    ordinals = {row.rest_day for row in result.rows if row.code == "REST"}
+    assert ordinals == set(range(1, 9))
+    assert all(row.rest_day is None for row in result.rows if row.code != "REST")
+
+
+def test_rest_day_ordinals_continue_across_month_boundary():
+    january = roster_engine.generate_month(
+        _Rule(), "2026-01", work_days=4, rest_days=8, cycle_start_date="2026-01-01",
+    )
+    february = roster_engine.generate_month(
+        _Rule(), "2026-02", work_days=4, rest_days=8, cycle_start_date="2026-01-01",
+    )
+    jan_last = {row.employee_code: row for row in january.rows if row.date == "2026-01-31"}
+    feb_first = {row.employee_code: row for row in february.rows if row.date == "2026-02-01"}
+    continuing = [code for code in jan_last if jan_last[code].code == feb_first[code].code == "REST"]
+    assert continuing
+    assert all(feb_first[code].rest_day == jan_last[code].rest_day + 1 for code in continuing)
+
+
+def test_excel_calendar_uses_authoritative_rest_ordinals():
+    from app.services.qmo.roster_export import _calendar_cell
+
+    days = [f"2026-01-{day:02d}" for day in range(1, 9)]
+    row = {
+        "cells": {day: "REST" for day in days},
+        "restDayOrdinals": {day: index for index, day in enumerate(days, 1)},
+    }
+    assert [_calendar_cell(row, days, index, {}) for index in range(8)] == [str(i) for i in range(1, 9)]
+
+    recalled = {"cells": {days[0]: "D", days[1]: "REST"},
+                "cellStatuses": {days[0]: "RECALLED", days[1]: "COMP_REST"}}
+    hours = {"1": {"start": 7, "end": 15}}
+    assert _calendar_cell(recalled, days, 0, hours) == "07:00*"
+    assert _calendar_cell(recalled, days, 1, hours) == "CR"
+    overtime = {"cells": {days[0]: "D"}, "cellStatuses": {days[0]: "OVERTIME:2"}}
+    assert _calendar_cell(overtime, days, 0, hours) == "07:00 + OT2"
+
+
+def test_recall_from_rest_is_compensated_without_exceeding_pool_or_work_limit():
+    rule = SimpleNamespace(id=1, job_family="Inspector", lane_type="Passenger",
+                           shift_1_min=2, shift_2_min=0, shift_3_min=0,
+                           total_employees=6, surplus_count=0, peak_shift=1)
+    required = {day.isoformat(): (4, 0, 0) for day in roster_engine.days_in_month("2026-01")}
+    result = roster_engine.generate_month(
+        rule, "2026-01", work_days=2, rest_days=2,
+        cycle_start_date="2026-01-01", required_by_date=required,
+    )
+    assert len(result.rows) == 6 * 31
+    recalled = [row for row in result.rows if row.status_code == "RECALLED"]
+    compensated = [row for row in result.rows if row.status_code == "COMP_REST"]
+    assert recalled
+    assert len(recalled) == len(compensated)
+    for employee in {row.employee_code for row in result.rows}:
+        run = maximum = 0
+        for row in sorted((row for row in result.rows if row.employee_code == employee), key=lambda row: row.date):
+            run = run + 1 if row.code != "REST" else 0
+            maximum = max(maximum, run)
+        assert maximum <= 2
+
+
+def test_overtime_precedes_rest_recall_and_preserves_base_team_pattern():
+    rule = SimpleNamespace(id=1, job_family="Inspector", lane_type="Passenger",
+                           shift_1_min=2, shift_2_min=2, shift_3_min=2,
+                           total_employees=6, surplus_count=0, peak_shift=1)
+    nominal = roster_engine.generate_month(
+        rule, "2026-01", work_days=2, rest_days=2, cycle_start_date="2026-01-01",
+    )
+    required = {day.isoformat(): (2, 1, 1) for day in roster_engine.days_in_month("2026-01")}
+    balanced = roster_engine.generate_month(
+        rule, "2026-01", work_days=2, rest_days=2,
+        cycle_start_date="2026-01-01", required_by_date=required,
+    )
+    nominal_cells = {(row.employee_code, row.date): row.code for row in nominal.rows}
+    assert all(row.code == nominal_cells[row.employee_code, row.date]
+               for row in balanced.rows if row.status_code and row.status_code.startswith("OVERTIME:"))
+    first_day = [row for row in balanced.rows if row.date == "2026-01-01"]
+    assert any(row.status_code == "OVERTIME:1" for row in first_day)
+    assert not any(row.status_code == "RECALLED" for row in first_day)
+
+    for employee in {row.employee_code for row in balanced.rows}:
+        overtime = [date.fromisoformat(row.date) for row in balanced.rows
+                    if row.employee_code == employee and row.status_code and row.status_code.startswith("OVERTIME:")]
+        assert all((later - earlier).days >= 7 for earlier, later in zip(overtime, overtime[1:]))
+
+
+def test_monthly_requirements_come_from_selected_rased_forecast(monkeypatch):
+    import pandas as pd
+    from app.services import data_store
+
+    rows = [
+        {"PORT_CD": 35, "GROUP": group, "DATE_STR": f"2026-02-{day:02d}",
+         "HOUR": hour, "PREDICT_HOUR": 60 if hour == 8 else 20}
+        for day in range(1, 29) for hour in range(24) for group in (1, 2)
+    ]
+    monkeypatch.setattr(data_store, "_df", pd.DataFrame(rows))
+    requirements = service._monthly_required_staff("Al Raqee", "Passenger", "2026-02", 30)
+    assert len(requirements) == 28
+    assert requirements["2026-02-01"] == (4, 2, 2)
+
+    partial = pd.DataFrame(rows)
+    partial = partial[partial["DATE_STR"] <= "2026-02-10"]
+    monkeypatch.setattr(data_store, "_df", partial)
+    requirements = service._monthly_required_staff("Al Raqee", "Passenger", "2026-02", 30)
+    assert sorted(requirements)[-1] == "2026-02-10"
+    assert len(requirements) == 10
+
+    monkeypatch.setattr(data_store, "_df", partial[partial["DATE_STR"] != "2026-02-05"])
+    with pytest.raises(ValueError, match="missing day"):
+        service._monthly_required_staff("Al Raqee", "Passenger", "2026-02", 30)
+    with pytest.raises(ValueError, match="No Rased forecast"):
+        service._monthly_required_staff("Al Raqee", "Passenger", "2026-03", 30)
+
+
+def test_fixed_pattern_uses_whole_teams_instead_of_one_day_staircase():
+    offsets = roster_engine.fixed_team_offsets(9, work_days=12, rest_days=6)
+    assert offsets == [0, 0, 0, 6, 6, 6, 12, 12, 12]
+
+    result = roster_engine.generate_month(_Rule(), "2026-08", work_days=12, rest_days=6)
+    employee_rows = {}
+    for row in result.rows:
+        employee_rows.setdefault(row.employee_code, {})[row.date] = row.code == "REST"
+    # Employees 1 and 2 are in the same fixed-shift team and therefore always
+    # enter rest and return on exactly the same date.
+    assert employee_rows["Customs Inspection-Cargo Emp1"] == employee_rows["Customs Inspection-Cargo Emp2"]
+    # A different team is offset by a complete six-day block, not one day.
+    assert employee_rows["Customs Inspection-Cargo Emp1"] != employee_rows["Customs Inspection-Cargo Emp7"]
 
 
 def test_generate_month_flags_coverage_shortfall_when_pool_equals_minimum():
@@ -644,6 +835,15 @@ def test_rotating_teams_continue_across_months_and_change_only_after_rest():
         assert all({'D': 'S', 'S': 'N', 'N': 'D'}[a] == b for a, b in zip(shifts, shifts[1:]))
     feb = roster_engine.generate_month(rule, '2026-02', rotation_pattern='rotate_after_rest')
     assert feb.rows == [r for r in rows if r.date.startswith('2026-02')]
+
+
+def test_rotating_teams_are_balanced_across_the_complete_role_pool():
+    rule = SimpleNamespace(id=1, job_family='Inspector', lane_type='Passenger', shift_1_min=3, shift_2_min=3, shift_3_min=3, total_employees=15, surplus_count=0, peak_shift=1)
+    result = roster_engine.generate_month(rule, '2026-08', rotation_pattern='rotate_after_rest', cycle_start_date='2026-08-01')
+    employees = {row.employee_code for row in result.rows}
+    assert sum(code.endswith('[A]') for code in employees) == 5
+    assert sum(code.endswith('[B]') for code in employees) == 5
+    assert sum(code.endswith('[C]') for code in employees) == 5
 
 
 def test_rotation_keeps_real_pool_and_reports_unequal_shift_shortages():

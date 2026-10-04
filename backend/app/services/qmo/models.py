@@ -188,6 +188,7 @@ class QMORosterAssignment(Base):
     assigned_shift = Column(Integer, nullable=False)
     date = Column(String, nullable=False)
     code = Column(String, nullable=False)
+    rest_day = Column(Integer, nullable=True)
     status_code = Column(String, nullable=True)
     required_staff = Column(Integer, nullable=True)
     required_staff_by_shift = Column(String, nullable=True)
@@ -449,6 +450,13 @@ def _migrate_sqlite_schema(engine):
             conn.execute(text("ALTER TABLE qmo_roster_assignments ADD COLUMN required_staff_by_shift TEXT"))
         if "required_staff" not in assignment_cols:
             conn.execute(text("ALTER TABLE qmo_roster_assignments ADD COLUMN required_staff INTEGER"))
+        if "rest_day" not in assignment_cols:
+            conn.execute(text("ALTER TABLE qmo_roster_assignments ADD COLUMN rest_day INTEGER"))
+            # Generated assignments are reproducible output. Old REST rows do
+            # not contain enough information to recover an authoritative
+            # cross-month ordinal, so require regeneration instead of showing
+            # guessed or silently restarted numbering.
+            conn.execute(text("DELETE FROM qmo_roster_assignments"))
 
         shift_cols = {
             row[1]

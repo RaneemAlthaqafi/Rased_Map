@@ -123,6 +123,22 @@ def _lane_type_label(lane_type: str, labels: dict[str, str]) -> str:
     return lane_type
 
 
+def _calendar_cell(row: dict[str, Any], days: list[str], index: int, shift_hours: dict) -> str:
+    status = row.get("cellStatuses", {}).get(days[index])
+    if status == "COMP_REST":
+        return "CR"
+    code = row["cells"].get(days[index], "")
+    if code == "REST":
+        ordinal = row.get("restDayOrdinals", {}).get(days[index])
+        return str(ordinal) if isinstance(ordinal, int) and ordinal > 0 else "R"
+    shift_number = {"D": "1", "S": "2", "N": "3"}.get(code)
+    hours = shift_hours.get(shift_number) if shift_number else None
+    value = f"{hours['start']:02d}:00" if hours else code
+    if isinstance(status, str) and status.startswith("OVERTIME:"):
+        return f"{value} + OT{status.split(':', 1)[1]}"
+    return f"{value}*" if status == "RECALLED" else value
+
+
 def build_roster_xlsx(
     *,
     grid: dict[str, Any],
@@ -225,7 +241,7 @@ def build_roster_xlsx(
         for day_index, day in enumerate(days):
             col = leading_cols + 1 + day_index
             code = row["cells"].get(day, "")
-            cell = ws.cell(row=r, column=col, value=code)
+            cell = ws.cell(row=r, column=col, value=_calendar_cell(row, days, day_index, shift_hours))
             fill_color = _CODE_FILL.get(code)
             if fill_color:
                 cell.fill = PatternFill("solid", fgColor=fill_color)

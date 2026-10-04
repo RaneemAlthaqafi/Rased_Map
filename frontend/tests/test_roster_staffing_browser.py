@@ -29,6 +29,7 @@ class RosterStaffingBrowserTests(unittest.TestCase):
         self.shift_counts = [10, 7, 6]
         self.empty = False
         self.extra_port = False
+        self.rest_ordinal_grid = False
         self.cycle = {'portName': 'Al Raqee', 'workDays': 12, 'restDays': 6}
         self.page.route('**/api/**', self.api)
 
@@ -77,6 +78,17 @@ class RosterStaffingBrowserTests(unittest.TestCase):
             body = {'portName': 'Al Raqee', 'month': '2026-09', 'rulesProcessed': 1, 'assignmentsCreated': 1260, 'warnings': []}
         elif path.endswith('/roster'):
             body = {'portName': 'Al Raqee', 'month': '2026-09', 'days': ['2026-09-17'], 'shiftHours': {'1': {'start': 7, 'end': 15}, '2': {'start': 15, 'end': 23}, '3': {'start': 23, 'end': 7}}, 'rows': [], 'warnings': [], 'dailySummary': []}
+            if self.rest_ordinal_grid:
+                days = [f'2026-02-{day:02d}' for day in range(1, 9)]
+                body.update(days=days, rows=[{
+                    'ruleId': 1, 'employeeCode': 'Inspector-Passenger Emp1',
+                    'jobFamily': 'Inspector', 'laneType': 'Passenger',
+                    'assignedShift': 1,
+                    'cells': {day: 'REST' for day in days},
+                    # The visible month begins in the middle of a 12-day rest
+                    # block; labels must come from the backend, not local scan.
+                    'restDayOrdinals': {day: index + 5 for index, day in enumerate(days)},
+                }])
             if self.generated:
                 body['rows'] = [{'ruleId': 1, 'employeeCode': 'Inspector-Passenger Emp1', 'jobFamily': 'Inspector', 'laneType': 'Passenger', 'assignedShift': 1, 'cells': {'2026-09-17': 'D'}}]
                 body['dailySummary'] = [{'ruleId': 1, 'laneType': 'Passenger', 'jobFamily': 'Inspector', 'date': '2026-09-17', 'totalEmployees': 42, 'resting': 14, 'available': 28, 'minimum': 23, 'surplus': 5, 'shortage': 0}]
@@ -130,6 +142,15 @@ class RosterStaffingBrowserTests(unittest.TestCase):
         self.page.set_viewport_size({'width': 390, 'height': 844})
         expect(self.roster.get_by_role('button', name='توليد الجدول', exact=True)).to_be_visible()
         self.roster.screenshot(path='/tmp/rased-roster-ar-mobile.png')
+
+    def test_rest_labels_use_authoritative_non_six_cross_month_ordinals(self):
+        self.rest_ordinal_grid = True
+        self.cycle['restDays'] = 12
+        self.open_roster()
+        labels = self.roster.locator('.qmo-roster-grid tbody tr').filter(has_text='Inspector-Passenger Emp1').locator('td.qmo-roster-cell-rest')
+        expect(labels).to_have_count(8)
+        self.assertEqual(labels.all_text_contents(), [str(value) for value in range(5, 13)])
+        self.assertFalse(self.errors)
 
     def test_unknown_total_requires_upload(self):
         self.total = None
@@ -215,8 +236,9 @@ class RosterStaffingBrowserTests(unittest.TestCase):
         expect(save).to_be_disabled()
         productivity.fill('35')
         save.click()
-        expect(self.roster.get_by_role('cell', name='45', exact=True)).to_be_visible()
-        expect(self.roster.get_by_role('cell', name='35', exact=True)).to_be_visible()
+        staffing_row = self.roster.locator('tbody tr').filter(has_text='Inspector').first
+        expect(staffing_row.locator('td').nth(5)).to_have_text('45')
+        expect(staffing_row.locator('td').nth(6)).to_have_text('35')
         expect(self.roster.locator('tbody input')).to_have_count(0)
         expect(self.roster.get_by_role('button', name='Generate roster', exact=True)).to_be_enabled()
         updates = [call for call in self.calls if '/baseline-employees/' in call[0]]
@@ -224,7 +246,8 @@ class RosterStaffingBrowserTests(unittest.TestCase):
         self.assertEqual(json.loads(updates[0][2]), {'shift_1': 10, 'shift_2': 7, 'shift_3': 6, 'total_employees': 45, 'productivity_per_hour': 35})
         self.page.reload()
         self.page.get_by_role('button', name='English', exact=True).click()
-        expect(self.roster.get_by_role('cell', name='35', exact=True)).to_be_visible()
+        staffing_row = self.roster.locator('tbody tr').filter(has_text='Inspector').first
+        expect(staffing_row.locator('td').nth(6)).to_have_text('35')
         self.assertFalse(self.errors)
 
     def test_missing_total_can_be_completed_without_csv(self):

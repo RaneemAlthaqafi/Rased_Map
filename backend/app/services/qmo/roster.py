@@ -1,7 +1,8 @@
 """Monthly anonymous staffing plans with fixed or rotating shifts.
 
-Fixed mode staggers rest within each shift. Rotating mode uses three
-staggered teams and changes shifts only after each complete rest block.
+Fixed mode keeps employees together in a small number of rest teams instead
+of staggering every individual by one day. Rotating mode uses three staggered
+teams and changes shifts only after each complete rest block.
 Both modes retain the uploaded pool size, preserve calendar continuity from
 an explicit reference date, and report uncovered minimums.
 """
@@ -24,6 +25,7 @@ CYCLE_EPOCH = date(2026, 1, 1)
 
 SHIFT_CODE = {1: "D", 2: "S", 3: "N"}
 REST_CODE = "REST"
+OVERTIME_PREFIX = "OVERTIME:"
 
 DEFAULT_WORK_DAYS = 12
 DEFAULT_REST_DAYS = 6
@@ -47,6 +49,8 @@ class AssignmentRow:
     assigned_shift: int
     date: str
     code: str
+    rest_day: int | None = None
+    status_code: str | None = None
 
 
 @dataclass
@@ -245,6 +249,25 @@ def stagger_offsets(pool_size: int, cycle_len: int) -> list[int]:
     return [(i * cycle_len) // pool_size for i in range(pool_size)]
 
 
+def fixed_team_offsets(pool_size: int, work_days: int, rest_days: int) -> list[int]:
+    """Assign whole employees to synchronized teams for a fixed shift.
+
+    For the common 12/6 pattern this produces three teams at offsets 0, 6,
+    and 12. One complete team rests while the other two work. More general
+    patterns use gcd-sized calendar blocks (for example 4/2 also yields three
+    teams). Members assigned to the same team always rest and return together.
+    """
+    if pool_size <= 0:
+        return []
+    block_days = math.gcd(work_days, rest_days)
+    team_count = (work_days + rest_days) // block_days
+    # Keep team members contiguous in employee-number/table order. For 15
+    # employees on 12/6 this displays as three visible blocks of five rather
+    # than interleaving a team as employees 1, 4, 7, ... across the grid.
+    return [min(team_count - 1, (index * team_count) // pool_size) * block_days
+            for index in range(pool_size)]
+
+
 def is_working_day(offset: int, epoch_day_index: int, work_days: int, cycle_len: int) -> bool:
     position = (epoch_day_index + offset) % cycle_len
     return position < work_days
@@ -269,19 +292,20 @@ def generate_month(
     rest_days: int = DEFAULT_REST_DAYS,
     rotation_pattern: str = "fixed",
     cycle_start_date: str = "2026-01-01",
+    required_by_date: dict[str, tuple[int, int, int]] | None = None,
 ) -> GenerationResult:
     """Generate D/S/N/REST assignments for one rule row across one month.
 
-    Also detects coverage shortfalls: because rest days rotate through the
-    pool, a shift whose fixed headcount equals its own stated minimum will
-    necessarily dip below that minimum on some days. This is surfaced as
-    warnings rather than hidden.
+    Also detects coverage shortfalls. Employees are assigned to whole teams,
+    whose members start rest and return together. Any resulting gap is
+    surfaced as a warning rather than hidden by staggering individuals.
     """
     if rotation_pattern not in ("fixed", "rotate_after_rest"):
         raise ValueError("Unknown rotation pattern")
     anchor = date.fromisoformat(cycle_start_date)
     if rotation_pattern == "rotate_after_rest":
-        return generate_rotating_month(rule, month, work_days, rest_days, anchor)
+        result = generate_rotating_month(rule, month, work_days, rest_days, anchor)
+        return rebalance_rest_for_demand(result, rule, work_days, required_by_date) if required_by_date else result
     cycle_len = work_days + rest_days
     pool = build_pool(rule, work_days, rest_days)
     days = days_in_month(month)
@@ -294,14 +318,16 @@ def generate_month(
 
     result = GenerationResult()
     for shift_no, members in by_shift.items():
-        offsets = stagger_offsets(len(members), cycle_len)
-        member_offsets = list(zip(members, offsets))
-        required = shift_min[shift_no]
+        member_offsets = zip(members, fixed_team_offsets(len(members), work_days, rest_days))
+        member_offsets = list(member_offsets)
         for day in days:
             epoch_idx = (day - anchor).days
             working_count = 0
+            # Team members share an offset. This removes the one-day
+            # per-person staircase while retaining operational coverage.
             for code, offset in member_offsets:
-                working = is_working_day(offset, epoch_idx, work_days, cycle_len)
+                position = (epoch_idx + offset) % cycle_len
+                working = position < work_days
                 cell_code = SHIFT_CODE[shift_no] if working else REST_CODE
                 result.rows.append(
                     AssignmentRow(
@@ -309,23 +335,126 @@ def generate_month(
                         assigned_shift=shift_no,
                         date=day.isoformat(),
                         code=cell_code,
+                        rest_day=None if working else position - work_days + 1,
                     )
                 )
                 if working:
                     working_count += 1
+            required = shift_min[shift_no]
             if working_count < required:
-                result.warnings.append(
-                    CoverageWarning(
-                        rule_id=rule.id,
-                        lane_type=rule.lane_type,
-                        job_family=rule.job_family,
-                        shift=shift_no,
-                        date=day.isoformat(),
-                        required=required,
-                        available=working_count,
-                        gap=required - working_count,
-                    )
-                )
+                result.warnings.append(CoverageWarning(rule.id, rule.lane_type, rule.job_family, shift_no, day.isoformat(), required, working_count, required - working_count))
+    return rebalance_rest_for_demand(result, rule, work_days, required_by_date) if required_by_date else result
+
+
+def overtime_shift(row: AssignmentRow) -> int | None:
+    if row.status_code and row.status_code.startswith(OVERTIME_PREFIX):
+        try:
+            return int(row.status_code.removeprefix(OVERTIME_PREFIX))
+        except ValueError:
+            return None
+    return None
+
+
+def _covers_shift(row: AssignmentRow, shift: int) -> bool:
+    return (row.assigned_shift == shift and row.code != REST_CODE) or overtime_shift(row) == shift
+
+
+def rebalance_rest_for_demand(
+    result: GenerationResult,
+    rule: QMORosterRule,
+    work_days: int,
+    required_by_date: dict[str, tuple[int, int, int]],
+) -> GenerationResult:
+    """Cover demand with fair overtime first, then compensated rest recall.
+
+    A recall is allowed only when it cannot exceed ``work_days`` consecutive
+    work days and a later nominal work day in the same generated month can be
+    reserved as compensation. The algorithm never creates employees and never
+    changes the uploaded pool size.
+    """
+    rows_by_employee: dict[str, list[AssignmentRow]] = {}
+    active_dates = set(required_by_date)
+    for row in result.rows:
+        rows_by_employee.setdefault(row.employee_code, []).append(row)
+    for rows in rows_by_employee.values():
+        rows.sort(key=lambda row: row.date)
+
+    overtime_dates: dict[str, list[date]] = {employee: [] for employee in rows_by_employee}
+
+    # Preserve every employee's base team pattern. Overtime is metadata on an
+    # existing work day; it does not move the employee out of their base shift
+    # or alter the team's ordinary work/rest cells.
+    for day in sorted(required_by_date):
+        current_date = date.fromisoformat(day)
+        for shift in (1, 2, 3):
+            required = required_by_date[day][shift - 1]
+            day_rows = [r for r in result.rows if r.date == day and r.assigned_shift == shift]
+            available = sum(_covers_shift(r, shift) for r in result.rows if r.date == day)
+            shortage = max(0, required - available)
+            if not shortage:
+                continue
+
+            overtime_candidates = []
+            for candidate in result.rows:
+                if candidate.date != day or candidate.code == REST_CODE or candidate.assigned_shift == shift or candidate.status_code is not None:
+                    continue
+                recent = [worked for worked in overtime_dates[candidate.employee_code]
+                          if 0 <= (current_date - worked).days < 7]
+                if recent:
+                    continue
+                all_dates = overtime_dates[candidate.employee_code]
+                overtime_candidates.append((len(all_dates), all_dates[-1] if all_dates else date.min,
+                                            candidate.employee_code, candidate))
+            for _count, _last, _code, candidate in sorted(overtime_candidates):
+                candidate.status_code = f"{OVERTIME_PREFIX}{shift}"
+                overtime_dates[candidate.employee_code].append(current_date)
+                shortage -= 1
+                if shortage == 0:
+                    break
+
+            if shortage == 0:
+                continue
+
+            # Reserve the next ordinary work day before applying a recall,
+            # guaranteeing that displaced rest is returned as CR.
+            for candidate in [r for r in day_rows if r.code == REST_CODE and r.status_code is None]:
+                # REST day 1 immediately follows a complete work block; a
+                # recall here would exceed the configured consecutive limit,
+                # including when the block started in the previous month.
+                if candidate.rest_day == 1:
+                    continue
+                history = rows_by_employee[candidate.employee_code]
+                index = history.index(candidate)
+                consecutive = 0
+                for prior in reversed(history[:index]):
+                    if prior.code == REST_CODE:
+                        break
+                    consecutive += 1
+                if consecutive >= work_days:
+                    continue
+                compensation = next((future for future in history[index + 1:]
+                                     if future.date in active_dates and future.code != REST_CODE and future.status_code is None), None)
+                if compensation is None:
+                    continue
+                candidate.code = SHIFT_CODE[shift]
+                candidate.rest_day = None
+                candidate.status_code = "RECALLED"
+                compensation.code = REST_CODE
+                compensation.rest_day = None
+                compensation.status_code = "COMP_REST"
+                shortage -= 1
+                if shortage == 0:
+                    break
+
+    result.warnings = []
+    for day, required_shifts in sorted(required_by_date.items()):
+        for shift, required in enumerate(required_shifts, 1):
+            available = sum(r.date == day and _covers_shift(r, shift) for r in result.rows)
+            if available < required:
+                result.warnings.append(CoverageWarning(
+                    rule.id, rule.lane_type, rule.job_family, shift, day,
+                    required, available, required - available,
+                ))
     return result
 
 
@@ -338,20 +467,26 @@ def generate_rotating_month(rule, month, work_days, rest_days, anchor):
     """
     pool = build_pool(rule, work_days, rest_days)
     cycle = work_days + rest_days
-    members = {shift: [code for code, initial in pool if initial == shift] for shift in (1, 2, 3)}
     result = GenerationResult()
     minimum = [rule.shift_1_min or 0, rule.shift_2_min or 0, rule.shift_3_min or 0]
     for day in days_in_month(month):
         available = [0, 0, 0]
-        for initial, codes in members.items():
-            for index, code in enumerate(codes):
-                team = index % 3
-                elapsed = (day - anchor).days + (team * cycle) // 3
-                block, position = divmod(elapsed, cycle)
-                shift = (initial - 1 + block) % 3 + 1
-                working = position < work_days
-                result.rows.append(AssignmentRow(f"{code} [{chr(65 + team)}]", shift, day.isoformat(), SHIFT_CODE[shift] if working else REST_CODE))
-                available[shift - 1] += int(working)
+        # Assign teams across the complete role pool, not separately inside
+        # each initial shift. Restarting at every shift produced uneven teams
+        # (for example 3/6/6 from a 15-person pool) instead of the source
+        # roster's balanced 5/5/5 distribution.
+        for index, (code, initial) in enumerate(pool):
+            team = index % 3
+            elapsed = (day - anchor).days + (team * cycle) // 3
+            block, position = divmod(elapsed, cycle)
+            shift = (initial - 1 + block) % 3 + 1
+            working = position < work_days
+            result.rows.append(AssignmentRow(
+                f"{code} [{chr(65 + team)}]", shift, day.isoformat(),
+                SHIFT_CODE[shift] if working else REST_CODE,
+                None if working else position - work_days + 1,
+            ))
+            available[shift - 1] += int(working)
         for shift in (1, 2, 3):
             if available[shift - 1] < minimum[shift - 1]:
                 result.warnings.append(CoverageWarning(rule.id, rule.lane_type, rule.job_family, shift, day.isoformat(), minimum[shift - 1], available[shift - 1], minimum[shift - 1] - available[shift - 1]))
@@ -359,9 +494,22 @@ def generate_rotating_month(rule, month, work_days, rest_days, anchor):
 
 
 def roster_row_sort_key(row: dict) -> tuple:
-    """Keep role/lane groups together and order generated slots numerically."""
+    """Match the operational roster's team-block ordering.
+
+    In rotating rosters team C rests first at the cycle anchor, followed by B
+    and A at six-day intervals. Keeping those complete teams together mirrors
+    the source business roster instead of interleaving roles or employees.
+    Fixed rosters retain the established role/lane ordering.
+    """
     code = row["employeeCode"]
     match = re.search(r" Emp(\d+)(?: \[([ABC])\])?$", code)
-    return (row["jobFamily"], row["laneType"],
-            code[:match.start()] if match else code,
-            int(match.group(1)) if match else 0, code)
+    number = int(match.group(1)) if match else 0
+    team = match.group(2) if match else None
+    if team:
+        first_work_code = next((value for value in row.get("cells", {}).values() if value != REST_CODE), "D")
+        return (0, {"C": 0, "B": 1, "A": 2}[team],
+                {"D": 0, "S": 1, "N": 2}.get(first_work_code, 3),
+                0 if row["laneType"] == "Cargo" else 1,
+                row["jobFamily"], number, code)
+    return (1, row["jobFamily"], row["laneType"],
+            code[:match.start()] if match else code, number, code)

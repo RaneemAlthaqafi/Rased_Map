@@ -4,6 +4,7 @@ import io
 from types import SimpleNamespace
 
 import pytest
+import pandas as pd
 from sqlalchemy import text
 
 from app.services import data_store
@@ -26,7 +27,11 @@ def database(tmp_path, monkeypatch):
     create_all_tables(engine)
     factory = get_session_factory(engine)
     monkeypatch.setattr(service, 'get_session', factory)
-    monkeypatch.setattr(data_store, '_df', None)
+    monkeypatch.setattr(data_store, '_df', pd.DataFrame([
+        {'PORT_CD': 35, 'GROUP': group, 'DATE_STR': f'2026-09-{day:02d}',
+         'HOUR': hour, 'PREDICT_HOUR': 30}
+        for day in range(1, 31) for hour in range(24) for group in (1, 2)
+    ]))
     yield factory
     engine.dispose()
 
@@ -72,12 +77,19 @@ def test_upload_drives_roster_and_preserves_total_in_scenario(database):
     grid = service.get_roster_grid('Al Raqee', '2026-09')
     assert generated['assignmentsCreated'] == 42 * 30
     assert len(grid['rows']) == 42
+    rest_ordinals = [
+        row['restDayOrdinals'][day]
+        for row in grid['rows']
+        for day, code in row['cells'].items()
+        if code == 'REST'
+    ]
+    assert set(rest_ordinals) == set(range(1, 7))
     assert generated['warnings'] == grid['warnings'] == []
     assert len(grid['dailySummary']) == 30
     for day in grid['dailySummary']:
         assert day['totalEmployees'] == day['resting'] + day['available'] == 42
-        assert day['minimum'] == 23
-        assert day['surplus'] == day['available'] - 23
+        assert day['minimum'] == 6
+        assert day['surplus'] == day['available'] - day['minimum']
     # Overriding coverage never changes the uploaded pool or baseline.
     service.generate_roster('Al Raqee', '2026-09', {rows[0]['id']: {'shift_1_min': 8}})
     assert len(service.get_roster_grid('Al Raqee', '2026-09')['rows']) == 42
@@ -107,8 +119,11 @@ def test_unknown_legacy_total_requires_upload(database):
         service.generate_roster('Al Raqee', '2026-09')
 
 
-def test_shortage_is_preserved_after_reload(database):
+def test_shortage_is_preserved_after_reload(database, monkeypatch):
     upload()
+    forecast = data_store.get_forecast_dataframe()
+    forecast['PREDICT_HOUR'] = 180
+    monkeypatch.setattr(data_store, '_df', forecast)
     with database() as session:
         session.query(Employee).update({'total_employees': 23})
         session.commit()
@@ -118,6 +133,30 @@ def test_shortage_is_preserved_after_reload(database):
     assert generated['warnings']
     assert generated['warnings'] == grid['warnings']
     assert any(day['shortage'] > 0 for day in grid['dailySummary'])
+    recalled = [row for row in grid['rows'] if row['recalledDays']]
+    assert recalled
+    assert any(row['overtimeDays'] for row in grid['rows'])
+    assert all(row['recalledDays'] == row['compensatoryRestDays'] for row in recalled)
+    assert all(row['restCompliance'] == 'balanced' for row in grid['rows'])
+    assert all(row['maxConsecutiveWorkDays'] <= 12 for row in grid['rows'])
+
+
+def test_generate_blocks_without_complete_monthly_rased_forecast(database, monkeypatch):
+    upload()
+    monkeypatch.setattr(data_store, '_df', pd.DataFrame())
+    with pytest.raises(ValueError, match='No Rased forecast data'):
+        service.generate_roster('Al Raqee', '2026-09')
+
+
+def test_generate_stops_at_last_contiguous_forecast_day(database, monkeypatch):
+    upload()
+    forecast = data_store.get_forecast_dataframe()
+    monkeypatch.setattr(data_store, '_df', forecast[forecast['DATE_STR'] <= '2026-09-10'])
+    generated = service.generate_roster('Al Raqee', '2026-09')
+    grid = service.get_roster_grid('Al Raqee', '2026-09')
+    assert generated['assignmentsCreated'] == 42 * 10
+    assert grid['days'] == [f'2026-09-{day:02d}' for day in range(1, 11)]
+    assert all(set(row['cells']) == set(grid['days']) for row in grid['rows'])
 
 
 def test_work_cycle_validation_and_invalidation(database):
@@ -296,8 +335,11 @@ def test_legacy_rule_productivity_edit_uses_employee_authority(database):
     assert service.list_roster_rules('Al Raqee')[0]['productivityPerHour'] == 40
 
 
-def test_daily_shortage_does_not_hide_uncovered_shift_with_other_shift_surplus(database):
+def test_daily_shortage_does_not_hide_uncovered_shift_with_other_shift_surplus(database, monkeypatch):
     upload()
+    forecast = data_store.get_forecast_dataframe()
+    forecast.loc[forecast['HOUR'].between(15, 22), 'PREDICT_HOUR'] = 240
+    monkeypatch.setattr(data_store, '_df', forecast)
     service.update_roster_port_settings('Al Raqee', {'rotation_pattern':'rotate_after_rest'})
     generated = service.generate_roster('Al Raqee', '2026-09')
     grid = service.get_roster_grid('Al Raqee', '2026-09')
