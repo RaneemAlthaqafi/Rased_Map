@@ -1,5 +1,8 @@
 [CmdletBinding()]
 param(
+    [string]$RunAt = '11:00',
+    [int]$RetryCount = 3,
+    [int]$RetryIntervalHours = 1,
     [string]$Root = 'C:\Rased\automation',
     [string]$Source = "\\prdfls\Data and analytics\DnA-AA\AA-project-Master Works\1-Sprint one deliverables\03 - UC's Operations\Use Case 1 - RASED\Input_Backup"
 )
@@ -41,12 +44,14 @@ $powerShell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Backend preflight failed. Task was not registered; inspect logs.' }
 $windows = Get-Credential -UserName $identity.Name -Message 'Windows password for unattended access to the shared folder (not your PIN)'
 if (-not $windows -or $windows.UserName -ne $identity.Name) { throw 'Use the same Windows account that installed and encrypted the credentials' }
-$start = (Get-Date).Date.AddHours(10)
-if ($start -lt (Get-Date)) { $start = $start.AddDays(1) }
 if ((Get-TimeZone).Id -ne 'Arab Standard Time') { throw 'Set the deployment device timezone to Riyadh before registering this task' }
 $action = New-ScheduledTaskAction -Execute $powerShell -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $runner + '" -Root "' + $Root + '"')
-$trigger = New-ScheduledTaskTrigger -Once -At $start -RepetitionInterval (New-TimeSpan -Minutes 15)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+# One run per day after the 10:00 publication window. Task Scheduler re-runs it only when the
+# runner exits nonzero (missing/late file or failed environment), at most $RetryCount times.
+$runTime = [DateTime]::ParseExact($RunAt, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+if ($runTime.Hour -lt 10) { throw 'RunAt must be 10:00 or later; the runner never writes before 10:00 Riyadh' }
+$trigger = New-ScheduledTaskTrigger -Daily -At $runTime
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount $RetryCount -RestartInterval (New-TimeSpan -Hours $RetryIntervalHours)
 Register-ScheduledTask -TaskName 'Rased-Data-Sync' -Action $action -Trigger $trigger -Settings $settings -User $identity.Name -Password $windows.GetNetworkCredential().Password -RunLevel Limited -Force | Out-Null
 $windows = $null
-Write-Output 'Installed Rased-Data-Sync. Daily: 10:00; weekly: Tuesday 10:00; monthly: day 1 10:00 Riyadh. Retry/check every 15 minutes. Logs and protected credentials are in the automation directory.'
+Write-Output ('Installed Rased-Data-Sync: one run daily at ' + $RunAt + ' Riyadh (actuals daily; forecasts/anomaly Tuesday; events day 1). On failure it re-runs up to ' + $RetryCount + ' times every ' + $RetryIntervalHours + ' hour(s). Logs and protected credentials are in the automation directory.')
