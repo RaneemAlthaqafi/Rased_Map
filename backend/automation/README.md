@@ -42,8 +42,11 @@ elevate Rased users. No task is registered until both environments pass the API 
 - Daily 10:00 Riyadh: actuals and hourly actuals.
 - Tuesday 10:00 Riyadh: daily forecast, hourly forecast and anomaly diagnostics.
 - First day of month 10:00 Riyadh: events.
-- Task runs every 15 minutes from 10:00; period gates prevent unnecessary imports.
-  No writes before 10:00. Late arrivals or failures are retried on subsequent runs.
+- The task runs ONCE per day at 11:00 Riyadh (`-RunAt`), after the 10:00 publication
+  window; period gates decide which datasets are due. No writes before 10:00.
+  Only when the run exits nonzero (late file, failed environment) does Task Scheduler
+  re-run it, hourly, at most 3 times (`-RetryCount`, `-RetryIntervalHours`). A dataset
+  that is still missing after the retries is picked up by the next day's run.
 - Files must be modified no earlier than the start of the previous period (so a file
   published the night before 10:00 is accepted) and remain unchanged for at least two
   minutes. Unchanged files are not re-imported. Producers must close files/atomically publish completed exports.
