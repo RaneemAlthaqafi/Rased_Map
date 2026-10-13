@@ -364,7 +364,7 @@ export interface QmoRosterEmployeeRow {
   assignedShift: 0 | 1 | 2 | 3;
   cells: Record<string, QmoRosterShiftCode>;
   restDayOrdinals?: Record<string, number>;
-  cellStatuses?: Record<string, "RECALLED" | "COMP_REST" | `OVERTIME:${1 | 2 | 3}`>;
+  cellStatuses?: Record<string, "RECALLED" | "COMP_REST" | `OVERTIME:${1 | 2 | 3}` | `OVERLAP:${number}:${number}`>;
   recalledDays?: number;
   compensatoryRestDays?: number;
   overtimeDays?: number;
@@ -378,6 +378,7 @@ export interface QmoRosterDailySummary {
 }
 
 export interface QmoRosterGridResponse {
+  version?: "legacy" | "overlap_v2" | null;
   dailySummary?: QmoRosterDailySummary[];
   portName: string;
   month: string;
@@ -388,6 +389,7 @@ export interface QmoRosterGridResponse {
 }
 
 export interface QmoRosterGenerateResponse {
+  version?: "legacy" | "overlap_v2";
   portName: string;
   month: string;
   rulesProcessed: number;
@@ -1382,10 +1384,10 @@ export async function updateQmoRosterPortSettings(
 }
 
 export async function generateQmoRoster(
-  params: { port_name: string; month: string },
+  params: { port_name: string; month: string; version?: "legacy" | "overlap_v2" },
   overrides?: Record<number, { shift_1_min: number; shift_2_min: number; shift_3_min: number }>,
 ): Promise<QmoRosterGenerateResponse> {
-  const sp = new URLSearchParams({ port_name: params.port_name, month: params.month });
+  const sp = new URLSearchParams({ port_name: params.port_name, month: params.month, version: params.version ?? "legacy" });
   const res = await rasedFetch(
     `${API_BASE}/api/qmo/roster/generate?${sp.toString()}`,
     {

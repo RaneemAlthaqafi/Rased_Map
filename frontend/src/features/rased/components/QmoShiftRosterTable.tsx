@@ -72,6 +72,10 @@ const SHIFT_TIME: Record<Exclude<QmoRosterShiftCode, "REST">, string> = {
 
 function calendarCell(cells: Record<string, QmoRosterShiftCode>, restDayOrdinals: Record<string, number> | undefined, statuses: Record<string, string> | undefined, days: string[], index: number): string {
   const status = statuses?.[days[index]];
+  if (status?.startsWith("OVERLAP:")) {
+    const [, start, end] = status.split(":");
+    return `${start.padStart(2, "0")}:00–${end.padStart(2, "0")}:00`;
+  }
   if (status === "COMP_REST") return "CR";
   const code = cells[days[index]] ?? "REST";
   if (code !== "REST") {
@@ -123,6 +127,7 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate, canEditSettin
   const [rules, setRules] = useState<QmoRosterRuleRow[]>([]);
   const [summaryDate, setSummaryDate] = useState("");
   const [settingsPending, setSettingsPending] = useState(false);
+  const [rosterVersion, setRosterVersion] = useState<"legacy" | "overlap_v2">("overlap_v2");
 
   const load = useCallback(async () => {
     if (!portName || !month) return;
@@ -153,7 +158,7 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate, canEditSettin
     setBusy(true);
     setError(null);
     try {
-      await generateQmoRoster({ port_name: portName, month });
+      await generateQmoRoster({ port_name: portName, month, version: rosterVersion });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -211,6 +216,13 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate, canEditSettin
           {L.month}
           <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
         </label>
+        <label>
+          {lang === "ar" ? "طريقة التوزيع" : "Distribution method"}
+          <select value={rosterVersion} onChange={(e) => setRosterVersion(e.target.value as "legacy" | "overlap_v2")}>
+            <option value="overlap_v2">{lang === "ar" ? "ورديات متداخلة حسب الذروة" : "Peak overlap shifts"}</option>
+            <option value="legacy">{lang === "ar" ? "الجدول السابق" : "Legacy roster"}</option>
+          </select>
+        </label>
         {canGenerate && (
           <button type="button" disabled={busy || !staffingReady || settingsPending} onClick={generate}>
             {busy ? L.generating : L.generate}
@@ -237,10 +249,10 @@ export function QmoShiftRosterTable({ portName, lang, canGenerate, canEditSettin
         <>
           {!!grid.dailySummary?.length && <div className="qmo-table-wrap">
             <label className="qmo-roster-summary-date">{lang === "ar" ? "ملخص التغطية اليومية" : "Daily coverage summary"} <select value={summaryDate} onChange={e => setSummaryDate(e.target.value)}>{grid.days.map(day => <option key={day} value={day}>{day}</option>)}</select></label>
-            <table className="qmo-table"><thead><tr>{(lang === "ar" ? ["نوع المسار / الدور", "الإجمالي", "راحة دورية", "المتاح", "وقت إضافي", "احتياج توقع راصد", "الفائض", "العجز"] : ["Lane / Role", "Total", "Scheduled rest", "Available", "Overtime", "Rased forecast required", "Surplus", "Shortage"]).map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{grid.dailySummary.filter(row => row.date === summaryDate).map(row => <tr key={row.ruleId}><td>{row.laneType === "Cargo" ? (lang === "ar" ? "شاحنات" : "Cargo") : (lang === "ar" ? "مركبات" : "Passenger")} · {row.jobFamily}</td><td>{row.totalEmployees}</td><td>{row.resting}</td><td>{row.available}</td><td>{row.overtime ?? 0}</td><td>{row.minimum}</td><td>{row.surplus}</td><td>{row.shortage}</td></tr>)}</tbody></table>
+            <table className="qmo-table"><thead><tr>{(grid.version === "overlap_v2" ? (lang === "ar" ? ["نوع المسار / الدور", "الإجمالي", "راحة دورية", "المتاح", "احتياج توقع راصد", "الفائض", "العجز"] : ["Lane / Role", "Total", "Scheduled rest", "Available", "Rased forecast required", "Surplus", "Shortage"]) : (lang === "ar" ? ["نوع المسار / الدور", "الإجمالي", "راحة دورية", "المتاح", "وقت إضافي", "احتياج توقع راصد", "الفائض", "العجز"] : ["Lane / Role", "Total", "Scheduled rest", "Available", "Overtime", "Rased forecast required", "Surplus", "Shortage"])).map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{grid.dailySummary.filter(row => row.date === summaryDate).map(row => <tr key={row.ruleId}><td>{row.laneType === "Cargo" ? (lang === "ar" ? "شاحنات" : "Cargo") : (lang === "ar" ? "مركبات" : "Passenger")} · {row.jobFamily}</td><td>{row.totalEmployees}</td><td>{row.resting}</td><td>{row.available}</td>{grid.version !== "overlap_v2" && <td>{row.overtime ?? 0}</td>}<td>{row.minimum}</td><td>{row.surplus}</td><td>{row.shortage}</td></tr>)}</tbody></table>
           </div>}
           <div className="qmo-table-wrap" style={{ overflowX: "auto" }}>
-            <p>{lang === "ar" ? "OT وردية إضافية · * استدعاء من الراحة · CR راحة تعويضية" : "OT Additional shift · * Recalled from rest · CR Compensatory rest"}</p>
+            <p>{grid.version === "overlap_v2" ? (lang === "ar" ? "تُعرض الوردية المتداخلة بوقت البداية والنهاية وتغطي ساعات الذروة دون OT أو CR." : "Overlap cells show their start and end time and cover peak hours without OT or CR.") : (lang === "ar" ? "OT وردية إضافية · * استدعاء من الراحة · CR راحة تعويضية" : "OT Additional shift · * Recalled from rest · CR Compensatory rest")}</p>
             <table className="qmo-table qmo-roster-grid">
               <thead>
                 <tr>

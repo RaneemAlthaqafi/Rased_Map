@@ -1238,6 +1238,7 @@ def qmo_generate_roster(
     request: Request,
     port_name: str = Query(..., description="QMO port name"),
     month: str = Query(..., description="Month to generate, formatted YYYY-MM"),
+    version: Literal["legacy", "overlap_v2"] = Query("legacy"),
     overrides: dict[str, dict[str, int]] | None = Body(
         None, description="Optional one-time per-rule shift overrides -- never persisted"
     ),
@@ -1255,7 +1256,7 @@ def qmo_generate_roster(
     except (TypeError, ValueError) as e:
         raise HTTPException(status_code=400, detail="overrides keys must be rule ids") from e
     try:
-        return qmo_service.generate_roster(port_name, month, overrides=parsed_overrides)
+        return qmo_service.generate_roster(port_name, month, overrides=parsed_overrides, version=version)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
