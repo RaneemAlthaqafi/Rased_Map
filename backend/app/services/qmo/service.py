@@ -446,6 +446,34 @@ def _monthly_required_staff(
     return requirements
 
 
+def _monthly_hourly_required_staff(
+    port_name: str, lane_type: str, month: str, productivity_per_hour: float | None,
+) -> dict[str, tuple[int, ...]]:
+    """Return the 24 hourly staffing requirements used by overlap-v2."""
+    if productivity_per_hour is None or productivity_per_hour <= 0:
+        raise ValueError(f"Productivity per Hour is required for {port_name} / {lane_type}")
+    qmo.load_config(str(CONFIG_PATH))
+    frame = data_store.get_forecast_dataframe()
+    port_cd = qmo.PORT_NAME_TO_CODE.get(port_name)
+    group_ids = [gid for gid, kind in qmo.GROUP_TYPE_MAP.items() if kind == lane_type]
+    date_column = "DATE_STR" if "DATE_STR" in frame else "DATE"
+    value_column = next((name for name in ("PREDICT_HOUR", "TOTAL_PREDICT", "PREDICTED", "PREDICT") if name in frame), None)
+    if frame.empty or port_cd is None or not group_ids or value_column is None:
+        raise ValueError(f"No Rased forecast data for {port_name} in {month}")
+    selected = frame[(pd.to_numeric(frame["PORT_CD"], errors="coerce") == port_cd)
+                     & pd.to_numeric(frame["GROUP"], errors="coerce").isin(group_ids)].copy()
+    selected["_date"] = pd.to_datetime(selected[date_column], errors="coerce").dt.strftime("%Y-%m-%d")
+    selected = selected[selected["_date"].str.startswith(month, na=False)]
+    selected["_hour"] = pd.to_numeric(selected["HOUR"], errors="coerce")
+    selected["_volume"] = pd.to_numeric(selected[value_column], errors="coerce").fillna(0)
+    hourly = selected.groupby(["_date", "_hour"], as_index=False)["_volume"].sum()
+    return {
+        str(day): tuple(math.ceil(by_hour.get(hour, 0) / productivity_per_hour) for hour in range(24))
+        for day, rows in hourly.groupby("_date")
+        for by_hour in [{int(h): float(v) for h, v in rows[["_hour", "_volume"]].itertuples(index=False, name=None)}]
+    }
+
+
 def _roster_rule_dict(r: QMORosterRule, shift_counts: tuple[int, int, int], employee=None) -> dict[str, Any]:
     shift_1, shift_2, shift_3 = shift_counts
     return {
@@ -905,6 +933,7 @@ def update_roster_port_settings(port_name: str, values: dict[str, Any]) -> dict[
 
 def generate_roster(
     port_name: str, month: str, overrides: dict[int, dict[str, int]] | None = None,
+    version: str = "legacy",
 ) -> dict[str, Any]:
     """Generate the monthly roster grid.
 
@@ -924,6 +953,8 @@ def generate_roster(
         if not month or len(month) != 7 or month[4] != "-":
             raise ValueError("month must be formatted as YYYY-MM")
 
+        if version not in {"legacy", "overlap_v2"}:
+            raise ValueError("version must be legacy or overlap_v2")
         baseline = get_or_create_baseline(session)
         settings = get_roster_port_settings(port_name)
         rules = session.query(QMORosterRule).filter(
@@ -943,6 +974,9 @@ def generate_roster(
             required_by_date = _monthly_required_staff(
                 rule.port_name, rule.lane_type, month, employee.productivity_per_hour,
             )
+            hourly_required = (_monthly_hourly_required_staff(
+                rule.port_name, rule.lane_type, month, employee.productivity_per_hour,
+            ) if version == "overlap_v2" else {})
             session.query(QMORosterAssignment).filter(
                 QMORosterAssignment.rule_id == rule.id,
                 QMORosterAssignment.month == month,
@@ -983,8 +1017,10 @@ def generate_roster(
                 rest_days=settings["restDays"],
                 rotation_pattern=rule.rotation_pattern if rule.rotation_pattern != "inherit" else settings["rotationPattern"],
                 cycle_start_date=settings["cycleStartDate"],
-                required_by_date=required_by_date,
+                required_by_date=None if version == "overlap_v2" else required_by_date,
             )
+            if version == "overlap_v2":
+                result = roster_engine.rebalance_to_overlap(result, rule, hourly_required, qmo.SHIFTS)
             forecast_days = set(required_by_date)
             result.rows = [row for row in result.rows if row.date in forecast_days]
             for r in result.rows:
@@ -1003,6 +1039,8 @@ def generate_roster(
                     status_code=r.status_code,
                     required_staff=daily_required[r.assigned_shift - 1],
                     required_staff_by_shift=json.dumps(daily_required),
+                    required_staff_by_hour=json.dumps(list(hourly_required.get(r.date, ()))) if hourly_required else None,
+                    roster_version=version,
                 ))
                 assignments_created += 1
             all_warnings.extend(
@@ -1026,6 +1064,7 @@ def generate_roster(
             "assignmentsCreated": assignments_created,
             "shiftHours": _shift_hours(),
             "demandSource": "rased_forecast",
+            "version": version,
             "warnings": sorted(all_warnings, key=lambda row: (row["date"], row["shift"], row["ruleId"])),
         }
     finally:
@@ -1051,6 +1090,7 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
                 "jobFamily": r.job_family,
                 "employeeCode": r.employee_code,
                 "assignedShift": r.assigned_shift,
+                "baseAssignedShift": r.assigned_shift,
                 "cells": {},
                 "restDayOrdinals": {},
                 "cellStatuses": {},
@@ -1065,6 +1105,8 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
 
         for entry in by_employee.values():
             statuses = entry["cellStatuses"]
+            if any(value.startswith(roster_engine.OVERLAP_PREFIX) for value in statuses.values()):
+                entry["assignedShift"] = 0
             entry["recalledDays"] = sum(value == "RECALLED" for value in statuses.values())
             entry["compensatoryRestDays"] = sum(value == "COMP_REST" for value in statuses.values())
             entry["overtimeDays"] = sum(value.startswith(roster_engine.OVERTIME_PREFIX) for value in statuses.values())
@@ -1088,20 +1130,48 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
         daily_summary: list[dict[str, Any]] = []
         for rule in rules:
             rule_rows = [row for row in rows if row.rule_id == rule.id]
+            is_overlap = any(row.roster_version == "overlap_v2" for row in rule_rows)
             requirements_by_day: dict[str, list[int]] = {}
+            hourly_requirements_by_day: dict[str, list[int]] = {}
             for day in days:
                 snapshot_row = next((row for row in rule_rows if row.date == day and row.required_staff_by_shift), None)
                 requirements_by_day[day] = json.loads(snapshot_row.required_staff_by_shift) if snapshot_row else [0, 0, 0]
-            for shift in (1, 2, 3):
-                for day in days:
-                    required = requirements_by_day[day][shift - 1]
-                    available = sum(1 for row in rule_rows if row.date == day and roster_engine._covers_shift(row, shift))
-                    if available < required:
-                        warnings.append({
-                            "ruleId": rule.id, "laneType": rule.lane_type,
-                            "jobFamily": rule.job_family, "shift": shift, "date": day,
-                            "required": required, "available": available, "gap": required - available,
-                        })
+                hourly_requirements_by_day[day] = (
+                    json.loads(snapshot_row.required_staff_by_hour)
+                    if snapshot_row and snapshot_row.required_staff_by_hour else []
+                )
+            for day in days:
+                if is_overlap and len(hourly_requirements_by_day[day]) == 24:
+                    day_rows = [row for row in rule_rows if row.date == day and row.code != roster_engine.REST_CODE]
+                    coverage = [0] * 24
+                    for row in day_rows:
+                        hours = roster_engine.overlap_hours(row)
+                        if hours is None:
+                            start, end, _ = qmo.SHIFTS[row.assigned_shift - 1]
+                            hours = roster_engine._hours_in_window(start, end)
+                        for hour in hours:
+                            coverage[hour] += 1
+                    required_hours = hourly_requirements_by_day[day]
+                    for shift, (start, end, _name) in enumerate(qmo.SHIFTS, 1):
+                        hours = roster_engine._hours_in_window(start, end)
+                        peak_hour = max(hours, key=lambda h: required_hours[h] - coverage[h])
+                        if coverage[peak_hour] < required_hours[peak_hour]:
+                            warnings.append({
+                                "ruleId": rule.id, "laneType": rule.lane_type,
+                                "jobFamily": rule.job_family, "shift": shift, "date": day,
+                                "required": required_hours[peak_hour], "available": coverage[peak_hour],
+                                "gap": required_hours[peak_hour] - coverage[peak_hour],
+                            })
+                else:
+                    for shift in (1, 2, 3):
+                        required = requirements_by_day[day][shift - 1]
+                        available = sum(1 for row in rule_rows if row.date == day and roster_engine._covers_shift(row, shift))
+                        if available < required:
+                            warnings.append({
+                                "ruleId": rule.id, "laneType": rule.lane_type,
+                                "jobFamily": rule.job_family, "shift": shift, "date": day,
+                                "required": required, "available": available, "gap": required - available,
+                            })
             for day in days:
                 day_rows = [row for row in rule_rows if row.date == day]
                 if not day_rows:
@@ -1112,12 +1182,36 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
                 minima = {shift: requirements_by_day[day][shift - 1] for shift in (1, 2, 3)}
                 minimum = sum(minima.values())
                 counts = {shift: sum(roster_engine._covers_shift(row, shift) for row in day_rows) for shift in (1, 2, 3)}
+                if is_overlap and len(hourly_requirements_by_day[day]) == 24:
+                    coverage = [0] * 24
+                    for row in day_rows:
+                        if row.code == roster_engine.REST_CODE:
+                            continue
+                        hours = roster_engine.overlap_hours(row)
+                        if hours is None:
+                            start, end, _ = qmo.SHIFTS[row.assigned_shift - 1]
+                            hours = roster_engine._hours_in_window(start, end)
+                        for hour in hours:
+                            coverage[hour] += 1
+                    required_hours = hourly_requirements_by_day[day]
+                    shortage = sum(
+                        max(0, max(
+                            (required_hours[h] - coverage[h]
+                             for h in roster_engine._hours_in_window(start, end)),
+                            default=0,
+                        ))
+                        for start, end, _ in qmo.SHIFTS
+                    )
+                    surplus = max(0, available - minimum)
+                else:
+                    shortage = sum(max(0, minima[shift] - counts[shift]) for shift in (1, 2, 3))
+                    surplus = sum(max(0, counts[shift] - minima[shift]) for shift in (1, 2, 3))
                 daily_summary.append({
                     "ruleId": rule.id, "laneType": rule.lane_type, "jobFamily": rule.job_family,
                     "date": day, "totalEmployees": len(day_rows), "resting": resting,
                     "available": available, "overtime": overtime, "minimum": minimum,
-                    "surplus": sum(max(0, counts[shift] - minima[shift]) for shift in (1, 2, 3)),
-                    "shortage": sum(max(0, minima[shift] - counts[shift]) for shift in (1, 2, 3)),
+                    "surplus": surplus,
+                    "shortage": shortage,
                 })
 
         return {
@@ -1128,6 +1222,7 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
             "rows": sorted(by_employee.values(), key=roster_engine.roster_row_sort_key),
             "warnings": sorted(warnings, key=lambda row: (row["date"], row["shift"], row["ruleId"])),
             "dailySummary": daily_summary,
+            "version": rows[0].roster_version if rows else None,
         }
     finally:
         session.close()

@@ -26,6 +26,12 @@ CYCLE_EPOCH = date(2026, 1, 1)
 SHIFT_CODE = {1: "D", 2: "S", 3: "N"}
 REST_CODE = "REST"
 OVERTIME_PREFIX = "OVERTIME:"
+OVERLAP_PREFIX = "OVERLAP:"
+SHIFT_LENGTH_HOURS = 8
+MAX_CONSECUTIVE_OVERLAP_DAYS = 1
+MAX_OVERLAP_WORKDAY_SHARE = 0.25
+MIN_REST_BETWEEN_SHIFTS_HOURS = 12
+MAX_START_TIME_CHANGE_HOURS = 6
 
 DEFAULT_WORK_DAYS = 12
 DEFAULT_REST_DAYS = 6
@@ -353,6 +359,162 @@ def overtime_shift(row: AssignmentRow) -> int | None:
         except ValueError:
             return None
     return None
+
+
+def overlap_hours(row: AssignmentRow) -> list[int] | None:
+    """Return the flexible 8-hour window encoded on an overlap-v2 row."""
+    if not row.status_code or not row.status_code.startswith(OVERLAP_PREFIX):
+        return None
+    try:
+        _, raw_start, raw_end = row.status_code.split(":", 2)
+        start, end = int(raw_start), int(raw_end)
+    except (ValueError, IndexError):
+        return None
+    if not 0 <= start <= 23 or end != (start + SHIFT_LENGTH_HOURS) % 24:
+        return None
+    return [(start + offset) % 24 for offset in range(SHIFT_LENGTH_HOURS)]
+
+
+def _base_hours(row: AssignmentRow, shift_windows: list[tuple[int, int, str]]) -> list[int]:
+    start, end, _ = shift_windows[row.assigned_shift - 1]
+    return _hours_in_window(start, end)
+
+
+def rebalance_to_overlap(
+    result: GenerationResult,
+    rule: QMORosterRule,
+    hourly_required_by_date: dict[str, tuple[int, ...]],
+    shift_windows: list[tuple[int, int, str]],
+) -> GenerationResult:
+    """Build a non-destructive flexible-hours overlay for surplus workers.
+
+    The original roster remains authoritative: ``assigned_shift``, ``code``,
+    rest placement, employee pool and configured shift counts are never
+    changed. Flexible hours are stored only as ``OVERLAP:start:end`` metadata,
+    so removing that overlay reproduces the original table exactly.
+
+    Rest cells are never touched and no second shift is added. A worker may
+    receive an overlap window only when removing their base-window coverage
+    does not uncover any hour. This is the overlap-v2 alternative to
+    OT/recall/CR.
+    """
+    # Fixed-roster warnings compare against configured shift minima. V2 uses
+    # the hourly Rased requirement instead, so replace those warnings.
+    result.warnings = []
+    # Fairness is measured by actual overlap days, not merely how many times a
+    # person was selected. Every overlap day forces at least one base-shift
+    # day before the employee can be selected again.
+    overlap_days: dict[str, int] = {}
+    consecutive_overlap: dict[str, int] = {}
+    previous_start: dict[str, int] = {}
+    previous_overlap_start: dict[str, int] = {}
+    last_overlap_day: dict[str, int] = {}
+    active_dates = set(hourly_required_by_date)
+    scheduled_work_days: dict[str, int] = {}
+    for row in result.rows:
+        if row.date in active_dates and row.code != REST_CODE:
+            scheduled_work_days[row.employee_code] = scheduled_work_days.get(row.employee_code, 0) + 1
+    overlap_day_limits = {
+        employee: max(1, math.floor(work_days * MAX_OVERLAP_WORKDAY_SHARE))
+        for employee, work_days in scheduled_work_days.items()
+    }
+    for day_index, (day, required_values) in enumerate(sorted(hourly_required_by_date.items())):
+        resting = {row.employee_code for row in result.rows
+                   if row.date == day and row.code == REST_CODE}
+        for employee_code in resting:
+            consecutive_overlap[employee_code] = 0
+            previous_start.pop(employee_code, None)
+            previous_overlap_start.pop(employee_code, None)
+        workers = [row for row in result.rows if row.date == day and row.code != REST_CODE]
+        windows = {id(row): _base_hours(row, shift_windows) for row in workers}
+        selected_today: set[str] = set()
+
+        def coverage() -> list[int]:
+            return [sum(hour in windows[id(row)] for row in workers) for hour in range(24)]
+
+        while True:
+            current = coverage()
+            deficits = [max(0, required_values[h] - current[h]) for h in range(24)]
+            if not any(deficits):
+                break
+            best = None
+            for row in workers:
+                employee = row.employee_code
+                if employee in selected_today:
+                    continue
+                # After an overlap day, the employee must work at least one
+                # normal base-shift day before becoming eligible again.
+                if consecutive_overlap.get(employee, 0) >= MAX_CONSECUTIVE_OVERLAP_DAYS:
+                    continue
+                # An overlap assignment is an exception, not the employee's
+                # normal schedule. Cap it at 25% of scheduled working days;
+                # unmet demand becomes a visible gap instead of hidden load.
+                if overlap_days.get(employee, 0) >= overlap_day_limits.get(employee, 0):
+                    continue
+                old = windows[id(row)]
+                # "Not needed" means this employee can leave without making
+                # any currently-covered hour fall below forecast demand.
+                if any(current[h] - 1 < required_values[h] for h in old):
+                    continue
+                starts = ([previous_overlap_start[employee]]
+                          if consecutive_overlap.get(employee, 0) > 0 and employee in previous_overlap_start
+                          else range(24))
+                for start in starts:
+                    prior_start = previous_start.get(employee)
+                    if prior_start is not None:
+                        clock_change = min((start - prior_start) % 24, (prior_start - start) % 24)
+                        rest_hours = 16 + start - prior_start
+                        if (clock_change > MAX_START_TIME_CHANGE_HOURS
+                                or rest_hours < MIN_REST_BETWEEN_SHIFTS_HOURS):
+                            continue
+                    new = [(start + offset) % 24 for offset in range(SHIFT_LENGTH_HOURS)]
+                    gain = sum(deficits[h] > 0 for h in new if h not in old)
+                    if gain <= 0:
+                        continue
+                    days_since_last = day_index - last_overlap_day.get(employee, -10_000)
+                    # Any candidate must improve coverage. Among those valid
+                    # candidates, fairness is the primary business rule:
+                    # least overlap days, then longest since last overlap,
+                    # then the window that covers the most deficit hours.
+                    score = (
+                        -overlap_days.get(employee, 0),
+                        days_since_last,
+                        gain,
+                        -start,
+                    )
+                    if best is None or score > best[0]:
+                        best = (score, row, start, new)
+            if best is None:
+                break
+            _, row, start, new = best
+            windows[id(row)] = new
+            row.status_code = f"{OVERLAP_PREFIX}{start}:{(start + SHIFT_LENGTH_HOURS) % 24}"
+            selected_today.add(row.employee_code)
+
+        for row in workers:
+            employee = row.employee_code
+            actual_start = windows[id(row)][0]
+            previous_start[employee] = actual_start
+            if employee in selected_today:
+                overlap_days[employee] = overlap_days.get(employee, 0) + 1
+                consecutive_overlap[employee] = consecutive_overlap.get(employee, 0) + 1
+                previous_overlap_start[employee] = actual_start
+                last_overlap_day[employee] = day_index
+            else:
+                consecutive_overlap[employee] = 0
+                previous_overlap_start.pop(employee, None)
+
+        current = coverage()
+        for shift, (start, end, _name) in enumerate(shift_windows, 1):
+            hours = _hours_in_window(start, end)
+            gap = max((max(0, required_values[h] - current[h]) for h in hours), default=0)
+            if gap:
+                peak_hour = max(hours, key=lambda h: required_values[h] - current[h])
+                result.warnings.append(CoverageWarning(
+                    rule.id, rule.lane_type, rule.job_family, shift, day,
+                    required_values[peak_hour], current[peak_hour], gap,
+                ))
+    return result
 
 
 def _covers_shift(row: AssignmentRow, shift: int) -> bool:

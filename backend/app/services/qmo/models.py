@@ -192,6 +192,8 @@ class QMORosterAssignment(Base):
     status_code = Column(String, nullable=True)
     required_staff = Column(Integer, nullable=True)
     required_staff_by_shift = Column(String, nullable=True)
+    required_staff_by_hour = Column(String, nullable=True)
+    roster_version = Column(String, nullable=False, default="legacy")
     generated_at = Column(DateTime, default=datetime.utcnow)
 
     rule = relationship("QMORosterRule", back_populates="assignments")
@@ -457,6 +459,10 @@ def _migrate_sqlite_schema(engine):
             # cross-month ordinal, so require regeneration instead of showing
             # guessed or silently restarted numbering.
             conn.execute(text("DELETE FROM qmo_roster_assignments"))
+        if "required_staff_by_hour" not in assignment_cols:
+            conn.execute(text("ALTER TABLE qmo_roster_assignments ADD COLUMN required_staff_by_hour TEXT"))
+        if "roster_version" not in assignment_cols:
+            conn.execute(text("ALTER TABLE qmo_roster_assignments ADD COLUMN roster_version VARCHAR NOT NULL DEFAULT 'legacy'"))
 
         shift_cols = {
             row[1]

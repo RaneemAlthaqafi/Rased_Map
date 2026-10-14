@@ -125,6 +125,9 @@ def _lane_type_label(lane_type: str, labels: dict[str, str]) -> str:
 
 def _calendar_cell(row: dict[str, Any], days: list[str], index: int, shift_hours: dict) -> str:
     status = row.get("cellStatuses", {}).get(days[index])
+    if isinstance(status, str) and status.startswith("OVERLAP:"):
+        _, start, end = status.split(":", 2)
+        return f"{int(start):02d}:00-{int(end):02d}:00"
     if status == "COMP_REST":
         return "CR"
     code = row["cells"].get(days[index], "")
