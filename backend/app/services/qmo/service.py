@@ -1090,6 +1090,7 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
                 "jobFamily": r.job_family,
                 "employeeCode": r.employee_code,
                 "assignedShift": r.assigned_shift,
+                "baseAssignedShift": r.assigned_shift,
                 "cells": {},
                 "restDayOrdinals": {},
                 "cellStatuses": {},
@@ -1193,8 +1194,14 @@ def get_roster_grid(port_name: str, month: str) -> dict[str, Any]:
                         for hour in hours:
                             coverage[hour] += 1
                     required_hours = hourly_requirements_by_day[day]
-                    shortage = sum(max((required_hours[h] - coverage[h] for h in roster_engine._hours_in_window(start, end)), default=0)
-                                   for start, end, _ in qmo.SHIFTS)
+                    shortage = sum(
+                        max(0, max(
+                            (required_hours[h] - coverage[h]
+                             for h in roster_engine._hours_in_window(start, end)),
+                            default=0,
+                        ))
+                        for start, end, _ in qmo.SHIFTS
+                    )
                     surplus = max(0, available - minimum)
                 else:
                     shortage = sum(max(0, minima[shift] - counts[shift]) for shift in (1, 2, 3))

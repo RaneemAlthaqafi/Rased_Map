@@ -905,6 +905,21 @@ select:disabled {
   font-weight: 400;
 }
 
+.qmo-roster-cell-overlap {
+  color: #fff7d6;
+  background-color: #594817;
+  background-image: repeating-linear-gradient(135deg, rgba(255, 210, 91, .16) 0 7px, transparent 7px 14px);
+  box-shadow: inset 0 0 0 2px #f2c94c;
+}
+
+.qmo-overlap-cell { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; min-width: 92px; padding-block: 2px; }
+.qmo-roster-time { direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+.qmo-overlap-badge { display: inline-flex; border: 1px solid #ffe08a; border-radius: 999px; padding: 1px 7px; color: #241d08; background: #f2c94c; font-size: 10px; font-weight: 900; line-height: 1.4; }
+.qmo-overlap-count { display: inline-flex; min-width: 28px; min-height: 28px; align-items: center; justify-content: center; border: 1px solid #f2c94c; border-radius: 999px; color: #fff4c1; background: #594817; }
+.qmo-roster-legend { display: flex; align-items: flex-start; gap: 12px; margin-block: 10px 14px; padding: 12px 14px; border: 1px solid #9c842e; border-radius: 8px; color: #fff4c1; background: #332e1c; }
+.qmo-roster-legend p { margin: 4px 0 0; color: #e2d9aa; font-size: 12px; font-weight: 400; white-space: normal; }
+.qmo-overlap-swatch { flex: none; width: 28px; height: 28px; border: 2px solid #f2c94c; border-radius: 5px; background-color: #594817; background-image: repeating-linear-gradient(135deg, rgba(255, 210, 91, .2) 0 5px, transparent 5px 10px); }
+
 /* Shift roster: job-family grouping */
 .qmo-roster-family-badge {
   display: inline-flex;

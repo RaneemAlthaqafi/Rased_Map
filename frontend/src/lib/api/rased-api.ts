@@ -362,6 +362,7 @@ export interface QmoRosterEmployeeRow {
   jobFamily: string;
   employeeCode: string;
   assignedShift: 0 | 1 | 2 | 3;
+  baseAssignedShift?: 1 | 2 | 3;
   cells: Record<string, QmoRosterShiftCode>;
   restDayOrdinals?: Record<string, number>;
   cellStatuses?: Record<string, "RECALLED" | "COMP_REST" | `OVERTIME:${1 | 2 | 3}` | `OVERLAP:${number}:${number}`>;

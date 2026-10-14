@@ -160,6 +160,7 @@ def test_overlap_v2_moves_only_working_surplus_without_ot_or_recall(database, mo
 
     statuses = [status for row in grid['rows'] for status in row['cellStatuses'].values()]
     assert generated['version'] == grid['version'] == 'overlap_v2'
+    assert all(day['shortage'] >= 0 and day['surplus'] >= 0 for day in grid['dailySummary'])
     assert any(status.startswith('OVERLAP:') for status in statuses)
     overlap_windows = [status for status in statuses if status.startswith('OVERLAP:')]
     assert all((int(status.split(':')[2]) - int(status.split(':')[1])) % 24 == 8
@@ -169,12 +170,14 @@ def test_overlap_v2_moves_only_working_surplus_without_ot_or_recall(database, mo
         if any(status.startswith('OVERLAP:') for status in row['cellStatuses'].values())
     }
     assert len(overlap_employees) > 1
-    # Flexible timing stays unchanged throughout a continuous work block.
+    # An overlap day is always followed by at least one base-shift day.
     for row in grid['rows']:
         active_start = None
+        consecutive = 0
         for day in grid['days']:
             if row['cells'][day] == 'REST':
                 active_start = None
+                consecutive = 0
                 continue
             status = row['cellStatuses'].get(day)
             start = int(status.split(':')[1]) if status and status.startswith('OVERLAP:') else None
@@ -182,6 +185,14 @@ def test_overlap_v2_moves_only_working_surplus_without_ot_or_recall(database, mo
                 assert start == active_start
             if start is not None:
                 active_start = start
+                consecutive += 1
+                assert consecutive <= roster.MAX_CONSECUTIVE_OVERLAP_DAYS
+            else:
+                active_start = None
+                consecutive = 0
+        worked_days = sum(row['cells'][day] != 'REST' for day in grid['days'])
+        overlap_days = sum(status.startswith('OVERLAP:') for status in row['cellStatuses'].values())
+        assert overlap_days <= max(1, int(worked_days * roster.MAX_OVERLAP_WORKDAY_SHARE))
     assert not any(status == 'RECALLED' or status == 'COMP_REST' or status.startswith('OVERTIME:') for status in statuses)
     assert all(row['recalledDays'] == row['compensatoryRestDays'] == row['overtimeDays'] == 0 for row in grid['rows'])
     with database() as session:
