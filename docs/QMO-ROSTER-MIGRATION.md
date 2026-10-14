@@ -8,6 +8,8 @@ The branch consolidates forecast data in `volume_forecasts` and adds/migrates Em
 
 The assignment snapshot now stores each REST cell's cycle ordinal so UI and Excel labels remain correct for any configured rest length and across month boundaries. On the first startup that adds this nullable column, existing generated assignment rows are cleared because their authoritative cross-month ordinal cannot be reconstructed from the visible snapshot. Staffing inputs, employees, rules and port settings are not changed; regenerate the affected roster months after the upgrade.
 
+Overlap-v2 adds nullable `required_staff_by_hour` and `roster_version` fields to the assignment snapshot. Existing rows remain compatible and are treated as legacy rosters; regenerate a month with overlap-v2 to populate its hourly forecast snapshot and version marker. Rollback to an older application should use the matching pre-upgrade database backup because older code does not understand these fields.
+
 Admin Employee CSV requires eight named columns; roster CSV requires those plus Work Days and Rest Days. Download the UI template instead of uploading an old six-column file. Admin resource uploads replace mentioned ports; roster imports update only matching included groups. Existing what-if scenario copies are intentionally independent.
 
 ## Before starting the new backend

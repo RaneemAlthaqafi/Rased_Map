@@ -104,6 +104,8 @@
         "status_code": "Column(String, nullable=True)",
         "required_staff": "Column(Integer, nullable=True)",
         "required_staff_by_shift": "Column(String, nullable=True)",
+        "required_staff_by_hour": "Column(String, nullable=True)",
+        "roster_version": "Column(String, nullable=False, default='legacy')",
         "generated_at": "Column(DateTime, default=datetime.utcnow)"
       },
       "constraints": "(UniqueConstraint('rule_id', 'employee_code', 'date', name='uq_qmo_roster_assignment_day'),)"
