@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.4 - 2026-10-18
+- Events uploads (manual or scheduled) are snapshots: events removed from the file are removed from dashboards and archived in the revision history. Traffic datasets keep merging without deletions.
+
 ## 1.1.3 - 2026-10-11
 - Scheduled data sync runs once daily at 11:00 Riyadh and on Tuesday at 21:00 (weekly files now publish Tuesday 20:00) instead of every 15 minutes; Task Scheduler re-runs only on failure (hourly, up to 3 times).
 

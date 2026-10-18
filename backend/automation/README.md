@@ -57,6 +57,8 @@ elevate Rased users. No task is registered until both environments pass the API 
   normalized keys and values before committing. Limit: 1 GiB per source.
 - A matching record is updated; unrelated old dates/ports/groups stay. Source files and
   prior values are archived on the backend. Same-file retries do not duplicate rows.
+- Exception: the events file is the complete current list. Events missing from the
+  upload are removed from dashboards and kept in the revision history (`_removed`).
 - Each dataset/environment has a durable receipt. No cross-environment or six-file
   atomicity is promised. Failure in one does not suppress work in the other.
 - Manual admin uploads (`/api/upload/auto` and the four admin slots) use the same channel
