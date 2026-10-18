@@ -40,10 +40,14 @@ elevate Rased users. No task is registered until both environments pass the API 
 ## Schedule and behavior
 
 - Daily 10:00 Riyadh: actuals and hourly actuals.
-- Tuesday 10:00 Riyadh: daily forecast, hourly forecast and anomaly diagnostics.
+- Tuesday 20:00 Riyadh: daily forecast, hourly forecast and anomaly diagnostics.
 - First day of month 10:00 Riyadh: events.
-- Task runs every 15 minutes from 10:00; period gates prevent unnecessary imports.
-  No writes before 10:00. Late arrivals or failures are retried on subsequent runs.
+- The task runs once per day at 11:00 Riyadh (`-RunAt`) and once on Tuesday at 21:00
+  (`-WeeklyRunAt`), after each publication window; per-dataset `due` times in config.json
+  and the period gates decide what is due. No writes before 10:00.
+  Only when the run exits nonzero (late file, failed environment) does Task Scheduler
+  re-run it, hourly, at most 3 times (`-RetryCount`, `-RetryIntervalHours`). A dataset
+  that is still missing after the retries is picked up by the next day's run.
 - Files must be modified no earlier than the start of the previous period (so a file
   published the night before 10:00 is accepted) and remain unchanged for at least two
   minutes. Unchanged files are not re-imported. Producers must close files/atomically publish completed exports.
@@ -55,6 +59,10 @@ elevate Rased users. No task is registered until both environments pass the API 
   prior values are archived on the backend. Same-file retries do not duplicate rows.
 - Each dataset/environment has a durable receipt. No cross-environment or six-file
   atomicity is promised. Failure in one does not suppress work in the other.
+- Manual admin uploads (`/api/upload/auto` and the four admin slots) use the same channel
+  logic: the channel is detected from the headers, matching records are updated, other
+  history is kept and the source is archived. A file dropped in the wrong slot is stored in
+  its own channel instead of being rejected, so manual and scheduled uploads never conflict.
 - Imported data updates existing map/forecast/KPI/events sources. Updated frontend
   consumers refetch on data_version changes within about one minute when visible.
   Hourly actuals/anomalies have scoped read APIs; no new visualization is invented.

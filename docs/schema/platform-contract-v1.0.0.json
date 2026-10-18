@@ -546,6 +546,28 @@
       }
     },
     {
+      "name": "IngestReceipt",
+      "source": "backend/app/models/schemas.py",
+      "fields": {
+        "status": {
+          "type": "str",
+          "default": "required"
+        },
+        "dataset": {
+          "type": "str",
+          "default": "required"
+        },
+        "rows": {
+          "type": "int",
+          "default": "required"
+        },
+        "note": {
+          "type": "str | None",
+          "default": "None"
+        }
+      }
+    },
+    {
       "name": "ForecastPoint",
       "source": "backend/app/models/schemas.py",
       "fields": {
@@ -2450,6 +2472,11 @@
       "method": "GET",
       "path": "/api/ingestion-data/{kind}",
       "handler": "supplemental_records"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload/auto",
+      "handler": "upload_auto"
     },
     {
       "method": "POST",

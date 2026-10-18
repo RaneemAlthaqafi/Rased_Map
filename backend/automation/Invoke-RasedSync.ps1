@@ -13,10 +13,12 @@ function Write-RunLog($Environment, $Dataset, $Status, $Message) {
     Add-Content -LiteralPath (Join-Path $Root ('sync-' + $now.ToString('yyyy-MM') + '.jsonl')) -Value $line -Encoding UTF8
     Write-Output $line
 }
-function Get-Due($Frequency) {
-    $date = $now.Date.AddHours(10)
+function Get-Due($Frequency, $DueTime = '10:00') {
+    # Producer publication time for this dataset (Riyadh), e.g. daily 10:00, weekly Tuesday 20:00.
+    $publish = [DateTime]::ParseExact($DueTime, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture).TimeOfDay
+    $date = $now.Date.Add($publish)
     if ($Frequency -eq 'weekly') { $date = $date.AddDays(-(([int]$now.DayOfWeek + 5) % 7)) }
-    if ($Frequency -eq 'monthly') { $date = (Get-Date -Year $now.Year -Month $now.Month -Day 1 -Hour 10 -Minute 0 -Second 0).Date.AddHours(10) }
+    if ($Frequency -eq 'monthly') { $date = (Get-Date -Year $now.Year -Month $now.Month -Day 1).Date.Add($publish) }
     if ($date -gt $now) {
         if ($Frequency -eq 'weekly') { $date = $date.AddDays(-7) }
         elseif ($Frequency -eq 'monthly') { $date = $date.AddMonths(-1) }
@@ -48,7 +50,7 @@ try {
         foreach ($dataset in $config.datasets) {
             $local = $null
             try {
-                $due = Get-Due $dataset.frequency
+                $due = Get-Due $dataset.frequency $(if ($dataset.due) { $dataset.due } else { '10:00' })
                 $files = @(Get-ChildItem -LiteralPath $config.source -File | Where-Object {
                     $_.BaseName -like $dataset.pattern -and $_.Extension -in '.csv','.xlsx' -and $_.BaseName -notmatch '(?i)(SAMPLE|MINI)'
                 } | Sort-Object LastWriteTimeUtc -Descending)

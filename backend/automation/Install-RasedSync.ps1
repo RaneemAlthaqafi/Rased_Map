@@ -1,5 +1,9 @@
 [CmdletBinding()]
 param(
+    [string]$RunAt = '11:00',
+    [string]$WeeklyRunAt = '21:00',
+    [int]$RetryCount = 3,
+    [int]$RetryIntervalHours = 1,
     [string]$Root = 'C:\Rased\automation',
     [string]$Source = "\\prdfls\Data and analytics\DnA-AA\AA-project-Master Works\1-Sprint one deliverables\03 - UC's Operations\Use Case 1 - RASED\Input_Backup"
 )
@@ -21,12 +25,12 @@ $config = @{ source = $Source; environments = @(
     @{ name = 'staging'; url = 'http://localhost:8080/staging'; credential = 'staging.credential.xml' },
     @{ name = 'production'; url = 'http://localhost:8080'; credential = 'production.credential.xml' }
 ); datasets = @(
-    @{ kind = 'actuals'; pattern = 'table_PORT_VOLUME_DAILY_V2_updated*'; frequency = 'daily' },
-    @{ kind = 'hourly_actuals'; pattern = 'table_PORT_VOLUME_HOURLY_V2*'; frequency = 'daily' },
-    @{ kind = 'aligned'; pattern = 'FORECASTING_RASID_All_Predictions*'; frequency = 'weekly' },
-    @{ kind = 'forecast'; pattern = 'final_hourly_forecast_ALIGNED*'; frequency = 'weekly' },
-    @{ kind = 'anomaly'; pattern = 'rasid_anomaly_actions*'; frequency = 'weekly' },
-    @{ kind = 'events'; pattern = 'events_AR_En_updated_rasid_updated*'; frequency = 'monthly' }
+    @{ kind = 'actuals'; pattern = 'table_PORT_VOLUME_DAILY_V2_updated*'; frequency = 'daily'; due = '10:00' },
+    @{ kind = 'hourly_actuals'; pattern = 'table_PORT_VOLUME_HOURLY_V2*'; frequency = 'daily'; due = '10:00' },
+    @{ kind = 'aligned'; pattern = 'FORECASTING_RASID_All_Predictions*'; frequency = 'weekly'; due = '20:00' },
+    @{ kind = 'forecast'; pattern = 'final_hourly_forecast_ALIGNED*'; frequency = 'weekly'; due = '20:00' },
+    @{ kind = 'anomaly'; pattern = 'rasid_anomaly_actions*'; frequency = 'weekly'; due = '20:00' },
+    @{ kind = 'events'; pattern = 'events_AR_En_updated_rasid_updated*'; frequency = 'monthly'; due = '10:00' }
 ) }
 $configPath = Join-Path $Root 'config.json'
 if (Test-Path -LiteralPath $configPath) { Copy-Item -LiteralPath $configPath -Destination ($configPath + '.bak-' + (Get-Date -Format 'yyyyMMddHHmmss')) }
@@ -41,12 +45,17 @@ $powerShell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Backend preflight failed. Task was not registered; inspect logs.' }
 $windows = Get-Credential -UserName $identity.Name -Message 'Windows password for unattended access to the shared folder (not your PIN)'
 if (-not $windows -or $windows.UserName -ne $identity.Name) { throw 'Use the same Windows account that installed and encrypted the credentials' }
-$start = (Get-Date).Date.AddHours(10)
-if ($start -lt (Get-Date)) { $start = $start.AddDays(1) }
 if ((Get-TimeZone).Id -ne 'Arab Standard Time') { throw 'Set the deployment device timezone to Riyadh before registering this task' }
 $action = New-ScheduledTaskAction -Execute $powerShell -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $runner + '" -Root "' + $Root + '"')
-$trigger = New-ScheduledTaskTrigger -Once -At $start -RepetitionInterval (New-TimeSpan -Minutes 15)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+# One run per day after the 10:00 publication window, plus one on Tuesday after the 20:00
+# weekly publication. Task Scheduler re-runs only when the runner exits nonzero (missing/late
+# file or failed environment), at most $RetryCount times.
+$runTime = [DateTime]::ParseExact($RunAt, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+$weeklyTime = [DateTime]::ParseExact($WeeklyRunAt, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+if ($runTime.Hour -lt 10) { throw 'RunAt must be 10:00 or later; the runner never writes before 10:00 Riyadh' }
+if ($weeklyTime.TimeOfDay -le [TimeSpan]::FromHours(20)) { throw 'WeeklyRunAt must be after the 20:00 Tuesday publication' }
+$trigger = @((New-ScheduledTaskTrigger -Daily -At $runTime), (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Tuesday -At $weeklyTime))
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount $RetryCount -RestartInterval (New-TimeSpan -Hours $RetryIntervalHours)
 Register-ScheduledTask -TaskName 'Rased-Data-Sync' -Action $action -Trigger $trigger -Settings $settings -User $identity.Name -Password $windows.GetNetworkCredential().Password -RunLevel Limited -Force | Out-Null
 $windows = $null
-Write-Output 'Installed Rased-Data-Sync. Daily: 10:00; weekly: Tuesday 10:00; monthly: day 1 10:00 Riyadh. Retry/check every 15 minutes. Logs and protected credentials are in the automation directory.'
+Write-Output ('Installed Rased-Data-Sync: daily at ' + $RunAt + ' Riyadh (actuals; events on day 1) and Tuesday at ' + $WeeklyRunAt + ' (forecasts/anomaly published 20:00). On failure it re-runs up to ' + $RetryCount + ' times every ' + $RetryIntervalHours + ' hour(s). Logs and protected credentials are in the automation directory.')
