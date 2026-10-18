@@ -9,7 +9,7 @@ import pandas as pd
 
 from ..config import DATABASE_PATH, DATA_DIR, EXCEL_PATH, ACTUALS_PATH, ALIGNED_PATH, EVENTS_PATH
 from . import data_store
-from .dataset_history import merge_dataset
+from .dataset_history import archive_source, merge_dataset
 from .excel_parser import detect_schema
 from .producer_contract import PRODUCER_COLUMNS
 
@@ -22,6 +22,9 @@ CHANNELS = {
     "events": ("events", EVENTS_PATH, data_store.load_events_from_disk),
 }
 SUPPLEMENT_TABLES = {"hourly_actuals": "map_hourly_actuals", "anomaly": "map_anomaly_actions"}
+# detect_schema() label -> ingestion channel. Manual and scheduled uploads share it.
+KIND_BY_SCHEMA = {"hourly": "forecast", "actuals": "actuals", "aligned": "aligned", "events": "events",
+                  "hourly_actuals": "hourly_actuals", "anomaly": "anomaly"}
 
 
 def parse_supplement(path: Path, kind: str) -> pd.DataFrame:
@@ -85,12 +88,33 @@ def validate_headers(path: Path, kind: str) -> None:
         raise ValueError(f"Producer schema changed: missing={sorted(approved - actual)}, unexpected={sorted(actual - approved)}. Contract review required.")
 
 
-def ingest(path: Path, kind: str) -> int:
-    validate_headers(path, kind)
-    expected = CHANNELS[kind][0] if kind in CHANNELS else kind
-    if detect_schema(path) != expected:
-        raise ValueError(f"Expected {expected}; source headers identify {detect_schema(path)}")
+def detect_kind(path: Path) -> str | None:
+    """Channel for a producer file judged by its headers, or None when unrecognised."""
+    return KIND_BY_SCHEMA.get(detect_schema(path))
+
+
+def _archive_previous(kind: str) -> None:
+    """Keep the previously published raw file before a newer one replaces it."""
+    if kind in CHANNELS:
+        base = CHANNELS[kind][1]
+        for previous in (base.with_suffix(".csv"), base.with_suffix(".xlsx")):
+            if previous.is_file():
+                archive_source(previous, DATA_DIR / "upload-history" / "legacy")
+
+
+def ingest(path: Path, kind: str, strict: bool = True) -> int:
+    """Store one producer file in its channel: merge into history, archive the
+    source and publish the raw file. ``strict`` additionally enforces the approved
+    header contract and schema identity (unattended scheduled uploads). Manual
+    admin uploads pass ``strict=False`` so parser aliases still apply, while the
+    merge, archive and revision rules stay identical."""
+    if strict:
+        validate_headers(path, kind)
+        expected = CHANNELS[kind][0] if kind in CHANNELS else kind
+        if detect_schema(path) != expected:
+            raise ValueError(f"Expected {expected}; source headers identify {detect_schema(path)}")
     with _lock:
+        _archive_previous(kind)
         if kind in CHANNELS:
             _, base, loader = CHANNELS[kind]
             rows = loader(path)
@@ -102,6 +126,19 @@ def ingest(path: Path, kind: str) -> int:
             target = DATA_DIR / f"{kind}.csv"
         path.replace(target)
         return rows
+
+
+def ingest_any(path: Path, expected: str | None = None, strict: bool = False) -> tuple[str, int]:
+    """Detect the channel from the headers and ingest. An unrecognised file falls
+    back to ``expected`` (the admin slot it was dropped in) so that channel's parser
+    reports the missing columns; with no slot it is rejected."""
+    kind = detect_kind(path)
+    if kind is None:
+        if expected is None:
+            raise ValueError("Unrecognised file: its headers match none of the six producer datasets "
+                             "(daily actuals, hourly actuals, daily forecast, hourly forecast, anomaly actions, events)")
+        kind = expected
+    return kind, ingest(path, kind, strict=strict)
 
 
 def status() -> dict:

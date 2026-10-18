@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.3 - 2026-10-11
+- Scheduled data sync runs once daily at 11:00 Riyadh and on Tuesday at 21:00 (weekly files now publish Tuesday 20:00) instead of every 15 minutes; Task Scheduler re-runs only on failure (hourly, up to 3 times).
+
 ## 1.1.2 - 2026-09-29
 - Remove the additional events-month selector and dashboard-period button.
 - Populate dots for every visible day in the existing calendar, independently of forecast coverage.
