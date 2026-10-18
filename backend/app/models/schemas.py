@@ -91,6 +91,14 @@ class UploadResult(BaseModel):
     has_forecast: bool = False
 
 
+class IngestReceipt(BaseModel):
+    """Receipt for a producer file stored through the shared ingestion channel."""
+    status: str
+    dataset: str
+    rows: int
+    note: str | None = None
+
+
 class ForecastPoint(BaseModel):
     """Per-day forecast + actual, grouped by direction & segment.
 

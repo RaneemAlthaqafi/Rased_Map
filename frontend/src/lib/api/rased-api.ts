@@ -130,6 +130,19 @@ export interface ActualsUploadResult {
   date_range: string;
 }
 
+/** Receipt returned when a file is stored through the shared ingestion channel
+ *  (the auto-detect slot, or a file dropped in a different admin slot). */
+export interface IngestReceipt {
+  status: string;
+  dataset: string;
+  rows: number;
+  note?: string | null;
+}
+
+export function isIngestReceipt(value: unknown): value is IngestReceipt {
+  return typeof value === "object" && value !== null && "dataset" in value && "rows" in value;
+}
+
 export interface AlignedUploadResult {
   status: string;
   rows_parsed: number;
@@ -869,10 +882,24 @@ export async function fetchDataStatus(): Promise<DataStatusResponse> {
   return res.json();
 }
 
-export async function uploadExcel(file: File): Promise<UploadResult> {
+export async function uploadExcel(file: File): Promise<UploadResult | IngestReceipt> {
   const form = new FormData();
   form.append("file", file);
   const res = await rasedFetch(`${API_BASE}/api/upload`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    throw new Error(await apiErrorMessage(res, "Upload failed"));
+  }
+  return res.json();
+}
+
+/** Upload any of the six producer files; the backend detects the channel. */
+export async function uploadAny(file: File): Promise<IngestReceipt> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await rasedFetch(`${API_BASE}/api/upload/auto`, {
     method: "POST",
     body: form,
   });
@@ -1045,7 +1072,7 @@ export async function fetchHourlyForecast(params: {
   return promise;
 }
 
-export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
+export async function uploadActuals(file: File): Promise<ActualsUploadResult | IngestReceipt> {
   const form = new FormData();
   form.append("file", file);
   const res = await rasedFetch(`${API_BASE}/api/upload/actuals`, {
@@ -1058,7 +1085,7 @@ export async function uploadActuals(file: File): Promise<ActualsUploadResult> {
   return res.json();
 }
 
-export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
+export async function uploadAligned(file: File): Promise<AlignedUploadResult | IngestReceipt> {
   const form = new FormData();
   form.append("file", file);
   const res = await rasedFetch(`${API_BASE}/api/upload/aligned`, {
@@ -1071,7 +1098,7 @@ export async function uploadAligned(file: File): Promise<AlignedUploadResult> {
   return res.json();
 }
 
-export async function uploadEvents(file: File): Promise<EventsUploadResult> {
+export async function uploadEvents(file: File): Promise<EventsUploadResult | IngestReceipt> {
   const form = new FormData();
   form.append("file", file);
   const res = await rasedFetch(`${API_BASE}/api/upload/events`, {
