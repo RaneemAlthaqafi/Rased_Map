@@ -40,9 +40,9 @@ elevate Rased users. No task is registered until both environments pass the API 
 ## Schedule and behavior
 
 - Daily 10:00 Riyadh: actuals and hourly actuals.
-- Tuesday 15:00 Riyadh: daily forecast, hourly forecast and anomaly diagnostics.
+- Tuesday 20:00 Riyadh: daily forecast, hourly forecast and anomaly diagnostics.
 - First day of month 10:00 Riyadh: events.
-- The task runs once per day at 11:00 Riyadh (`-RunAt`) and once on Tuesday at 16:00
+- The task runs once per day at 11:00 Riyadh (`-RunAt`) and once on Tuesday at 21:00
   (`-WeeklyRunAt`), after each publication window; per-dataset `due` times in config.json
   and the period gates decide what is due. No writes before 10:00.
   Only when the run exits nonzero (late file, failed environment) does Task Scheduler

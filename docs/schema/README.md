@@ -60,7 +60,7 @@ contain the upload. Inspect the import ledger before retrying; a retry is data-i
 
 ## Scheduler agreement (not activated)
 
-Asia/Riyadh: daily actual files 10:00 daily; weekly forecast/anomaly files Tuesday 15:00;
+Asia/Riyadh: daily actual files 10:00 daily; weekly forecast/anomaly files Tuesday 20:00;
 events day 1 of every month 10:00. File arrival is not guaranteed at the trigger time;
 stage a stable local copy and retry late arrivals with bounded backoff and a run ledger.
 Never upload a file selected by its name alone. Confirm headers and the production endpoint.
