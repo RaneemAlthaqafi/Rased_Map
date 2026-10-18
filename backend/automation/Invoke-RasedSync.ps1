@@ -14,7 +14,7 @@ function Write-RunLog($Environment, $Dataset, $Status, $Message) {
     Write-Output $line
 }
 function Get-Due($Frequency, $DueTime = '10:00') {
-    # Producer publication time for this dataset (Riyadh), e.g. daily 10:00, weekly Tuesday 15:00.
+    # Producer publication time for this dataset (Riyadh), e.g. daily 10:00, weekly Tuesday 20:00.
     $publish = [DateTime]::ParseExact($DueTime, 'HH:mm', [Globalization.CultureInfo]::InvariantCulture).TimeOfDay
     $date = $now.Date.Add($publish)
     if ($Frequency -eq 'weekly') { $date = $date.AddDays(-(([int]$now.DayOfWeek + 5) % 7)) }
