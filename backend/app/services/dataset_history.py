@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from .dataset_contract import KEYS, VERSION
+from .dataset_contract import KEYS, SNAPSHOT, VERSION
 
 
 def archive_source(path: Path, directory: Path) -> tuple[str, Path]:
@@ -140,6 +140,20 @@ def merge_dataset(database: Path, table: str, kind: str, frame: pd.DataFrame, so
                 conn.execute("INSERT INTO dataset_revisions (import_id,dataset,record_key,previous_row) VALUES (?,?,?,?)",
                              (batch, kind, json.dumps(identity, ensure_ascii=False), json.dumps(previous, ensure_ascii=False)))
             conn.execute(statement, tuple(values.values()))
+        if kind in SNAPSHOT:
+            # The upload is the complete list: remove what it no longer contains,
+            # keeping each removed row in the revision history of this import.
+            incoming = {tuple(_value(v) for v in row) for row in frame[list(keys)].itertuples(index=False, name=None)}
+            cursor = conn.execute(f"SELECT * FROM {quote(table)}")
+            names = [c[0] for c in cursor.description]
+            for old in cursor.fetchall():
+                previous = dict(zip(names, old))
+                identity = tuple(previous[k] for k in keys)
+                if identity in incoming:
+                    continue
+                conn.execute("INSERT INTO dataset_revisions (import_id,dataset,record_key,previous_row) VALUES (?,?,?,?)",
+                             (batch, kind, json.dumps(identity, ensure_ascii=False), json.dumps({**previous, "_removed": True}, ensure_ascii=False)))
+                conn.execute(f"DELETE FROM {quote(table)} WHERE {where}", identity)
         result = pd.read_sql_query(f"SELECT * FROM {quote(table)}", conn)
         conn.execute("UPDATE dataset_imports SET total_rows=? WHERE id=?", (len(result), batch))
         conn.commit()

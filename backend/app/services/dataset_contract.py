@@ -8,3 +8,7 @@ KEYS = {
     "hourly_actuals": ("PORT_CD", "GROUP", "DATE_STR", "HOUR"),
     "anomaly": ("PORT_CD", "GROUP", "DATE_STR"),
 }
+# Datasets whose producer file is the complete current list rather than an
+# increment: records absent from an upload are removed (and archived in
+# dataset_revisions), so cancelled or deleted events disappear from dashboards.
+SNAPSHOT = {"events"}

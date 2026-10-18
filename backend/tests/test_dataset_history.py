@@ -54,10 +54,28 @@ def test_hour_identity_and_zero_update(tmp_path):
 
 def test_same_day_events_remain_distinct(tmp_path):
     event = dict(DATE_STR="2026-09-20", COUNTRY="KSA", EVENT_NAME="Event A", EVENT_CATEGORY="low")
-    put(tmp_path, [event, {**event, "EVENT_NAME": "Event B"}], "events", "map_events")
-    merged = put(tmp_path, [{**event, "EVENT_CATEGORY": "high"}], "events", "map_events")
+    merged = put(tmp_path, [event, {**event, "EVENT_NAME": "Event B"}], "events", "map_events")
+    assert sorted(merged.EVENT_NAME) == ["Event A", "Event B"]
+    merged = put(tmp_path, [{**event, "EVENT_CATEGORY": "high"}, {**event, "EVENT_NAME": "Event B"}], "events", "map_events")
     assert len(merged) == 2
     assert merged.loc[merged.EVENT_NAME == "Event A", "EVENT_CATEGORY"].item() == "high"
+
+
+def test_events_upload_is_a_snapshot_and_archives_removed_events(tmp_path):
+    """The events file is the complete current list: an event deleted from the
+    file disappears from the dashboard, while traffic datasets keep absent keys."""
+    a = dict(DATE_STR="2026-09-20", COUNTRY="KSA", EVENT_NAME="Event A", EVENT_CATEGORY="low")
+    b = dict(DATE_STR="2026-09-21", COUNTRY="UAE", EVENT_NAME="Event B", EVENT_CATEGORY="low")
+    put(tmp_path, [a, b], "events", "map_events")
+    merged = put(tmp_path, [a], "events", "map_events")
+    assert merged.EVENT_NAME.tolist() == ["Event A"]
+    with sqlite3.connect(tmp_path / "rased.sqlite3") as conn:
+        revisions = [json.loads(r[0]) for r in conn.execute("SELECT previous_row FROM dataset_revisions")]
+    assert len(revisions) == 1 and revisions[0]["EVENT_NAME"] == "Event B" and revisions[0]["_removed"] is True
+    # Identical re-upload changes nothing; traffic datasets still keep absent days.
+    assert len(put(tmp_path, [a], "events", "map_events")) == 1
+    put(tmp_path, [actual(1), actual(2)])
+    assert len(put(tmp_path, [actual(1, value=5)])) == 2
 
 
 def test_conflicting_rows_rejected_without_changing_history(tmp_path):
