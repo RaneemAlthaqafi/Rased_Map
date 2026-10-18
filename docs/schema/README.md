@@ -31,8 +31,9 @@ rows is unchanged (including hourly actuals aggregated into daily actuals).
 Normalized keys:
 - Hourly forecasts: PORT_CD, GROUP, DATE_STR, HOUR.
 - Daily actuals and aligned daily forecasts: PORT_CD, GROUP, DATE_STR.
-- Expanded events: DATE_STR, COUNTRY, EVENT_NAME. Renaming an event is a new identity;
-  an event ID/cancellation protocol is still required for correcting names or removing events.
+- Expanded events: DATE_STR, COUNTRY, EVENT_NAME. The events file is a snapshot of the complete
+  current list: event-days absent from an upload are removed and archived as `_removed` revisions,
+  so deleting or renaming an event in the file takes effect on the next upload.
 
 Source files are archived by SHA-256; previous normalized records are stored in
 dataset_revisions linked to dataset_imports. Archives are not a disaster-recovery backup.

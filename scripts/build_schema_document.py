@@ -117,7 +117,7 @@ def build():
         ("volume_forecasts", "PORT_CD + GROUP + DATE_STR + HOUR", "Hourly expected movement. PREDICT_HOUR / TOTAL_PREDICT: count per hour; PREDICTED (FF): daily total; RATIO: fraction, not count."),
         ("map_actuals", "PORT_CD + GROUP + DATE_STR", "ACTUAL: observed daily count. Parser can aggregate detail/hourly rows; it does not retain a separate hourly-actual fact table."),
         ("map_aligned_forecasts", "PORT_CD + GROUP + DATE_STR", "PREDICTED: expected daily count; CI_LOWER / CI_UPPER: bounds in the same unit. SOURCE describes the group, not another independent metric."),
-        ("map_events", "DATE_STR + COUNTRY + EVENT_NAME", "One expanded event-day per country. No stable event ID exists. Same-day different events remain separate."),
+        ("map_events", "DATE_STR + COUNTRY + EVENT_NAME", "One expanded event-day per country. Snapshot dataset: event-days absent from an upload are removed and archived. Same-day different events remain separate."),
         ("map_hourly_actuals", "PORT_CD + GROUP + DATE_STR + HOUR", "Observed hourly ACTUAL. Original DATETIME and port name retained; separate from daily actuals."),
         ("map_anomaly_actions", "PORT_CD + GROUP + DATE_STR", "Latest diagnostic per port/movement/day, preserving all supplied diagnostic columns. Changed SCENARIO replaces the prior diagnosis, whose row is archived. Conflicting duplicate diagnoses are rejected, not silently merged."),
     ]
@@ -158,7 +158,7 @@ def build():
         "For the same key the latest successfully committed upload wins, not the latest target DATE. Re-uploading an older source deliberately can overwrite newer values; source revision timestamps need a future approved contract if that must be prevented.",
         "Identical input rows are deduplicated; conflicting duplicate keys after parsing are rejected. Existing parser aggregation of raw detail rows remains in place and must not be confused with cross-upload overwrite.",
         "Omitted optional fields in an updated row become NULL, avoiding a new forecast carrying an old confidence band. Explicit missing actuals remain distinguishable from zero.",
-        "Events are matched by date/country/name. A rename, cancellation or shortening of a date range cannot be inferred safely. A stable event identifier and tombstone protocol require data-owner approval.",
+        "Events are matched by date/country/name and the file is treated as the complete list: an event deleted, renamed or shortened in the file is removed from dashboards on the next upload, with the removed rows kept in dataset_revisions. Traffic datasets never delete absent keys.",
         "A single SQLite transaction covers active rows, prior row revisions and import ledger. Failure rolls back these changes. Filesystem archives are immutable by content hash but not part of that transaction; orphan archive files after failure are harmless and must not be auto-deleted.",
         "The latest convenience CSV/XLSX and SQLite do not commit atomically together. Check the import ledger after a late file-publication failure; retrying identical data does not duplicate active rows.",
         "No automatic archive purge. Approve retention duration and access rights. Preserve backups outside the runtime volume. Old data already overwritten before this feature cannot be recovered without external originals or backups.",
