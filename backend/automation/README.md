@@ -59,6 +59,10 @@ elevate Rased users. No task is registered until both environments pass the API 
   prior values are archived on the backend. Same-file retries do not duplicate rows.
 - Each dataset/environment has a durable receipt. No cross-environment or six-file
   atomicity is promised. Failure in one does not suppress work in the other.
+- Manual admin uploads (`/api/upload/auto` and the four admin slots) use the same channel
+  logic: the channel is detected from the headers, matching records are updated, other
+  history is kept and the source is archived. A file dropped in the wrong slot is stored in
+  its own channel instead of being rejected, so manual and scheduled uploads never conflict.
 - Imported data updates existing map/forecast/KPI/events sources. Updated frontend
   consumers refetch on data_version changes within about one minute when visible.
   Hourly actuals/anomalies have scoped read APIs; no new visualization is invented.

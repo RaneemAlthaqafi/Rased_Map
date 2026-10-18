@@ -30,6 +30,7 @@ from ..models.schemas import (
     ForecastPoint,
     HeatmapPoint,
     HourlyForecastPoint,
+    IngestReceipt,
     LoginRequest,
     LoginResponse,
     PortMeta,
@@ -127,24 +128,10 @@ def _filter_by_user_port(request: Request, items: list):
     return [item for item in items if int(getattr(item, "port_cd")) == allowed]
 
 
-def _reject_if_wrong_schema(save_path, expected: str):
-    """Run schema-detection on a freshly-saved upload and raise HTTPException
-    when the file's schema doesn't match the channel it was uploaded to.
-
-    This protects users from silently inflating/breaking the dashboard by
-    dropping (e.g.) an actuals file into the hourly-predictions slot.
-    """
-    detected = detect_schema(save_path)
-    if detected == expected or detected == "unknown":
-        return
-    raise HTTPException(
-        status_code=400,
-        detail=(
-            f"Schema mismatch: this file looks like a '{detected}' file, "
-            f"but the endpoint expects '{expected}'. "
-            f"Please upload it to the right slot in the admin portal."
-        ),
-    )
+def _after_ingest(kind: str) -> None:
+    """Dependent caches to refresh after a dataset changed, manual or scheduled."""
+    if kind == "forecast":
+        qmo_service.sync_rased_volume_predictions()
 
 
 def _target_upload_path(filename: str | None, default_name: str, base_path: Path) -> Path:
@@ -152,47 +139,41 @@ def _target_upload_path(filename: str | None, default_name: str, base_path: Path
     return base_path.with_suffix(".csv" if fname.endswith(".csv") else ".xlsx")
 
 
-async def _validated_upload_replace(
-    file: UploadFile,
-    *,
-    save_path: Path,
-    expected_schema: str,
-    loader: Callable[[Path], int],
-) -> int:
-    """Stage an upload, validate/parse it, then atomically publish it.
+async def _manual_ingest(file: UploadFile, expected: str | None) -> tuple[str, int]:
+    """Admin upload through the same channel logic as the scheduled task.
 
-    This preserves the last known-good on-disk file when a user or ingestor
-    uploads the wrong schema or a malformed export.
+    The channel is detected from the headers, so a file dropped in the wrong slot
+    is stored where it belongs instead of being rejected. History is merged, the
+    source archived and the raw file published atomically; a rejected file never
+    touches the last known-good data.
     """
-    save_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{save_path.stem}-upload-",
-        suffix=save_path.suffix,
-        dir=save_path.parent,
-    )
+    from ..services import scheduled_ingestion
+    name = (file.filename or "").lower()
+    if not name.endswith((".csv", ".xlsx", ".xls")):
+        raise HTTPException(status_code=400, detail="Only CSV and XLSX uploads are supported")
+    suffix = ".csv" if name.endswith(".csv") else ".xlsx"
+    scheduled_ingestion.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".upload-", suffix=suffix, dir=scheduled_ingestion.DATA_DIR)
     tmp_path = Path(tmp_name)
     try:
-        with open(fd, "wb") as f:
-            shutil.copyfileobj(file.file, f)
-
-        _reject_if_wrong_schema(tmp_path, expected=expected_schema)
-        from ..services.dataset_history import archive_source
-        for previous in (save_path.with_suffix(".csv"), save_path.with_suffix(".xlsx")):
-            if previous.is_file():
-                archive_source(previous, save_path.parent / "upload-history" / "legacy")
-        rows = loader(tmp_path)
-        tmp_path.replace(save_path)
-        return rows
+        with open(fd, "wb") as handle:
+            shutil.copyfileobj(file.file, handle)
+        kind, rows = scheduled_ingestion.ingest_any(tmp_path, expected=expected, strict=False)
+        _after_ingest(kind)
+        return kind, rows
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Upload rejected: {exc}") from exc
     finally:
-        if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
+        tmp_path.unlink(missing_ok=True)
+
+
+def _redirect_receipt(kind: str, rows: int, expected: str) -> IngestReceipt:
+    return IngestReceipt(
+        status="ok", dataset=kind, rows=rows,
+        note=f"File recognised as '{kind}' and stored in that channel instead of '{expected}'.",
+    )
 
 
 # ─── Health ────────────────────────────────────────────────────────────────────
@@ -466,7 +447,6 @@ def scheduled_upload(request: Request, kind: Literal["forecast", "actuals", "ali
     _require_admin(request)
     from ..config import DATA_DIR
     from ..services import scheduled_ingestion
-    from ..services.dataset_history import archive_source
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Only CSV and XLSX uploads are supported")
@@ -488,14 +468,8 @@ def scheduled_upload(request: Request, kind: Literal["forecast", "actuals", "ali
         previous_import = scheduled_ingestion.status()["latest"].get(kind)
         if kind != "forecast" and previous_import and previous_import["sha256"] == digest.hexdigest():
             return {"status": "ok", "dataset": kind, "rows": previous_import["total_rows"], "sha256": digest.hexdigest(), "unchanged": True}
-        if kind in scheduled_ingestion.CHANNELS:
-            base = scheduled_ingestion.CHANNELS[kind][1]
-            for previous in (base.with_suffix(".csv"), base.with_suffix(".xlsx")):
-                if previous.exists():
-                    archive_source(previous, DATA_DIR / "upload-history" / "legacy")
         rows = scheduled_ingestion.ingest(path, kind)
-        if kind == "forecast":
-            qmo_service.sync_rased_volume_predictions()
+        _after_ingest(kind)
         return {"status": "ok", "dataset": kind, "rows": rows, "sha256": digest.hexdigest()}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -512,17 +486,22 @@ def supplemental_records(request: Request, kind: Literal["hourly_actuals", "anom
     return {"items": scheduled_ingestion.records(kind, port_cd, date_from, date_to, offset, limit)}
 
 
-@router.post("/upload", response_model=UploadResult)
-async def upload_excel(request: Request, file: UploadFile = File(...)):
-    """Upload a forecasting file (.xlsx or .csv). Overwrites any previously uploaded data."""
+@router.post("/upload/auto", response_model=IngestReceipt)
+async def upload_auto(request: Request, file: UploadFile = File(...)):
+    """Upload any of the six producer files; the channel is detected from the headers
+    and the file is stored with the same history-preserving rules as the scheduled task."""
     _require_admin(request)
-    save_path = _target_upload_path(file.filename, "data.xlsx", EXCEL_PATH)
-    rows = await _validated_upload_replace(
-        file,
-        save_path=save_path,
-        expected_schema="hourly",
-        loader=data_store.load_from_disk,
-    )
+    kind, rows = await _manual_ingest(file, None)
+    return IngestReceipt(status="ok", dataset=kind, rows=rows)
+
+
+@router.post("/upload", response_model=UploadResult | IngestReceipt)
+async def upload_excel(request: Request, file: UploadFile = File(...)):
+    """Upload the hourly forecast file (.xlsx or .csv). Matching records are updated; history is kept."""
+    _require_admin(request)
+    kind, rows = await _manual_ingest(file, "forecast")
+    if kind != "forecast":
+        return _redirect_receipt(kind, rows, "forecast")
     ports = data_store.get_ports()
     dr = data_store.get_date_range()
     segments = list({p.segment for p in ports})
@@ -621,7 +600,7 @@ def forecast_hourly(
 
 # ─── Actuals upload (separate channel) ─────────────────────────────────────────
 
-@router.post("/upload/actuals", response_model=ActualsUploadResult)
+@router.post("/upload/actuals", response_model=ActualsUploadResult | IngestReceipt)
 async def upload_actuals(request: Request, file: UploadFile = File(...)):
     """Upload the daily-actuals file (columns: PORT_CODE, DATE, GROUP, Actual).
 
@@ -629,13 +608,9 @@ async def upload_actuals(request: Request, file: UploadFile = File(...)):
     joins them by (port, group, date) when rendering the Actual line.
     """
     _require_admin(request)
-    save_path = _target_upload_path(file.filename, "actuals.xlsx", ACTUALS_PATH)
-    values_present = await _validated_upload_replace(
-        file,
-        save_path=save_path,
-        expected_schema="actuals",
-        loader=data_store.load_actuals_from_disk,
-    )
+    kind, values_present = await _manual_ingest(file, "actuals")
+    if kind != "actuals":
+        return _redirect_receipt(kind, values_present, "actuals")
     # Build summary
     from ..services.data_store import _actuals_df, _lock
     with _lock:
@@ -656,7 +631,7 @@ async def upload_actuals(request: Request, file: UploadFile = File(...)):
 
 # ─── Aligned daily-forecast upload (canonical PROD_BEST_FORECAST + CI bands) ───
 
-@router.post("/upload/aligned", response_model=AlignedUploadResult)
+@router.post("/upload/aligned", response_model=AlignedUploadResult | IngestReceipt)
 async def upload_aligned(request: Request, file: UploadFile = File(...)):
     """Upload the canonical daily-aligned forecast file.
 
@@ -665,13 +640,9 @@ async def upload_aligned(request: Request, file: UploadFile = File(...)):
     on the chart (the hourly file is used only for the 24-hour breakdown).
     """
     _require_admin(request)
-    save_path = _target_upload_path(file.filename, "aligned.xlsx", ALIGNED_PATH)
-    rows = await _validated_upload_replace(
-        file,
-        save_path=save_path,
-        expected_schema="aligned",
-        loader=data_store.load_aligned_from_disk,
-    )
+    kind, rows = await _manual_ingest(file, "aligned")
+    if kind != "aligned":
+        return _redirect_receipt(kind, rows, "aligned")
     from ..services.data_store import _aligned_df, _lock
     with _lock:
         df = _aligned_df.copy() if _aligned_df is not None else None
@@ -692,7 +663,7 @@ async def upload_aligned(request: Request, file: UploadFile = File(...)):
 
 # ─── Events upload (regional holidays / cultural / sports / business) ─────────
 
-@router.post("/upload/events", response_model=EventsUploadResult)
+@router.post("/upload/events", response_model=EventsUploadResult | IngestReceipt)
 async def upload_events(request: Request, file: UploadFile = File(...)):
     """Upload the regional events / holidays file.
 
@@ -701,13 +672,9 @@ async def upload_events(request: Request, file: UploadFile = File(...)):
     spikes — e.g., "F1 Saudi GP" for a Bahrain Causeway peak on Apr 17.
     """
     _require_admin(request)
-    save_path = _target_upload_path(file.filename, "events.xlsx", EVENTS_PATH)
-    rows = await _validated_upload_replace(
-        file,
-        save_path=save_path,
-        expected_schema="events",
-        loader=data_store.load_events_from_disk,
-    )
+    kind, rows = await _manual_ingest(file, "events")
+    if kind != "events":
+        return _redirect_receipt(kind, rows, "events")
     from ..services.data_store import _events_df, _lock
     with _lock:
         df = _events_df.copy() if _events_df is not None else None

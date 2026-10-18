@@ -6,6 +6,8 @@ import Link from "next/link";
 import { RasedAuthGate } from "@/lib/auth/RasedAuthGate";
 import {
   checkHealth,
+  isIngestReceipt,
+  uploadAny,
   uploadExcel,
   uploadActuals,
   uploadAligned,
@@ -18,6 +20,7 @@ import {
   type AlignedUploadResult,
   type EventsUploadResult,
   type HealthStatus,
+  type IngestReceipt,
   type QmoLanesUploadResult,
   type PortSummary,
   type UploadResult,
@@ -53,6 +56,7 @@ function AdminPageContent() {
   const basePath = (process.env.NEXT_PUBLIC_RASED_BASE_PATH ?? "").replace(/\/+$/, "");
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [redirectNote, setRedirectNote] = useState<string | null>(null);
   const [healthErr, setHealthErr] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("idle");
   const [result, setResult] = useState<UploadResult | null>(null);
@@ -112,6 +116,13 @@ function AdminPageContent() {
     setResult(null);
     try {
       const res = await uploadExcel(file);
+      if (isIngestReceipt(res)) {
+        setRedirectNote(res.note ?? `Stored as ${res.dataset} (${res.rows.toLocaleString()} rows)`);
+        setStatus("idle");
+        setHealth(await checkHealth());
+        return;
+      }
+      setRedirectNote(null);
       setResult(res);
       setStatus("success");
       // Refresh summaries.
@@ -154,6 +165,13 @@ function AdminPageContent() {
     setActResult(null);
     try {
       const res = await uploadActuals(file);
+      if (isIngestReceipt(res)) {
+        setRedirectNote(res.note ?? `Stored as ${res.dataset} (${res.rows.toLocaleString()} rows)`);
+        setActStatus("idle");
+        setHealth(await checkHealth());
+        return;
+      }
+      setRedirectNote(null);
       setActResult(res);
       setActStatus("success");
       const h = await checkHealth();
@@ -193,6 +211,13 @@ function AdminPageContent() {
     setAlResult(null);
     try {
       const res = await uploadAligned(file);
+      if (isIngestReceipt(res)) {
+        setRedirectNote(res.note ?? `Stored as ${res.dataset} (${res.rows.toLocaleString()} rows)`);
+        setAlStatus("idle");
+        setHealth(await checkHealth());
+        return;
+      }
+      setRedirectNote(null);
       setAlResult(res);
       setAlStatus("success");
       const h = await checkHealth();
@@ -234,6 +259,13 @@ function AdminPageContent() {
     setEvResult(null);
     try {
       const res = await uploadEvents(file);
+      if (isIngestReceipt(res)) {
+        setRedirectNote(res.note ?? `Stored as ${res.dataset} (${res.rows.toLocaleString()} rows)`);
+        setEvStatus("idle");
+        setHealth(await checkHealth());
+        return;
+      }
+      setRedirectNote(null);
       setEvResult(res);
       setEvStatus("success");
       const h = await checkHealth();
@@ -344,6 +376,16 @@ function AdminPageContent() {
             <div className="rased-admin-alert is-loading">Checking backend…</div>
           )}
         </section>
+
+        {/* Upload area — any producer file, channel detected from the headers */}
+        <AutoUploadSection onDone={async () => { setHealth(await checkHealth()); }} />
+
+        {redirectNote && (
+          <div className="rased-admin-alert is-warn">
+            <strong>ℹ File stored in its own channel</strong>
+            <p>{redirectNote}</p>
+          </div>
+        )}
 
         {/* Upload area — Aligned canonical daily forecast (PRIMARY) */}
         <section className="rased-admin-section">
@@ -924,5 +966,111 @@ function AdminPageContent() {
         </section>
       </main>
     </div>
+  );
+}
+
+
+const DATASET_LABELS: Record<string, string> = {
+  actuals: "الفعلي اليومي / Daily actuals",
+  hourly_actuals: "الفعلي بالساعة / Hourly actuals",
+  aligned: "التوقعات اليومية / Daily forecast",
+  forecast: "التوقعات بالساعة / Hourly forecast",
+  anomaly: "الأنوملي والإجراءات / Anomaly actions",
+  events: "الأحداث / Events",
+};
+
+function AutoUploadSection({ onDone }: { onDone: () => Promise<void> }) {
+  const [status, setStatus] = useState<Status>("idle");
+  const [result, setResult] = useState<IngestReceipt | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const handleFile = useCallback(async (file: File) => {
+    if (!file.name.match(/\.(xlsx?|csv)$/i)) {
+      setError("Please upload an .xlsx, .xls, or .csv file.");
+      return;
+    }
+    setStatus("uploading");
+    setError(null);
+    setResult(null);
+    try {
+      const res = await uploadAny(file);
+      setResult(res);
+      setStatus("success");
+      await onDone();
+    } catch (e: unknown) {
+      setError(String(e));
+      setStatus("error");
+    }
+  }, [onDone]);
+
+  return (
+    <section className="rased-admin-section">
+      <h2>0. Upload Any Producer File (auto-detect)</h2>
+      <p className="rased-admin-desc">
+        Drop any of the six producer files here; the channel is detected from the headers
+        and stored with the same rules as the scheduled task: matching records are updated,
+        other history is kept, and the source file is archived. This is the only slot for
+        <code> table_PORT_VOLUME_HOURLY_V2</code> (hourly actuals) and
+        <code> rasid_anomaly_actions</code> (anomaly actions).
+      </p>
+
+      <div
+        className={`rased-admin-dropzone ${dragOver ? "is-dragover" : ""} ${status === "uploading" ? "is-loading" : ""}`}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files?.[0]; if (f) handleFile(f); }}
+        onClick={() => fileRef.current?.click()}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === "Enter") fileRef.current?.click(); }}
+      >
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
+          className="rased-admin-file-input"
+          aria-label="Upload any producer file"
+        />
+        {status === "uploading" ? (
+          <div className="rased-admin-spinner" />
+        ) : (
+          <>
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span className="rased-admin-drop-label">Drag &amp; drop any producer file — or click to browse</span>
+            <span className="rased-admin-drop-hint">.xlsx / .csv · daily or hourly actuals, forecasts, anomaly actions, events</span>
+          </>
+        )}
+      </div>
+
+      {status === "success" && result && (
+        <div className="rased-admin-alert is-success">
+          <strong>✓ Stored in channel: {DATASET_LABELS[result.dataset] ?? result.dataset}</strong>
+          <div className="rased-admin-result-grid">
+            <div className="rased-admin-result-item">
+              <span className="rased-admin-result-val">{result.rows.toLocaleString()}</span>
+              <span className="rased-admin-result-lbl">Rows in file</span>
+            </div>
+            <div className="rased-admin-result-item">
+              <span className="rased-admin-result-val">{result.dataset}</span>
+              <span className="rased-admin-result-lbl">Dataset</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {status === "error" && error && (
+        <div className="rased-admin-alert is-error">
+          <strong>✗ Upload rejected</strong>
+          <p>{error}</p>
+        </div>
+      )}
+    </section>
   );
 }
