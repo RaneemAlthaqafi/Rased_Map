@@ -259,21 +259,7 @@ def _section_for_port(
     week: list[date],
     source: NewsletterDataSource,
 ) -> NewsletterSection:
-    first, last = week[0].isoformat(), week[-1].isoformat()
-    daily_rows = source.get_forecast_rows(
-        port_cd=port_cd,
-        group=definition.group,
-        date_from=first,
-        date_to=last,
-    )
-    daily_by_date = {
-        str(row.get("date")): _finite_nonnegative(row.get("predicted"))
-        for row in daily_rows
-        if int(row.get("group") or 0) == definition.group
-    }
-
     hourly_by_date: dict[str, list[tuple[int, float]]] = {}
-    consistency_warnings: list[str] = []
     for day in week:
         date_key = day.isoformat()
         clean: list[tuple[int, float]] = []
@@ -291,42 +277,24 @@ def _section_for_port(
                 clean.append((hour, value))
         if clean:
             hourly_by_date[date_key] = sorted(clean)
-            daily_value = daily_by_date.get(date_key)
-            hourly_sum = sum(value for _, value in clean)
-            if daily_value and abs(hourly_sum - daily_value) / max(daily_value, 1.0) > 0.08:
-                consistency_warnings.append(
-                    f"hourly/daily mismatch for group {definition.group} on {date_key}"
-                )
 
     points: list[WeeklyPoint] = []
     peak_candidates: list[tuple[int, date, int | None, float]] = []
-    daily_coverage = sum(value is not None for value in daily_by_date.values())
     hourly_coverage = len(hourly_by_date)
-    use_hourly = hourly_coverage > 0 and hourly_coverage >= daily_coverage
-    if use_hourly:
-        for day_index, day in enumerate(week):
-            rows = hourly_by_date.get(day.isoformat(), [])
-            value = max((item[1] for item in rows), default=None)
-            points.append(WeeklyPoint(day.isoformat(), AR_DAYS[day.weekday()], value))
-            for hour, predicted in rows:
-                peak_candidates.append((day_index * 24 + hour, day, hour, predicted))
-        chart_basis: Literal["hourly_max", "daily_total", "unavailable"] = "hourly_max"
-        unit = definition.hourly_unit_ar
-        coverage = hourly_coverage
-        peaks = _distinct_peak_windows(peak_candidates)
-    else:
-        for day_index, day in enumerate(week):
-            value = daily_by_date.get(day.isoformat())
-            points.append(WeeklyPoint(day.isoformat(), AR_DAYS[day.weekday()], value))
-            if value is not None:
-                # A full day is 24 hours apart from the next daily point.
-                peak_candidates.append((day_index * 24, day, None, value))
-        chart_basis = "daily_total" if peak_candidates else "unavailable"
-        unit = definition.daily_unit_ar
-        coverage = sum(point.value is not None for point in points)
-        peaks = _distinct_peak_windows(peak_candidates, minimum_separation_hours=12)
+    for day_index, day in enumerate(week):
+        rows = hourly_by_date.get(day.isoformat(), [])
+        value = max((item[1] for item in rows), default=None)
+        points.append(WeeklyPoint(day.isoformat(), AR_DAYS[day.weekday()], value))
+        for hour, predicted in rows:
+            peak_candidates.append((day_index * 24 + hour, day, hour, predicted))
+    chart_basis: Literal["hourly_max", "daily_total", "unavailable"] = (
+        "hourly_max" if hourly_coverage else "unavailable"
+    )
+    unit = definition.hourly_unit_ar
+    coverage = hourly_coverage
+    peaks = _distinct_peak_windows(peak_candidates)
 
-    warnings = list(dict.fromkeys(consistency_warnings))
+    warnings: list[str] = []
     if coverage < 7:
         warnings.append(f"forecast coverage is {coverage}/7 days for group {definition.group}")
     quality: Literal["complete", "partial", "unavailable"]

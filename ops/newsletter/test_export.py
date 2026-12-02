@@ -84,7 +84,8 @@ class NewsletterExportTests(unittest.TestCase):
         source, digest = self.make_source()
         self.assertEqual(source.validate_week(START.isoformat()), [])
         self.assertEqual([section.group for section in digest.sections], [1, 2, 3, 4])
-        self.assertEqual(len(source.responses), 33)
+        self.assertEqual(len(source.responses), 29)
+        self.assertFalse(any(response["path"] == "/forecast" for response in source.responses))
         self.assertTrue(all(section.quality == "complete" for section in digest.sections))
         self.assertNotIn(source.token, json.dumps(source.responses))
 
@@ -99,22 +100,14 @@ class NewsletterExportTests(unittest.TestCase):
         source.responses = [row for row in source.responses if row["params"].get("group") != 4]
         self.assertIn("Group 4", " ".join(source.validate_week(START.isoformat())))
 
-    def test_daily_mismatch_and_zero_handling(self):
+    def test_hourly_is_the_only_forecast_source(self):
         source, _ = self.make_source()
-        daily = next(row for row in source.responses if row["path"] == "/forecast")
-        daily["rows"][0]["predicted"] = 0
-        self.assertIn("disagree", " ".join(source.validate_week(START.isoformat())))
+        self.assertFalse(any(row["path"] == "/forecast" for row in source.responses))
         for row in source.responses:
             if row["path"] == "/forecast/hourly" and row["params"]["group"] == 1 and row["params"]["date"] == START.isoformat():
                 for point in row["rows"]:
                     point["predicted"] = 0
         self.assertEqual(source.validate_week(START.isoformat()), [])
-
-    def test_actual_values_never_replace_predictions(self):
-        source, _ = self.make_source()
-        daily = next(row for row in source.responses if row["path"] == "/forecast")
-        daily["rows"][0].update(predicted=None, actual=2400)
-        self.assertIn("daily forecasts missing", " ".join(source.validate_week(START.isoformat())))
 
     def test_scope_is_not_silently_changed(self):
         params = {"port_cd": 83, "group": 1, "date": "2026-09-20"}

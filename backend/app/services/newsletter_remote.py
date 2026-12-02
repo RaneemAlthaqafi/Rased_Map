@@ -117,40 +117,25 @@ class ProductionNewsletterSource:
         return [SimpleNamespace(**row) for row in self._rows("/ports", {})]
 
     def validate_week(self, week_start: str) -> list[str]:
-        """Require complete hourly peaks and daily totals before publishing a weekly report."""
+        """Require 24 valid hourly forecasts per movement and day."""
         issues = []
         start = date.fromisoformat(week_start)
-        daily = {}
         hourly = {}
         for response in self.responses:
             params, rows = response["params"], response["rows"]
-            if response["path"] == "/forecast":
-                for row in rows:
-                    daily[(row["group"], row["date"])] = row.get("predicted")
-            elif response["path"] == "/forecast/hourly":
+            if response["path"] == "/forecast/hourly":
                 hourly[(params["group"], params["date"])] = rows
 
         def valid(value):
             return type(value) in {int, float} and math.isfinite(value) and value >= 0
 
         for group in range(1, 5):
-            missing_days = []
             missing_hours = []
-            mismatches = []
             for offset in range(7):
                 day = (start + timedelta(days=offset)).isoformat()
-                total = daily.get((group, day))
                 rows = hourly.get((group, day), [])
-                if not valid(total):
-                    missing_days.append(day)
                 if len(rows) != 24 or any(not valid(row.get("predicted")) for row in rows):
                     missing_hours.append(day)
-                elif valid(total) and abs(sum(row["predicted"] for row in rows) - total) > max(total, 1) * 0.08:
-                    mismatches.append(day)
-            if missing_days:
-                issues.append(f"Group {group}: daily forecasts missing/invalid on {', '.join(missing_days)}")
             if missing_hours:
                 issues.append(f"Group {group}: incomplete hourly forecasts on {', '.join(missing_hours)}")
-            if mismatches:
-                issues.append(f"Group {group}: hourly/daily totals disagree on {', '.join(mismatches)}")
         return issues
